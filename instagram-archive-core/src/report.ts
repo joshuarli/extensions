@@ -53,7 +53,7 @@ export function compareArchives(sample: string[], reference: Archive, actual: Ar
       const position = available.findIndex((item) => identity !== null && item.identity === identity);
       return position < 0 ? 0 : available.splice(position, 1)[0]?.index ?? 0;
     });
-    add(id, "carousel order", leftIdentity.map((_, index) => index + 1), order, Boolean(left && right && leftIdentity.every(Boolean) && rightIdentity.every(Boolean)));
+    add(id, "carousel order", leftIdentity.map((_, index) => index + 1), order, Boolean(left && right && leftIdentity.every(Boolean) && rightIdentity.every(Boolean) && order.every((position) => position > 0)));
     const count = Math.max(left?.media.length ?? 0, right?.media.length ?? 0);
     if (!count && (!left || !right)) {
       for (const field of ["media type", "image dimensions", "video dimensions", "audio presence", "duration"]) add(id, field, null, null, false);

@@ -20,3 +20,10 @@ it("compares video dimensions, audio presence and duration", () => {
   const report = compareArchives(["a"], oracle, actual);
   for (const field of ["video dimensions", "audio presence", "duration"]) expect(report.rows.some((row) => row.field === field && row.result === "different")).toBe(true);
 });
+
+it("marks an unmatched media identity unverified rather than claiming a reorder", () => {
+  const reference = fixture();
+  const actual = fixture();
+  actual.posts["a"]!.media[0]!.identity = "unknown-variant";
+  expect(compareArchives(["a"], reference, actual).rows.find((row) => row.field === "carousel order")?.result).toBe("unverified");
+});

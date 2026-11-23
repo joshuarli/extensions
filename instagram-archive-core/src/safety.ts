@@ -7,8 +7,19 @@ export function permitsRequest(method: string, path: string, queryName: string):
 
 export class SafetyGate {
   #failure: AcquisitionFailure | null = null;
+  #notify: (error: AcquisitionFailure) => void = () => {};
+  readonly #stopped = new Promise<AcquisitionFailure>((resolve) => { this.#notify = resolve; });
 
-  stop(reason: string): void { this.#failure ??= new AcquisitionFailure(reason); }
+  stop(reason: string): void {
+    if (!this.#failure) {
+      this.#failure = new AcquisitionFailure(reason);
+      this.#notify(this.#failure);
+    }
+  }
+
+  guard<T>(operation: Promise<T>): Promise<T> {
+    return Promise.race([operation, this.#stopped.then((error) => { throw error; })]);
+  }
 
   observe(status: number, url: string, location: string): void {
     if (status === 429) this.stop("Instagram HTTP 429");

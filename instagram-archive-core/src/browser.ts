@@ -134,7 +134,7 @@ export class InstagramBrowser {
 
   async navigate(path: string): Promise<void> {
     this.check();
-    try { await this.#page.goto(`https://www.instagram.com${path}`, { waitUntil: "domcontentloaded", timeout: 120_000 }); }
+    try { await this.#safety.guard(this.#page.goto(`https://www.instagram.com${path}`, { waitUntil: "domcontentloaded", timeout: 600_000 })); }
     catch { this.check(); throw new AcquisitionFailure("Instagram page did not load"); }
     await this.verifyPage();
     const actual = new URL(this.#page.url());
@@ -146,18 +146,18 @@ export class InstagramBrowser {
 
   async verifyPage(): Promise<void> {
     this.check();
-    const state = await this.#page.evaluate(() => ({ url: location.href, text: document.body?.innerText ?? "" }));
+    const state = await this.#safety.guard(this.#page.evaluate(() => ({ url: location.href, text: document.body?.innerText ?? "" })));
     assertSafeResponse({ status: 200, ...state });
     this.check();
   }
 
   async profileQuery(username: string, after: string | null): Promise<unknown> {
     await this.verifyPage();
-    const deadline = Date.now() + 120_000;
+    const deadline = Date.now() + 600_000;
     while (!this.#query && Date.now() < deadline) { this.check(); await pause(250); }
     if (!this.#query) throw new AcquisitionFailure("profile query was not observed");
     const { docId, variables } = this.#query;
-    const result = await this.#page.evaluate(async ({ docId, variables, username, after }) => {
+    const result = await this.#safety.guard(this.#page.evaluate(async ({ docId, variables, username, after }) => {
       const modules = (globalThis as unknown as { require: (name: string) => { token?: string } }).require;
       const dtsg = modules("DTSGInitData")?.token;
       const lsd = modules("LSD")?.token;
@@ -169,7 +169,7 @@ export class InstagramBrowser {
       const body = new URLSearchParams({ doc_id: docId, variables: JSON.stringify(vars), fb_api_caller_class: "RelayModern", fb_api_req_friendly_name: "PolarisProfilePostsQuery", server_timestamps: "true", fb_dtsg: dtsg, lsd });
       const response = await fetch("/api/graphql", { method: "POST", credentials: "include", headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRFToken": csrf, "X-FB-Friendly-Name": "PolarisProfilePostsQuery", "X-FB-LSD": lsd, "X-IG-App-ID": "936619743392459", "X-ASBD-ID": "359341" }, body, redirect: "follow" });
       return { status: response.status, url: response.url, text: await response.text() };
-    }, { docId, variables, username, after });
+    }, { docId, variables, username, after }));
     this.check();
     assertSafeResponse(result);
     try { return JSON.parse(result.text) as unknown; } catch { throw new AcquisitionFailure("unrecognized profile response"); }
@@ -177,12 +177,12 @@ export class InstagramBrowser {
 
   async mediaInfo(id: string): Promise<unknown> {
     await this.verifyPage();
-    const result = await this.#page.evaluate(async (id) => {
+    const result = await this.#safety.guard(this.#page.evaluate(async (id) => {
       const csrf = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) ?? [])[1];
       if (!csrf) return { status: 0, url: location.href, text: "" };
       const response = await fetch(`/api/v1/media/${id}/info/`, { credentials: "include", headers: { "X-CSRFToken": csrf, "X-IG-App-ID": "936619743392459", "X-ASBD-ID": "359341", "X-Requested-With": "XMLHttpRequest" } });
       return { status: response.status, url: response.url, text: await response.text() };
-    }, id);
+    }, id));
     this.check();
     assertSafeResponse(result);
     try { return JSON.parse(result.text) as unknown; } catch { throw new AcquisitionFailure("unrecognized media response"); }
@@ -207,7 +207,7 @@ export class InstagramBrowser {
   }
 
   async savedGrid(): Promise<{ ids: string[]; height: number }> {
-    await this.#queue;
+    await this.#safety.guard(this.#queue);
     await this.verifyPage();
     return this.#page.evaluate(() => ({ ids: [...document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')].flatMap((a) => {
       if (a.closest("div[class]")?.querySelector('svg[aria-label="Pinned post icon"]')) return [];
@@ -228,15 +228,15 @@ export class InstagramBrowser {
     try {
       await this.navigate(`/p/${shortid}/`);
       for (let position = 0; position < index; position++) {
-        await this.#page.locator('article button[aria-label="Next"]').click({ timeout: 20_000 });
+        await this.#safety.guard(this.#page.locator('article button[aria-label="Next"]').click({ timeout: 20_000 }));
         await this.verifyPage();
       }
-      await this.#page.waitForSelector("video", { timeout: 30_000 });
-      await this.#page.evaluate(async () => {
+      await this.#safety.guard(this.#page.waitForSelector("video", { timeout: 30_000 }));
+      await this.#safety.guard(this.#page.evaluate(async () => {
         const video = document.querySelector("video");
         if (!video) throw new Error("missing video");
         await video.play();
-      });
+      }));
       for (let attempt = 0; attempt < 20; attempt++) {
         await pause(1000);
         this.check();
@@ -299,7 +299,7 @@ export class InstagramBrowser {
     });
     const fetching = this.#page.evaluate(async (url) => { await fetch(url, { mode: "no-cors", credentials: "omit", cache: "no-store" }); }, url);
     try {
-      const result = await Promise.all([capture, fetching]);
+      const result = await this.#safety.guard(Promise.all([capture, fetching]));
       this.check();
       return result[0];
     } finally {

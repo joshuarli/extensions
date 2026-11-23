@@ -23,3 +23,10 @@ it("latches login and checkpoint redirects", () => {
     expect(() => gate.check()).toThrow(/challenge/);
   }
 });
+
+it("interrupts a pending operation when a rate limit arrives", async () => {
+  const gate = new SafetyGate();
+  const waiting = gate.guard(new Promise<never>(() => {}));
+  gate.observe(429, "https://www.instagram.com/", "");
+  await expect(waiting).rejects.toThrow(/429/);
+});
