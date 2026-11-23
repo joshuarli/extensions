@@ -50,6 +50,8 @@ export function selectPost(value: unknown): Post {
 }
 
 export function parseProfilePage(value: unknown, after: string | null): { posts: Post[]; cursor: string | null; hasNext: boolean } {
+  const errors = object(value)["errors"];
+  if (errors !== undefined && (!Array.isArray(errors) || errors.length > 0)) throw new AcquisitionFailure("profile GraphQL returned errors");
   const connection = Schema.decodeUnknownSync(Connection)(value).data.xdt_api__v1__feed__user_timeline_graphql_connection;
   const { end_cursor: cursor, has_next_page: hasNext } = connection.page_info;
   if (hasNext && (!cursor || cursor === after || !connection.edges.length)) throw new AcquisitionFailure("invalid profile pagination");
@@ -63,10 +65,37 @@ export function selectTracks(videos: Track[], audios: Track[]): { video: Track; 
   return { video, audio };
 }
 
+const warningText = /automated behavio[u]?r|automated activity|security challenge|suspicious activity|please wait a few minutes/i;
+
+function warningInJson(value: unknown): boolean {
+  const pending: unknown[] = [value];
+  let visited = 0;
+  while (pending.length) {
+    if (++visited > 100_000) throw new AcquisitionFailure("Instagram response is too complex");
+    const current = pending.pop();
+    if (Array.isArray(current)) { pending.push(...current); continue; }
+    if (!current || typeof current !== "object") continue;
+    for (const [key, item] of Object.entries(current)) {
+      if (key === "caption" || key === "edge_media_to_caption") continue;
+      if (key === "status" && item === "fail") return true;
+      if (["checkpoint_url", "challenge_url"].includes(key) && typeof item === "string" && item.length > 0) return true;
+      if (["checkpoint_required", "challenge_required"].includes(key) && item === true) return true;
+      if (["message", "feedback_message", "feedback_title", "error_summary", "error_title"].includes(key) && typeof item === "string" && warningText.test(item)) return true;
+      if (item && typeof item === "object") pending.push(item);
+    }
+  }
+  return false;
+}
+
 export function assertSafeResponse(value: { status: number; url: string; text: string }): void {
   if (value.status !== 200) throw new AcquisitionFailure(`Instagram HTTP ${value.status}`);
   if (/\/(?:accounts\/login|challenge|checkpoint)(?:\/|\?|$)/i.test(value.url)) throw new AcquisitionFailure("Instagram login or security challenge");
-  if (/automated behavio[u]?r|automated activity|checkpoint|security challenge|suspicious activity|please wait a few minutes|"status"\s*:\s*"fail"/i.test(value.text)) throw new AcquisitionFailure("Instagram account warning or security challenge");
+  let warning = false;
+  if (/^\s*[\[{]/.test(value.text)) {
+    try { warning = warningInJson(JSON.parse(value.text) as unknown); }
+    catch (error) { if (error instanceof AcquisitionFailure) throw error; throw new AcquisitionFailure("unrecognized Instagram response"); }
+  } else warning = warningText.test(value.text);
+  if (warning) throw new AcquisitionFailure("Instagram account warning or security challenge");
 }
 
 export class ProfilePagination {
@@ -99,7 +128,7 @@ export function shortcodeMediaId(value: string): string {
 
 const MediaInfo = Schema.Struct({ items: Schema.Array(Schema.Unknown), status: Schema.String });
 
-export function parseMediaInfo(value: unknown, shortid: string): { post: Post; manifests: Array<string | null> } {
+export function parseMediaInfo(value: unknown, shortid: string): { post: Post; manifests: Array<string | null>; hasAudio: Array<boolean | null> } {
   const response = Schema.decodeUnknownSync(MediaInfo)(value);
   if (response.status !== "ok" || response.items.length !== 1) throw new AcquisitionFailure("unrecognized media response");
   const raw = object(response.items[0]);
@@ -110,5 +139,9 @@ export function parseMediaInfo(value: unknown, shortid: string): { post: Post; m
     const value = object(child)["video_dash_manifest"];
     return typeof value === "string" && value ? value : null;
   });
-  return { post, manifests };
+  const hasAudio = children.map((child) => {
+    const value = object(child)["has_audio"];
+    return typeof value === "boolean" ? value : null;
+  });
+  return { post, manifests, hasAudio };
 }

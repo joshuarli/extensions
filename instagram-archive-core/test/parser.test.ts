@@ -47,3 +47,18 @@ it("converts a shortcode to the Instagram numeric media id", async () => {
   expect(shortcodeMediaId("BA")).toBe("64");
   expect(() => shortcodeMediaId("a/b")).toThrow();
 });
+
+it("does not treat an empty checkpoint field in a successful response as a warning", () => {
+  expect(() => assertSafeResponse({ status: 200, url: "https://www.instagram.com/api/graphql", text: '{"status":"ok","checkpoint_url":null}' })).not.toThrow();
+});
+
+it("rejects partial GraphQL results carrying errors", () => {
+  expect(() => parseProfilePage({ ...response(null, false, [{ node: post }]), errors: [{ message: "partial result" }] }, null)).toThrow();
+});
+
+it("distinguishes an account warning from the words in a post caption", () => {
+  const caption = '{"status":"ok","caption":{"text":"automated behavior"}}';
+  expect(() => assertSafeResponse({ status: 200, url: "https://www.instagram.com/api/graphql", text: caption })).not.toThrow();
+  const warning = '{"status":"ok","feedback_message":"We detected automated behavior"}';
+  expect(() => assertSafeResponse({ status: 200, url: "https://www.instagram.com/api/graphql", text: warning })).toThrow();
+});
