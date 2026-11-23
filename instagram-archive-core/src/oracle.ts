@@ -43,7 +43,7 @@ function mediaFiles(root: string): Map<string, string[]> {
   return result;
 }
 
-export function readOracle(root: string, done: OracleDone, sample: string[]): Archive {
+export async function readOracle(root: string, done: OracleDone, sample: string[]): Promise<Archive> {
   const database = new DatabaseSync(inside(root, done.database), { readOnly: true });
   try {
     const members = database.prepare("SELECT shortid FROM profile_post WHERE username = ? AND saved = ? ORDER BY seq");
@@ -66,7 +66,7 @@ export function readOracle(root: string, done: OracleDone, sample: string[]): Ar
         const candidates = files.get(name) ?? [];
         const preferred = candidates.find((path) => path.includes(`/by-profile/${done.profile}/`)) ?? candidates.find((path) => path.includes(`/by-profile/${done.saved}-saved/`)) ?? candidates[0];
         if (!preferred || basename(preferred) !== name) throw new AcquisitionFailure("oracle media file is missing");
-        const observation = inspectMedia(preferred, video ? "video" : "image");
+        const observation = await inspectMedia(preferred, video ? "video" : "image");
         if (row.url) {
           try { observation.identity = new URL(row.url).pathname.split("/").at(-1) || null; } catch { observation.identity = null; }
         } else observation.identity = null;

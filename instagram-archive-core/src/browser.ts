@@ -54,6 +54,10 @@ export class InstagramBrowser {
     this.#safety.check();
   }
 
+  guard<T>(operation: Promise<T>): Promise<T> {
+    return this.#safety.guard(operation);
+  }
+
   #observe(response: Response): void {
     const status = response.status();
     const url = response.url();

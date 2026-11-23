@@ -50,7 +50,7 @@ async function spike(options: Options): Promise<void> {
   try {
     const marker = parseOracleDone(await readFile(join(oracleRoot, "DONE"), "utf8"));
     sample = parseSample(await readFile(options.sample, "utf8"));
-    reference = readOracle(oracleRoot, marker, sample);
+    reference = await readOracle(oracleRoot, marker, sample);
     const out = await outputDirectory(options.out);
     browser = await InstagramBrowser.open(options.cdpUrl, out);
     await browser.navigate(`/${marker.profile}/`);

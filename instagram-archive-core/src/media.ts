@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { rename, writeFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { AcquisitionFailure, parseMediaInfo, selectTracks, shortcodeMediaId } from "./parser.ts";
@@ -9,12 +9,47 @@ interface BrowserMedia {
   parseDash(manifest: string): Promise<Array<{ kind: string; url: string; width: number; height: number; bandwidth: number }>>;
   bytes(url: string): Promise<Buffer>;
   capturedAudio(shortid: string, index: number): Promise<string | null>;
+  guard<T>(operation: Promise<T>): Promise<T>;
 }
 
-export function inspectMedia(path: string, kind: "image" | "video"): MediaObservation {
-  const result = spawnSync("ffmpeg", ["-hide_banner", "-threads", "1", "-filter_threads", "1", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=32:32,format=gray", "-f", "rawvideo", "pipe:1"], { encoding: null, maxBuffer: 2_000_000 });
-  if (result.error || result.status !== 0 || result.stdout.length !== 1024) throw new AcquisitionFailure("ffmpeg could not inspect media");
-  const info = result.stderr.toString("utf8");
+type Guard = <T>(operation: Promise<T>) => Promise<T>;
+
+async function ffmpeg(args: string[], guard?: Guard): Promise<{ stdout: Buffer; stderr: string }> {
+  const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+  const stdout: Buffer[] = [];
+  const stderr: Buffer[] = [];
+  let size = 0;
+  let overflow = false;
+  const collect = (target: Buffer[]) => (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > 2_000_000) { overflow = true; child.kill(); }
+    else target.push(chunk);
+  };
+  child.stdout.on("data", collect(stdout));
+  child.stderr.on("data", collect(stderr));
+  const done = new Promise<{ code: number | null; failed: boolean }>((resolve) => {
+    let failed = false;
+    child.on("error", () => { failed = true; });
+    child.on("close", (code) => resolve({ code, failed }));
+  });
+  const timeout = setTimeout(() => child.kill(), 120_000);
+  try {
+    const result = await (guard ? guard(done) : done);
+    if (result.failed || result.code !== 0 || overflow) throw new AcquisitionFailure("ffmpeg failed to process media");
+    return { stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr).toString("utf8") };
+  } catch (error) {
+    child.kill();
+    await done;
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function inspectMedia(path: string, kind: "image" | "video", guard?: Guard): Promise<MediaObservation> {
+  const result = await ffmpeg(["-hide_banner", "-threads", "1", "-filter_threads", "1", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=32:32,format=gray", "-f", "rawvideo", "pipe:1"], guard);
+  if (result.stdout.length !== 1024) throw new AcquisitionFailure("ffmpeg could not inspect media");
+  const info = result.stderr;
   const video = info.split("\n").find((line) => /Stream #.*Video:/.test(line));
   const dimensions = video?.match(/(?:^|[,\s])(\d{2,5})x(\d{2,5})(?:[,\s\[]|$)/);
   if (!dimensions?.[1] || !dimensions[2]) throw new AcquisitionFailure("ffmpeg did not identify media dimensions");
@@ -46,8 +81,7 @@ export async function acquirePost(browser: BrowserMedia, shortid: string, out: s
         videoCreated = true;
         await writeFile(audioPath, await browser.bytes(selected.audio.url), { flag: "wx" });
         audioCreated = true;
-        const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-n", "-i", videoPath, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-f", "mp4", dest], { encoding: "utf8" });
-        if (result.error || result.status !== 0) throw new AcquisitionFailure("ffmpeg could not mux media tracks");
+        await ffmpeg(["-hide_banner", "-loglevel", "error", "-n", "-i", videoPath, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-f", "mp4", dest], (operation) => browser.guard(operation));
       } finally {
         if (videoCreated) await unlink(videoPath);
         if (audioCreated) await unlink(audioPath);
@@ -55,7 +89,7 @@ export async function acquirePost(browser: BrowserMedia, shortid: string, out: s
     } else {
       await writeFile(dest, await browser.bytes(item.url), { flag: "wx" });
     }
-    let observation = inspectMedia(dest, item.kind);
+    let observation = await inspectMedia(dest, item.kind, (operation) => browser.guard(operation));
     if (item.kind === "video" && !observation.audio && hasAudio[index] !== false && !manifest) {
       const audioUrl = await browser.capturedAudio(shortid, index);
       if (!audioUrl) throw new AcquisitionFailure("unrecognized video audio tracks");
@@ -66,8 +100,7 @@ export async function acquirePost(browser: BrowserMedia, shortid: string, out: s
       try {
         await writeFile(audioPath, await browser.bytes(audioUrl), { flag: "wx" });
         audioCreated = true;
-        const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-n", "-i", dest, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-f", "mp4", muxedPath], { encoding: "utf8" });
-        if (result.error || result.status !== 0) throw new AcquisitionFailure("ffmpeg could not mux captured audio");
+        await ffmpeg(["-hide_banner", "-loglevel", "error", "-n", "-i", dest, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-f", "mp4", muxedPath], (operation) => browser.guard(operation));
         muxedCreated = true;
         await rename(muxedPath, dest);
         muxedCreated = false;
@@ -75,7 +108,7 @@ export async function acquirePost(browser: BrowserMedia, shortid: string, out: s
         if (audioCreated) await unlink(audioPath);
         if (muxedCreated) await unlink(muxedPath);
       }
-      observation = inspectMedia(dest, item.kind);
+      observation = await inspectMedia(dest, item.kind, (operation) => browser.guard(operation));
       if (!observation.audio) throw new AcquisitionFailure("muxed video has no audio");
     }
     try { observation.identity = new URL(identityUrl).pathname.split("/").at(-1) || null; } catch { throw new AcquisitionFailure("unrecognized media identity"); }
