@@ -14,6 +14,7 @@ export class InstagramBrowser {
   readonly #scheduler = new RequestScheduler(this.#safety);
   #query: { docId: string; variables: Record<string, unknown> } | null = null;
   #capturingMedia = false;
+  #closingRequests = false;
   #mediaUrls: string[] = [];
 
   private constructor(browser: Browser, page: Page, cdp: CDPSession) {
@@ -78,6 +79,7 @@ export class InstagramBrowser {
 
   async #route(route: Route): Promise<void> {
     const request = route.request();
+    if (this.#closingRequests) { await route.abort(); return; }
     let url: URL;
     try { url = new URL(request.url()); } catch { await route.abort(); return; }
     if (!allowedHost.test(url.hostname) || ["image", "font", "stylesheet"].includes(request.resourceType()) || (request.resourceType() === "media" && !this.#capturingMedia)) {
@@ -317,7 +319,14 @@ export class InstagramBrowser {
     }
   }
 
+  async finish(): Promise<void> {
+    this.#closingRequests = true;
+    await this.#safety.guard(this.#scheduler.idle());
+    this.check();
+  }
+
   async close(): Promise<void> {
+    this.#closingRequests = true;
     await this.#page.close();
     await this.#scheduler.idle();
     await this.#browser.close();

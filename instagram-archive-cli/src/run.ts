@@ -64,7 +64,7 @@ async function spike(options: Options): Promise<void> {
     actual.saved = saved.ids;
     actual.savedComplete = true;
     for (const id of sample) actual.posts[id] = await acquirePost(browser, id, out);
-    browser.check();
+    await browser.finish();
   } catch (error) {
     try { browser?.check(); } catch (latched) { error = latched; }
     failure = error instanceof AcquisitionFailure ? error : new AcquisitionFailure("unrecognized response or local acquisition failure");
