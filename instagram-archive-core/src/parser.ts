@@ -1,0 +1,70 @@
+import { Schema } from "effect";
+
+const Variant = Schema.Struct({ url: Schema.String, width: Schema.Number, height: Schema.Number });
+const Connection = Schema.Struct({
+  data: Schema.Struct({
+    xdt_api__v1__feed__user_timeline_graphql_connection: Schema.Struct({
+      edges: Schema.Array(Schema.Struct({ node: Schema.Unknown })),
+      page_info: Schema.Struct({ end_cursor: Schema.NullOr(Schema.String), has_next_page: Schema.Boolean }),
+    }),
+  }),
+});
+
+export class AcquisitionFailure extends Error {
+  override readonly name = "AcquisitionFailure";
+}
+
+type VariantValue = Schema.Schema.Type<typeof Variant>;
+type Media = VariantValue & { kind: "image" | "video" };
+type Post = { shortid: string; media: Media[] };
+type Track = { url: string; width: number; height: number; bandwidth: number };
+
+function object(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new AcquisitionFailure("unrecognized response object");
+  return value as Record<string, unknown>;
+}
+
+function media(value: unknown): Media {
+  const item = object(value);
+  const kind = item["media_type"] === 1 ? "image" : item["media_type"] === 2 ? "video" : null;
+  if (!kind) throw new AcquisitionFailure("unrecognized media type");
+  const candidates = kind === "video" ? item["video_versions"] : object(item["image_versions2"])["candidates"];
+  if (!Array.isArray(candidates)) throw new AcquisitionFailure("missing media variants");
+  const variants = candidates.map((candidate) => Schema.decodeUnknownSync(Variant)(candidate));
+  const best = variants.filter((variant) => variant.url.startsWith("https://") && variant.width > 0 && variant.height > 0 && !/(?:rsrc\.php|\/null\.(?:jpg|png|gif|webp))(?:$|[?#])/.test(variant.url))
+    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  if (!best) throw new AcquisitionFailure("missing usable media variant");
+  return { ...best, kind };
+}
+
+export function selectPost(value: unknown): Post {
+  const item = object(value);
+  const shortid = item["code"];
+  if (typeof shortid !== "string" || !/^[A-Za-z0-9_-]+$/.test(shortid)) throw new AcquisitionFailure("unrecognized post identity");
+  const children = item["carousel_media"];
+  if (item["media_type"] === 8 || Array.isArray(children)) {
+    if (!Array.isArray(children) || children.length === 0) throw new AcquisitionFailure("empty carousel");
+    return { shortid, media: children.map(media) };
+  }
+  return { shortid, media: [media(item)] };
+}
+
+export function parseProfilePage(value: unknown, after: string | null): { posts: Post[]; cursor: string | null; hasNext: boolean } {
+  const connection = Schema.decodeUnknownSync(Connection)(value).data.xdt_api__v1__feed__user_timeline_graphql_connection;
+  const { end_cursor: cursor, has_next_page: hasNext } = connection.page_info;
+  if (hasNext && (!cursor || cursor === after || !connection.edges.length)) throw new AcquisitionFailure("invalid profile pagination");
+  return { posts: connection.edges.map((edge) => selectPost(edge.node)), cursor, hasNext };
+}
+
+export function selectTracks(videos: Track[], audios: Track[]): { video: Track; audio: Track } {
+  const video = [...videos].sort((a, b) => b.width * b.height - a.width * a.height || b.height - a.height || b.bandwidth - a.bandwidth)[0];
+  const audio = [...audios].sort((a, b) => b.bandwidth - a.bandwidth)[0];
+  if (!video || !audio) throw new AcquisitionFailure("missing video or audio track");
+  return { video, audio };
+}
+
+export function assertSafeResponse(value: { status: number; url: string; text: string }): void {
+  if (value.status !== 200) throw new AcquisitionFailure(`Instagram HTTP ${value.status}`);
+  if (/\/(?:accounts\/login|challenge|checkpoint)(?:\/|\?|$)/i.test(value.url)) throw new AcquisitionFailure("Instagram login or security challenge");
+  if (/automated behavio[u]?r|automated activity|checkpoint|security challenge|suspicious activity/i.test(value.text)) throw new AcquisitionFailure("Instagram account warning or security challenge");
+}
