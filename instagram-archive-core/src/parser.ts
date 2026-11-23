@@ -52,9 +52,27 @@ export function selectPost(value: unknown): Post {
   return { shortid, username, media: [media(item)] };
 }
 
+export function graphQLErrorDetail(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const errors = (value as Record<string, unknown>)["errors"];
+  if (!Array.isArray(errors) || !errors.length) return null;
+  const details = errors.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return "unrecognized error";
+    const error = entry as Record<string, unknown>;
+    const raw = typeof error["message"] === "string" ? error["message"] : "unrecognized error";
+    const message = /cookie|token|authorization|bearer|password|secret/i.test(raw) ? "sensitive message redacted" : raw.replace(/https?:\/\/\S+/gi, "[redacted]").replace(/[A-Za-z0-9_-]*[0-9_][A-Za-z0-9_-]*/g, "[redacted]").replace(/[A-Za-z]{25,}/g, "[redacted]").replace(/[\r\n|]/g, " ").slice(0, 300);
+    const extensions = error["extensions"];
+    const nested = extensions && typeof extensions === "object" && !Array.isArray(extensions) ? extensions as Record<string, unknown> : {};
+    const code = error["code"] ?? nested["code"];
+    const safeCode = typeof code === "number" && Number.isSafeInteger(code) ? String(code) : typeof code === "string" && /^[A-Z_]{1,40}$/.test(code) ? code : "unknown";
+    return `${message} (code: ${safeCode})`;
+  });
+  return `profile GraphQL returned errors: ${details.join("; ")}`;
+}
+
 export function parseProfilePage(value: unknown, after: string | null): { posts: Post[]; cursor: string | null; hasNext: boolean } {
   const errors = object(value)["errors"];
-  if (errors !== undefined && (!Array.isArray(errors) || errors.length > 0)) throw new AcquisitionFailure("profile GraphQL returned errors");
+  if (errors !== undefined && (!Array.isArray(errors) || errors.length > 0)) throw new AcquisitionFailure(graphQLErrorDetail(value) ?? "profile GraphQL returned errors");
   const connection = Schema.decodeUnknownSync(Connection)(value).data.xdt_api__v1__feed__user_timeline_graphql_connection;
   const { end_cursor: cursor, has_next_page: hasNext } = connection.page_info;
   if (hasNext && (!cursor || cursor === after || !connection.edges.length)) throw new AcquisitionFailure("invalid profile pagination");

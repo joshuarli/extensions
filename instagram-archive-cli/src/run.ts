@@ -83,6 +83,7 @@ async function spike(options: Options): Promise<void> {
     const contents = renderReport(report, failure?.message, { pages: actual.pages, savedScrolls });
     await mkdir(base, { recursive: true });
     await writeFile(reportPath, contents, { mode: 0o600 });
+    await writeFile(join(base, "run.log"), failure ? `Stopped: ${failure.message}\n` : "Instagram spike complete\n", { mode: 0o600 });
   }
   if (failure) throw failure;
 }

@@ -1,7 +1,8 @@
 import { chromium, type Browser, type CDPSession, type Page, type Request, type Response, type Route } from "playwright";
-import { AcquisitionFailure, assertSafeResponse } from "./parser.ts";
+import { AcquisitionFailure, assertSafeResponse, graphQLErrorDetail } from "./parser.ts";
 import { SafetyGate, permitsRequest } from "./safety.ts";
 import { RequestScheduler } from "./pacing.ts";
+import { capturedProfileQuery, profileReplayVariables, replayProfileQuery } from "./profile-query.ts";
 
 const allowedHost = /(?:^|\.)(?:instagram\.com|cdninstagram\.com|fbcdn\.net)$/i;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -32,6 +33,14 @@ export class InstagramBrowser {
       try {
         const cdp = await context.newCDPSession(page);
         const session = new InstagramBrowser(browser, page, cdp);
+        cdp.on("Network.requestWillBeSent", (event) => {
+          const request = event.request;
+          if (session.#query || request.method !== "POST" || !request.postData?.includes("PolarisProfilePostsQuery")) return;
+          try {
+            const url = new URL(request.url);
+            if (url.hostname === "www.instagram.com" && url.pathname === "/api/graphql") session.#query = capturedProfileQuery(request.postData);
+          } catch { session.#stop("unrecognized profile query"); }
+        });
         await cdp.send("Network.enable", { maxResourceBufferSize: 100_000_000, maxTotalBufferSize: 200_000_000 });
         await cdp.send("Network.setBypassServiceWorker", { bypass: true });
         await page.route("**/*", (route) => session.#route(route));
@@ -64,7 +73,11 @@ export class InstagramBrowser {
   #validate(response: { status: number; url: string; text: string }): void {
     try { assertSafeResponse(response); }
     catch (error) {
-      if (error instanceof AcquisitionFailure) this.#stop(error.message);
+      if (error instanceof AcquisitionFailure) {
+        let detail: string | null = null;
+        try { detail = graphQLErrorDetail(JSON.parse(response.text) as unknown); } catch {}
+        this.#stop(detail ? `${error.message}; ${detail}` : error.message);
+      }
       throw error;
     }
   }
@@ -92,16 +105,6 @@ export class InstagramBrowser {
       await route.abort();
       return;
     }
-    if (request.method() === "POST") {
-      if (name === "PolarisProfilePostsQuery") {
-        const docId = form.get("doc_id");
-        const raw = form.get("variables");
-        try {
-          const variables: unknown = JSON.parse(raw ?? "");
-          if (docId && variables && typeof variables === "object" && !Array.isArray(variables)) this.#query = { docId, variables: variables as Record<string, unknown> };
-        } catch { this.#stop("unrecognized profile query"); }
-      }
-    }
     let continued = false;
     try {
       await this.#scheduler.run(async () => {
@@ -118,6 +121,12 @@ export class InstagramBrowser {
             if (text.length > 8_000_000) throw new AcquisitionFailure("Instagram response is too large");
             if (/html/i.test(type)) text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ").replace(/<[^>]*>/g, " ");
             this.#validate({ status: response.status(), url: response.url(), text });
+            if (name === "PolarisProfilePostsQuery") {
+              let payload: unknown;
+              try { payload = JSON.parse(text) as unknown; } catch { throw new AcquisitionFailure("unrecognized profile response"); }
+              const detail = graphQLErrorDetail(payload);
+              if (detail) throw new AcquisitionFailure(detail);
+            }
           }
         }
       });
@@ -170,22 +179,17 @@ export class InstagramBrowser {
     while (!this.#query && performance.now() < deadline) { this.check(); await pause(250); }
     if (!this.#query) throw new AcquisitionFailure("profile query was not observed");
     const { docId, variables } = this.#query;
-    const result = await this.#safety.guard(this.#page.evaluate(async ({ docId, variables, username, after }) => {
-      const modules = (globalThis as unknown as { require: (name: string) => { token?: string } }).require;
-      const dtsg = modules("DTSGInitData")?.token;
-      const lsd = modules("LSD")?.token;
-      const csrf = (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) ?? [])[1];
-      if (!dtsg || !lsd || !csrf) return { status: 0, url: location.href, text: "" };
-      const vars: Record<string, unknown> = { ...variables, username, after };
-      delete vars["before"];
-      if (!after) delete vars["after"];
-      const body = new URLSearchParams({ doc_id: docId, variables: JSON.stringify(vars), fb_api_caller_class: "RelayModern", fb_api_req_friendly_name: "PolarisProfilePostsQuery", server_timestamps: "true", fb_dtsg: dtsg, lsd });
-      const response = await fetch("/api/graphql", { method: "POST", credentials: "include", headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRFToken": csrf, "X-FB-Friendly-Name": "PolarisProfilePostsQuery", "X-FB-LSD": lsd, "X-IG-App-ID": "936619743392459", "X-ASBD-ID": "359341" }, body, redirect: "follow" });
-      return { status: response.status, url: response.url, text: await response.text() };
-    }, { docId, variables, username, after }));
+    const result = await this.#safety.guard(this.#page.evaluate(replayProfileQuery, { docId, variables: profileReplayVariables(variables, username, after) }));
     this.check();
-    this.#validate(result);
-    try { return JSON.parse(result.text) as unknown; } catch { throw new AcquisitionFailure("unrecognized profile response"); }
+    let payload: unknown;
+    try { payload = JSON.parse(result.text) as unknown; } catch { this.#validate(result); throw new AcquisitionFailure("unrecognized profile response"); }
+    const detail = graphQLErrorDetail(payload);
+    try { this.#validate(result); } catch (error) {
+      if (detail && error instanceof AcquisitionFailure) throw new AcquisitionFailure(`${error.message}; ${detail}`);
+      throw error;
+    }
+    if (detail) throw new AcquisitionFailure(detail);
+    return payload;
   }
 
   async mediaInfo(id: string): Promise<unknown> {
