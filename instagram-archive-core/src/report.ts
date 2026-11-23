@@ -8,11 +8,12 @@ export interface MediaObservation {
 }
 export interface Archive {
   profile: string[];
+  profiles?: Record<string, { ids: string[]; pages: number; complete: boolean }>;
   saved: string[];
   pages: number;
   profileComplete?: boolean;
   savedComplete?: boolean;
-  posts: Record<string, { shortid: string; media: Array<MediaObservation | null> }>;
+  posts: Record<string, { shortid: string; username?: string | null; media: Array<MediaObservation | null> }>;
 }
 export interface DifferenceRow {
   subject: string;
@@ -37,12 +38,22 @@ export function compareArchives(sample: string[], reference: Archive, actual: Ar
     add(scope, "extra", [], observed.filter((id) => !expected.includes(id)), complete);
     add(scope, "scan order", expected, observed, complete);
   }
+  if (reference.profiles) {
+    for (const [name, expected] of Object.entries(reference.profiles)) {
+      const observed = actual.profiles?.[name];
+      add(`profile ${name}`, "missing", expected.ids.filter((id) => !observed?.ids.includes(id)), [], Boolean(observed?.complete));
+      add(`profile ${name}`, "extra", [], observed?.ids.filter((id) => !expected.ids.includes(id)) ?? [], Boolean(observed?.complete));
+      add(`profile ${name}`, "scan order", expected.ids, observed?.ids ?? [], Boolean(observed?.complete));
+      for (const id of sample) add(id, `profile ${name} membership`, expected.ids.includes(id), observed?.ids.includes(id) ?? false, Boolean(observed?.complete));
+    }
+  }
   add("profile", "multiple pages", true, actual.pages > 1, actual.profileComplete !== false);
   if (reference.pages > 0) add("profile", "pages", reference.pages, actual.pages, actual.profileComplete !== false);
   for (const id of sample) {
     const left = reference.posts[id];
     const right = actual.posts[id];
     add(id, "post identity", left?.shortid ?? null, right?.shortid ?? null, Boolean(left && right));
+    add(id, "username", left?.username ?? null, right?.username ?? null, Boolean(left && right && left.username != null && right.username != null));
     add(id, "profile membership", reference.profile.includes(id), actual.profile.includes(id), actual.profileComplete !== false);
     add(id, "saved membership", reference.saved.includes(id), actual.saved.includes(id), actual.savedComplete !== false);
     add(id, "media count", left?.media.length ?? null, right?.media.length ?? null, Boolean(left && right));

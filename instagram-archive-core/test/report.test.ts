@@ -36,3 +36,15 @@ it("reports all media fields as unverified when a reference file is missing", ()
   const rows = compareArchives(["a"], reference, actual).rows.filter((row) => row.subject === "a #1");
   for (const field of ["image dimensions", "video dimensions", "audio presence", "duration"]) expect(rows.find((row) => row.field === field)?.result).toBe("unverified");
 });
+
+it("compares each profile scope and the recorded post username", () => {
+  const reference = fixture();
+  const actual = fixture();
+  reference.profiles = { alice: { ids: ["a"], pages: 0, complete: true }, bob: { ids: [], pages: 0, complete: true } };
+  actual.profiles = { alice: { ids: [], pages: 1, complete: true }, bob: { ids: ["a"], pages: 2, complete: true } };
+  reference.posts["a"]!.username = "unknown";
+  actual.posts["a"]!.username = "alice";
+  const rows = compareArchives(["a"], reference, actual).rows;
+  expect(rows.find((row) => row.subject === "profile alice" && row.field === "missing")?.result).toBe("different");
+  expect(rows.find((row) => row.subject === "a" && row.field === "username")?.result).toBe("different");
+});

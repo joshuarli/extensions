@@ -16,7 +16,7 @@ export class RequestScheduler {
     try {
       await this.#gate.guard(previous);
       this.#gate.check();
-      const wait = this.#lastStart === null ? 0 : Math.max(0, 1050 - (performance.now() - this.#lastStart));
+      const wait = this.#lastStart === null ? 0 : Math.max(0, 2050 - (performance.now() - this.#lastStart));
       if (wait) await this.#gate.guard(new Promise<void>((resolve) => setTimeout(resolve, wait)));
       this.#gate.check();
       this.#lastStart = performance.now();

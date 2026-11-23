@@ -1,0 +1,5 @@
+fix(instagram): read the completed oracle scan scopes
+
+Compare both reference profiles and the saved collection while preserving the requested two-second request spacing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

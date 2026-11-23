@@ -53,10 +53,16 @@ async function spike(options: Options): Promise<void> {
     reference = await readOracle(oracleRoot, marker, sample);
     const out = await outputDirectory(options.out);
     browser = await InstagramBrowser.open(options.cdpUrl, out);
-    await browser.navigate(`/${marker.profile}/`);
-    const profile = await collectProfile(browser, marker.profile);
-    actual.profile = profile.ids;
-    actual.pages = profile.pages;
+    actual.profiles = {};
+    const profileIds = new Set<string>();
+    for (const name of marker.profiles) {
+      await browser.navigate(`/${name}/`);
+      const profile = await collectProfile(browser, name);
+      actual.profiles[name] = { ids: profile.ids, pages: profile.pages, complete: true };
+      for (const id of profile.ids) profileIds.add(id);
+      actual.pages = Math.max(actual.pages, profile.pages);
+    }
+    actual.profile = [...profileIds];
     actual.profileComplete = true;
     await browser.navigate("/saved/all-posts/");
     const saved = await collectSaved(browser);

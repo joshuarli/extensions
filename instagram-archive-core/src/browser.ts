@@ -145,6 +145,7 @@ export class InstagramBrowser {
 
   async navigate(path: string): Promise<void> {
     this.check();
+    this.#query = null;
     try { await this.#safety.guard(this.#page.goto(`https://www.instagram.com${path}`, { waitUntil: "domcontentloaded", timeout: 600_000 })); }
     catch { this.check(); throw new AcquisitionFailure("Instagram page did not load"); }
     await this.verifyPage();

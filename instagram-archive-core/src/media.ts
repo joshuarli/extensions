@@ -63,7 +63,7 @@ export async function inspectMedia(path: string, kind: "image" | "video", guard?
   return { kind, width: Number(dimensions[1]), height: Number(dimensions[2]), audio: /Stream #.*Audio:/.test(info), duration, identity: result.stdout.toString("base64") };
 }
 
-export async function acquirePost(browser: BrowserMedia, shortid: string, out: string): Promise<{ shortid: string; media: MediaObservation[] }> {
+export async function acquirePost(browser: BrowserMedia, shortid: string, out: string): Promise<{ shortid: string; username: string | null; media: MediaObservation[] }> {
   const { post, manifests, hasAudio } = parseMediaInfo(await browser.mediaInfo(shortcodeMediaId(shortid)), shortid);
   const observed: MediaObservation[] = [];
   for (let index = 0; index < post.media.length; index++) {
@@ -119,5 +119,5 @@ export async function acquirePost(browser: BrowserMedia, shortid: string, out: s
     try { observation.identity = new URL(identityUrl).pathname.split("/").at(-1) || null; } catch { throw new AcquisitionFailure("unrecognized media identity"); }
     observed.push(observation);
   }
-  return { shortid, media: observed };
+  return { shortid, username: post.username, media: observed };
 }

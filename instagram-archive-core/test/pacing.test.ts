@@ -4,7 +4,7 @@ import { SafetyGate } from "../src/safety.ts";
 
 afterEach(() => vi.useRealTimers());
 
-it("waits for the preceding request and spaces request starts by a second", async () => {
+it("waits for the preceding request and spaces request starts by two seconds", async () => {
   vi.useFakeTimers();
   const scheduler = new RequestScheduler(new SafetyGate());
   const starts: number[] = [];
@@ -14,11 +14,11 @@ it("waits for the preceding request and spaces request starts by a second", asyn
   await vi.advanceTimersByTimeAsync(500);
   expect(starts).toHaveLength(1);
   finish();
-  await vi.advanceTimersByTimeAsync(549);
+  await vi.advanceTimersByTimeAsync(1549);
   expect(starts).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1);
   await Promise.all([first, second]);
-  expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1050);
+  expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(2050);
 });
 
 it("refuses queued requests after a stop", async () => {
@@ -30,7 +30,7 @@ it("refuses queued requests after a stop", async () => {
   const queued = scheduler.run(async () => { started(); });
   const rejected = expect(queued).rejects.toThrow(/429/);
   gate.observe(429, "https://www.instagram.com/", "");
-  await vi.advanceTimersByTimeAsync(1050);
+  await vi.advanceTimersByTimeAsync(2050);
   await rejected;
   expect(started).not.toHaveBeenCalled();
 });

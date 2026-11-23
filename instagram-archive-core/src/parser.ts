@@ -16,7 +16,7 @@ export class AcquisitionFailure extends Error {
 
 type VariantValue = Schema.Schema.Type<typeof Variant>;
 type Media = VariantValue & { kind: "image" | "video" };
-type Post = { shortid: string; media: Media[] };
+type Post = { shortid: string; username: string | null; media: Media[] };
 type Track = { url: string; width: number; height: number; bandwidth: number };
 
 function object(value: unknown): Record<string, unknown> {
@@ -41,12 +41,15 @@ export function selectPost(value: unknown): Post {
   const item = object(value);
   const shortid = item["code"];
   if (typeof shortid !== "string" || !/^[A-Za-z0-9_-]+$/.test(shortid)) throw new AcquisitionFailure("unrecognized post identity");
+  const owner = item["user"];
+  const rawUsername = owner && typeof owner === "object" && !Array.isArray(owner) ? (owner as Record<string, unknown>)["username"] : null;
+  const username = typeof rawUsername === "string" ? rawUsername : null;
   const children = item["carousel_media"];
   if (item["media_type"] === 8 || Array.isArray(children)) {
     if (!Array.isArray(children) || children.length === 0) throw new AcquisitionFailure("empty carousel");
-    return { shortid, media: children.map(media) };
+    return { shortid, username, media: children.map(media) };
   }
-  return { shortid, media: [media(item)] };
+  return { shortid, username, media: [media(item)] };
 }
 
 export function parseProfilePage(value: unknown, after: string | null): { posts: Post[]; cursor: string | null; hasNext: boolean } {
