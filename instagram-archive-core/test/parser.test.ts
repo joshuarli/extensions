@@ -29,3 +29,21 @@ describe("Instagram acquisition parsing", () => {
     for (const value of [{ status: 429, url: "https://www.instagram.com/", text: "" }, { status: 200, url: "https://www.instagram.com/accounts/login/", text: "" }, { status: 200, url: "https://www.instagram.com/", text: "We suspect automated behavior on your account" }, { status: 200, url: "https://www.instagram.com/challenge/", text: "" }]) expect(() => assertSafeResponse(value)).toThrow();
   });
 });
+
+it("rejects non-advancing cursor cycles across pages", async () => {
+  const { ProfilePagination } = await import("../src/parser.ts");
+  const scan = new ProfilePagination();
+  scan.accept(response("a", true, [{ node: post }]));
+  scan.accept(response("b", true, [{ node: post }]));
+  expect(() => scan.accept(response("a", true, [{ node: post }]))).toThrow();
+});
+
+it("stops when an API response contains a structured account warning", () => {
+  expect(() => assertSafeResponse({ status: 200, url: "https://www.instagram.com/api/v1/media/1/info/", text: '{"message":"Please wait a few minutes before you try again","status":"fail"}' })).toThrow();
+});
+
+it("converts a shortcode to the Instagram numeric media id", async () => {
+  const { shortcodeMediaId } = await import("../src/parser.ts");
+  expect(shortcodeMediaId("BA")).toBe("64");
+  expect(() => shortcodeMediaId("a/b")).toThrow();
+});

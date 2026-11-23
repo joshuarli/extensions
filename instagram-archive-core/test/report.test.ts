@@ -1,0 +1,22 @@
+import { expect, it } from "vitest";
+import { compareArchives, type Archive } from "../src/report.ts";
+
+const media = (identity: string, width: number) => ({ kind: "image" as const, identity, width, height: 100, duration: null, audio: false });
+const fixture = (): Archive => ({ profile: ["a"], saved: ["a"], pages: 2, posts: { a: { shortid: "a", media: [media("one", 100), media("two", 200)] } } });
+
+it("reports membership, order, dimensions, media count and unobserved posts", () => {
+  const oracle = fixture();
+  const actual = fixture();
+  actual.saved = [];
+  actual.posts["a"]!.media = [media("two", 200), media("one", 100), media("three", 300)];
+  const report = compareArchives(["a", "missing"], oracle, actual);
+  expect(report.verdict).toBe("fail");
+  for (const field of ["saved membership", "carousel order", "media count", "image dimensions", "post identity"]) expect(report.rows.some((row) => row.field === field && row.result !== "same")).toBe(true);
+});
+
+it("compares video dimensions, audio presence and duration", () => {
+  const oracle: Archive = { ...fixture(), posts: { a: { shortid: "a", media: [{ kind: "video", identity: "frame", width: 1080, height: 1920, audio: true, duration: 5 }] } } };
+  const actual: Archive = { ...fixture(), posts: { a: { shortid: "a", media: [{ kind: "video", identity: "frame", width: 720, height: 1280, audio: false, duration: 4 }] } } };
+  const report = compareArchives(["a"], oracle, actual);
+  for (const field of ["video dimensions", "audio presence", "duration"]) expect(report.rows.some((row) => row.field === field && row.result === "different")).toBe(true);
+});

@@ -66,5 +66,49 @@ export function selectTracks(videos: Track[], audios: Track[]): { video: Track; 
 export function assertSafeResponse(value: { status: number; url: string; text: string }): void {
   if (value.status !== 200) throw new AcquisitionFailure(`Instagram HTTP ${value.status}`);
   if (/\/(?:accounts\/login|challenge|checkpoint)(?:\/|\?|$)/i.test(value.url)) throw new AcquisitionFailure("Instagram login or security challenge");
-  if (/automated behavio[u]?r|automated activity|checkpoint|security challenge|suspicious activity/i.test(value.text)) throw new AcquisitionFailure("Instagram account warning or security challenge");
+  if (/automated behavio[u]?r|automated activity|checkpoint|security challenge|suspicious activity|please wait a few minutes|"status"\s*:\s*"fail"/i.test(value.text)) throw new AcquisitionFailure("Instagram account warning or security challenge");
+}
+
+export class ProfilePagination {
+  #after: string | null = null;
+  #seen = new Set<string>();
+  #finished = false;
+
+  accept(value: unknown): ReturnType<typeof parseProfilePage> {
+    if (this.#finished) throw new AcquisitionFailure("profile pagination already finished");
+    const page = parseProfilePage(value, this.#after);
+    if (page.hasNext) {
+      if (!page.cursor || this.#seen.has(page.cursor)) throw new AcquisitionFailure("profile cursor repeated");
+      this.#seen.add(page.cursor);
+      this.#after = page.cursor;
+    } else {
+      this.#finished = true;
+    }
+    return page;
+  }
+}
+
+export function shortcodeMediaId(value: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new AcquisitionFailure("invalid shortcode");
+  const code = value.length > 28 ? value.slice(0, -28) : value;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let id = 0n;
+  for (const char of code) id = id * 64n + BigInt(alphabet.indexOf(char));
+  return id.toString();
+}
+
+const MediaInfo = Schema.Struct({ items: Schema.Array(Schema.Unknown), status: Schema.String });
+
+export function parseMediaInfo(value: unknown, shortid: string): { post: Post; manifests: Array<string | null> } {
+  const response = Schema.decodeUnknownSync(MediaInfo)(value);
+  if (response.status !== "ok" || response.items.length !== 1) throw new AcquisitionFailure("unrecognized media response");
+  const raw = object(response.items[0]);
+  const post = selectPost(raw);
+  if (post.shortid !== shortid) throw new AcquisitionFailure("media identity mismatch");
+  const children = Array.isArray(raw["carousel_media"]) ? raw["carousel_media"] : [raw];
+  const manifests = children.map((child) => {
+    const value = object(child)["video_dash_manifest"];
+    return typeof value === "string" && value ? value : null;
+  });
+  return { post, manifests };
 }
