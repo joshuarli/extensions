@@ -27,3 +27,12 @@ it("marks an unmatched media identity unverified rather than claiming a reorder"
   actual.posts["a"]!.media[0]!.identity = "unknown-variant";
   expect(compareArchives(["a"], reference, actual).rows.find((row) => row.field === "carousel order")?.result).toBe("unverified");
 });
+
+it("reports all media fields as unverified when a reference file is missing", () => {
+  const reference = fixture();
+  const actual = fixture();
+  reference.posts["a"]!.media = [null];
+  actual.posts["a"]!.media = [media("one", 100)];
+  const rows = compareArchives(["a"], reference, actual).rows.filter((row) => row.subject === "a #1");
+  for (const field of ["image dimensions", "video dimensions", "audio presence", "duration"]) expect(rows.find((row) => row.field === field)?.result).toBe("unverified");
+});

@@ -12,7 +12,7 @@ export interface Archive {
   pages: number;
   profileComplete?: boolean;
   savedComplete?: boolean;
-  posts: Record<string, { shortid: string; media: MediaObservation[] }>;
+  posts: Record<string, { shortid: string; media: Array<MediaObservation | null> }>;
 }
 export interface DifferenceRow {
   subject: string;
@@ -46,8 +46,8 @@ export function compareArchives(sample: string[], reference: Archive, actual: Ar
     add(id, "profile membership", reference.profile.includes(id), actual.profile.includes(id), actual.profileComplete !== false);
     add(id, "saved membership", reference.saved.includes(id), actual.saved.includes(id), actual.savedComplete !== false);
     add(id, "media count", left?.media.length ?? null, right?.media.length ?? null, Boolean(left && right));
-    const leftIdentity = left?.media.map((item) => item.identity) ?? [];
-    const rightIdentity = right?.media.map((item) => item.identity) ?? [];
+    const leftIdentity = left?.media.map((item) => item?.identity ?? null) ?? [];
+    const rightIdentity = right?.media.map((item) => item?.identity ?? null) ?? [];
     const available = leftIdentity.map((identity, index) => ({ identity, index: index + 1 }));
     const order = rightIdentity.map((identity) => {
       const position = available.findIndex((item) => identity !== null && item.identity === identity);
@@ -63,6 +63,12 @@ export function compareArchives(sample: string[], reference: Archive, actual: Ar
       const b = right?.media[index];
       const subject = `${id} #${index + 1}`;
       add(subject, "media type", a?.kind ?? null, b?.kind ?? null, Boolean(a && b));
+      if (!a || !b) {
+        for (const kind of ["image", "video"] as const) add(subject, `${kind} dimensions`, a?.kind === kind ? [a.width, a.height] : null, b?.kind === kind ? [b.width, b.height] : null, false);
+        add(subject, "audio presence", a?.audio ?? null, b?.audio ?? null, false);
+        add(subject, "duration", a?.duration ?? null, b?.duration ?? null, false);
+        continue;
+      }
       for (const kind of ["image", "video"] as const) {
         if (a?.kind === kind || b?.kind === kind) add(subject, `${kind} dimensions`, a?.kind === kind ? [a.width, a.height] : null, b?.kind === kind ? [b.width, b.height] : null, Boolean(a && b));
       }

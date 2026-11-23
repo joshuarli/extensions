@@ -57,7 +57,7 @@ export async function readOracle(root: string, done: OracleDone, sample: string[
       const post = Schema.decodeUnknownSync(PostRows)(selectPost.all(id))[0];
       if (!post) continue;
       const rows = Schema.decodeUnknownSync(MediaRows)(selectMedia.all(id));
-      const observations: MediaObservation[] = [];
+      const observations: Array<MediaObservation | null> = [];
       for (let index = 0; index < rows.length; index++) {
         const row = rows[index];
         if (!row || row.idx !== index) throw new AcquisitionFailure("oracle media order is unrecognized");
@@ -65,7 +65,7 @@ export async function readOracle(root: string, done: OracleDone, sample: string[
         const name = `${id}${rows.length === 1 ? "" : `_${index + 1}`}.${video ? "mp4" : "jpg"}`;
         const candidates = files.get(name) ?? [];
         const preferred = candidates.find((path) => path.includes(`/by-profile/${done.profile}/`)) ?? candidates.find((path) => path.includes(`/by-profile/${done.saved}-saved/`)) ?? candidates[0];
-        if (!preferred || basename(preferred) !== name) throw new AcquisitionFailure("oracle media file is missing");
+        if (!preferred || basename(preferred) !== name) { observations.push(null); continue; }
         const observation = await inspectMedia(preferred, video ? "video" : "image");
         if (row.url) {
           try { observation.identity = new URL(row.url).pathname.split("/").at(-1) || null; } catch { observation.identity = null; }
