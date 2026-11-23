@@ -68,6 +68,7 @@ async function spike(options: Options): Promise<void> {
   } catch (error) {
     try { browser?.check(); } catch (latched) { error = latched; }
     failure = error instanceof AcquisitionFailure ? error : new AcquisitionFailure("unrecognized response or local acquisition failure");
+    browser?.stop(failure.message);
   } finally {
     if (browser) {
       try { await browser.close(); } catch { failure ??= new AcquisitionFailure("could not close the owned browser tab"); }

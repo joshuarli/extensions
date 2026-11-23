@@ -1,6 +1,7 @@
 import { chromium, type Browser, type CDPSession, type Page, type Request, type Response, type Route } from "playwright";
 import { AcquisitionFailure, assertSafeResponse } from "./parser.ts";
 import { SafetyGate, permitsRequest } from "./safety.ts";
+import { RequestScheduler } from "./pacing.ts";
 
 const allowedHost = /(?:^|\.)(?:instagram\.com|cdninstagram\.com|fbcdn\.net)$/i;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -10,8 +11,7 @@ export class InstagramBrowser {
   readonly #page: Page;
   readonly #cdp: CDPSession;
   readonly #safety = new SafetyGate();
-  #queue: Promise<void> = Promise.resolve();
-  #lastStart = 0;
+  readonly #scheduler = new RequestScheduler(this.#safety);
   #query: { docId: string; variables: Record<string, unknown> } | null = null;
   #capturingMedia = false;
   #mediaUrls: string[] = [];
@@ -58,6 +58,16 @@ export class InstagramBrowser {
     return this.#safety.guard(operation);
   }
 
+  stop(reason: string): void { this.#stop(reason); }
+
+  #validate(response: { status: number; url: string; text: string }): void {
+    try { assertSafeResponse(response); }
+    catch (error) {
+      if (error instanceof AcquisitionFailure) this.#stop(error.message);
+      throw error;
+    }
+  }
+
   #observe(response: Response): void {
     const status = response.status();
     const url = response.url();
@@ -90,34 +100,29 @@ export class InstagramBrowser {
         } catch { this.#stop("unrecognized profile query"); }
       }
     }
-    const previous = this.#queue;
-    let release: () => void = () => {};
-    this.#queue = new Promise<void>((resolve) => { release = resolve; });
-    await previous;
+    let continued = false;
     try {
-      try { this.check(); } catch { await route.abort(); return; }
-      await pause(Math.max(0, 1050 - (performance.now() - this.#lastStart)));
-      try { this.check(); } catch { await route.abort(); return; }
-      this.#lastStart = performance.now();
-      const finished = this.#waitRequest(request);
-      await route.continue();
-      await finished;
-      this.check();
-      const response = await request.response();
-      if (response && response.status() === 200 && /(?:^|\.)instagram\.com$/i.test(url.hostname)) {
-        const type = response.headers()["content-type"] ?? "";
-        if (/json/i.test(type) || (request.resourceType() === "document" && /html/i.test(type))) {
-          let text = await response.text();
-          if (text.length > 8_000_000) throw new AcquisitionFailure("Instagram response is too large");
-          if (/html/i.test(type)) text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ").replace(/<[^>]*>/g, " ");
-          assertSafeResponse({ status: response.status(), url: response.url(), text });
+      await this.#scheduler.run(async () => {
+        const finished = this.#waitRequest(request);
+        await route.continue();
+        continued = true;
+        await finished;
+        this.check();
+        const response = await request.response();
+        if (response && response.status() === 200 && /(?:^|\.)instagram\.com$/i.test(url.hostname)) {
+          const type = response.headers()["content-type"] ?? "";
+          if (/json/i.test(type) || (request.resourceType() === "document" && /html/i.test(type))) {
+            let text = await response.text();
+            if (text.length > 8_000_000) throw new AcquisitionFailure("Instagram response is too large");
+            if (/html/i.test(type)) text = text.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ").replace(/<[^>]*>/g, " ");
+            this.#validate({ status: response.status(), url: response.url(), text });
+          }
         }
-      }
+      });
     } catch (error) {
       if (error instanceof AcquisitionFailure) this.#stop(error.message);
       this.#stop("browser request failed");
-    } finally {
-      release();
+      if (!continued) await route.abort().catch(() => {});
     }
   }
 
@@ -152,7 +157,7 @@ export class InstagramBrowser {
   async verifyPage(): Promise<void> {
     this.check();
     const state = await this.#safety.guard(this.#page.evaluate(() => ({ url: location.href, text: document.body?.innerText ?? "" })));
-    assertSafeResponse({ status: 200, ...state });
+    this.#validate({ status: 200, ...state });
     this.check();
   }
 
@@ -176,7 +181,7 @@ export class InstagramBrowser {
       return { status: response.status, url: response.url, text: await response.text() };
     }, { docId, variables, username, after }));
     this.check();
-    assertSafeResponse(result);
+    this.#validate(result);
     try { return JSON.parse(result.text) as unknown; } catch { throw new AcquisitionFailure("unrecognized profile response"); }
   }
 
@@ -189,7 +194,7 @@ export class InstagramBrowser {
       return { status: response.status, url: response.url, text: await response.text() };
     }, id));
     this.check();
-    assertSafeResponse(result);
+    this.#validate(result);
     try { return JSON.parse(result.text) as unknown; } catch { throw new AcquisitionFailure("unrecognized media response"); }
   }
 
@@ -212,7 +217,7 @@ export class InstagramBrowser {
   }
 
   async savedGrid(): Promise<{ ids: string[]; height: number }> {
-    await this.#safety.guard(this.#queue);
+    await this.#safety.guard(this.#scheduler.idle());
     await this.verifyPage();
     return this.#page.evaluate(() => ({ ids: [...document.querySelectorAll('a[href*="/p/"], a[href*="/reel/"]')].flatMap((a) => {
       if (a.closest("div[class]")?.querySelector('svg[aria-label="Pinned post icon"]')) return [];
@@ -314,7 +319,7 @@ export class InstagramBrowser {
 
   async close(): Promise<void> {
     await this.#page.close();
-    await this.#queue;
+    await this.#scheduler.idle();
     await this.#browser.close();
   }
 }
