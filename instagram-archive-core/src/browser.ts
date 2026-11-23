@@ -92,9 +92,9 @@ export class InstagramBrowser {
     await previous;
     try {
       try { this.check(); } catch { await route.abort(); return; }
-      await pause(Math.max(0, 1050 - (Date.now() - this.#lastStart)));
+      await pause(Math.max(0, 1050 - (performance.now() - this.#lastStart)));
       try { this.check(); } catch { await route.abort(); return; }
-      this.#lastStart = Date.now();
+      this.#lastStart = performance.now();
       const finished = this.#waitRequest(request);
       await route.continue();
       await finished;
@@ -141,7 +141,8 @@ export class InstagramBrowser {
     const expected = path.replace(/\/$/, "");
     const actualPath = actual.pathname.replace(/\/$/, "");
     const reelPath = expected.startsWith("/p/") ? expected.replace(/^\/p\//, "/reel/") : "";
-    if (actual.hostname !== "www.instagram.com" || (actualPath !== expected && actualPath !== reelPath)) throw new AcquisitionFailure("unrecognized Instagram navigation");
+    const matches = reelPath ? actualPath === expected || actualPath === reelPath : actualPath.toLowerCase() === expected.toLowerCase();
+    if (actual.hostname !== "www.instagram.com" || !matches) throw new AcquisitionFailure("unrecognized Instagram navigation");
   }
 
   async verifyPage(): Promise<void> {
@@ -153,8 +154,8 @@ export class InstagramBrowser {
 
   async profileQuery(username: string, after: string | null): Promise<unknown> {
     await this.verifyPage();
-    const deadline = Date.now() + 600_000;
-    while (!this.#query && Date.now() < deadline) { this.check(); await pause(250); }
+    const deadline = performance.now() + 600_000;
+    while (!this.#query && performance.now() < deadline) { this.check(); await pause(250); }
     if (!this.#query) throw new AcquisitionFailure("profile query was not observed");
     const { docId, variables } = this.#query;
     const result = await this.#safety.guard(this.#page.evaluate(async ({ docId, variables, username, after }) => {
