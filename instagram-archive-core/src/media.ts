@@ -53,8 +53,13 @@ export async function inspectMedia(path: string, kind: "image" | "video", guard?
   const video = info.split("\n").find((line) => /Stream #.*Video:/.test(line));
   const dimensions = video?.match(/(?:^|[,\s])(\d{2,5})x(\d{2,5})(?:[,\s\[]|$)/);
   if (!dimensions?.[1] || !dimensions[2]) throw new AcquisitionFailure("ffmpeg did not identify media dimensions");
-  const match = info.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
-  const duration = match?.[1] && match[2] && match[3] ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+  let duration: number | null = null;
+  if (kind === "video") {
+    const packets = await ffmpeg(["-hide_banner", "-loglevel", "error", "-i", path, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "null", "-", "-progress", "pipe:1"], guard);
+    const values = [...packets.stdout.toString("utf8").matchAll(/^out_time_us=(\d+)$/gm)];
+    const last = values.at(-1)?.[1];
+    if (last) duration = Number(last) / 1_000_000;
+  }
   return { kind, width: Number(dimensions[1]), height: Number(dimensions[2]), audio: /Stream #.*Audio:/.test(info), duration, identity: result.stdout.toString("base64") };
 }
 

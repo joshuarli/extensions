@@ -15,3 +15,9 @@ it("stops and joins ffmpeg when the account safety gate trips", async () => {
   gate.observe(429, "https://www.instagram.com/", "");
   await expect(processing).rejects.toThrow(/429/);
 });
+
+it("measures video duration beyond ffmpeg's rounded summary", async () => {
+  const path = fileURLToPath(new URL("./fixtures/synthetic-fractional.mp4", import.meta.url));
+  const observation = await inspectMedia(path, "video");
+  expect(observation.duration).toBeCloseTo(1.233991, 5);
+});
