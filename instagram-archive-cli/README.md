@@ -13,14 +13,14 @@ pnpm ig <command> [options] [@username ...]
 
 | Command | Meaning |
 | --- | --- |
-| `scan` | Record profile or saved membership. `--saved [@username]` targets a profile's Saved tab, scrolling through every page. |
+| `scan` | Record profile, tagged, or saved membership. `--saved [@username]` targets a profile's Saved tab; `--tagged @username` targets its Tagged tab. |
 | `get` | Download missing media for recorded posts. |
 | `update` | Scan known collections, then download missing media. |
 | `build` | Render the static site. |
 | `info` | Summarize the archive. |
 | `following` | Print the logged-in account's following list. |
 
-Options: `--saved`, `--out DIR`, `--media-dir DIR`, `--pause-ms N`,
+Options: `--saved`, `--tagged`, `--out DIR`, `--media-dir DIR`, `--pause-ms N`,
 `--max-media-size SIZE`, `--limit N`, `--resume`, `--refresh`, `--dry-run`,
 `--backend`, `--session`, `--cdp-url`, `--help`, `--version`. Run
 `pnpm tools ig --help` for the full text.
@@ -32,6 +32,12 @@ To archive a profile's Saved tab, pass the profile with `--saved`:
 `pnpm tools ig update --saved @example_saved_profile`. Without a target, `--saved` uses
 the signed-in account's own saved posts.
 
+To archive the posts where a profile was tagged, pass it with `--tagged`:
+`pnpm tools ig update --tagged @example_tagged_profile`. Tagged posts live in their own
+`@username-tagged` collection and keep the author's username, so they are
+distinct from the profile's own posts in `@username`. The rendered pages label
+each post as a tagged post and the data JSON records the collection kind.
+
 ## Pacing
 
 `scan` waits between timeline pages and `get` waits between posts, 1500 ms by
@@ -40,8 +46,8 @@ media file at a time.
 
 ## Storage and resume
 
-Each collection lives directly in `<out>/@<name>/`: `@username` for a profile
-and `@username-saved` for that profile's Saved tab. It holds `records.jsonl`
+Each collection lives directly in `<out>/@<name>/`: `@username` for a profile,
+`@username-tagged` for its Tagged tab, and `@username-saved` for its Saved tab. It holds `records.jsonl`
 (posts in DOM order; resolved media URLs are recorded when a post is fetched),
 `state.json` (cursor and completion checkpoint), and `images/`. The `@` prefix
 keeps collection folders distinct from the root's generated files. A finished

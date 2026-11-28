@@ -1,5 +1,5 @@
 import { mediaPaths } from "./media.ts";
-import type { CollectionState, Post } from "./types.ts";
+import type { CollectionKind, CollectionState, Post } from "./types.ts";
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/gu, (character) => ({
@@ -30,10 +30,12 @@ function mediaElement(post: Post, path: string): string {
   return '<img src="' + source + '" alt="' + name + '" loading="lazy">';
 }
 
-function postHtml(post: Post): string {
+function postHtml(post: Post, kind: CollectionKind): string {
   const images = mediaPaths(post).map((path) => "    " + mediaElement(post, path)).join("\n");
   const caption = post.caption === null ? "" : "<p>" + escapeHtml(post.caption) + "</p>";
-  const author = post.username === null ? "" : "<small>@" + escapeHtml(post.username) + "</small>";
+  const author = kind === "tagged"
+    ? "<small>Tagged post by " + (post.username === null ? "unknown" : "@" + escapeHtml(post.username)) + "</small>"
+    : post.username === null ? "" : "<small>@" + escapeHtml(post.username) + "</small>";
   return '<article id="' + escapeHtml(post.shortcode) + '">\n'
     + "  <h3>" + escapeHtml(post.shortcode) + "</h3>\n"
     + "  " + author + "\n" + images + "\n  " + caption + "\n</article>";
@@ -42,13 +44,14 @@ function postHtml(post: Post): string {
 export function renderCollection(page: CollectionPage): SiteFiles {
   const key = escapeHtml(page.state.key);
   const posts = [...page.posts].sort((a, b) => b.shortcode.localeCompare(a.shortcode));
-  const cards = posts.map(postHtml).join("\n");
+  const cards = posts.map((post) => postHtml(post, page.state.kind)).join("\n");
   const body = "<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\">"
     + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
     + "<title>" + key + "</title><link rel=\"stylesheet\" href=\"site.css\"></head>\n<body>\n"
     + "<h1>" + key + "</h1>\n<p><a href=\"index.html\">All collections</a></p>\n"
     + cards + "\n</body>\n</html>\n";
   const data = posts.map((post) => ({
+    kind: page.state.kind,
     shortcode: post.shortcode,
     username: post.username,
     postType: post.postType,

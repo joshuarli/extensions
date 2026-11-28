@@ -14,6 +14,11 @@ const PROFILE: ProfileSession = {
   query: { docId: "123", variables: { count: 12 } },
 };
 
+const TAGGED: ProfileSession = {
+  username: "alice",
+  query: { docId: "456", variables: { user_id: "42", count: 12 } },
+};
+
 function outcome(status: number, payload: unknown): { status: number; text: string; retryAfter: string | null } {
   return { status, text: JSON.stringify(payload), retryAfter: null };
 }
@@ -25,6 +30,22 @@ function page(edges: unknown[], cursor: string | null, hasNext: boolean) {
       status: 200,
       data: {
         xdt_api__v1__feed__user_timeline_graphql_connection: {
+          edges,
+          page_info: { has_next_page: hasNext, end_cursor: cursor },
+        },
+      },
+    }),
+    retryAfter: null,
+  };
+}
+
+function taggedResult(edges: unknown[], cursor: string | null, hasNext: boolean) {
+  return {
+    status: 200,
+    text: JSON.stringify({
+      status: 200,
+      data: {
+        xdt_api__v1__usertags__user_id__feed_connection: {
           edges,
           page_info: { has_next_page: hasNext, end_cursor: cursor },
         },
@@ -105,6 +126,61 @@ describe("connectInstagram", () => {
     });
     await client.profilePage(PROFILE, "cursor-1");
     expect(variables).toMatchObject({ username: "alice", after: "cursor-1" });
+  });
+
+  it("pages tagged posts with the observed tagged query and no username variable", async () => {
+    let seen: { docId: string; variables: Record<string, unknown>; friendly: string } | undefined;
+    const node = { code: "tagged1", user: { username: "bob" } };
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        runQuery: async (docId, variables, friendly) => {
+          seen = { docId, variables, friendly };
+          return taggedResult([{ node }], "next", true);
+        },
+      }),
+    });
+    const result = await client.taggedPage(TAGGED, null);
+    expect(result.posts).toEqual([node]);
+    expect(result.cursor).toBe("next");
+    expect(result.hasNext).toBe(true);
+    expect(seen).toMatchObject({ docId: "456", friendly: "PolarisProfileTaggedTabContentQuery" });
+    expect(seen?.variables).toMatchObject({ user_id: "42", count: 12 });
+    expect(seen?.variables).not.toHaveProperty("username");
+  });
+
+  it("sends the tagged cursor on a later page and keeps the tagged operation name", async () => {
+    let variables: Record<string, unknown> | undefined;
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        runQuery: async (_docId, values) => {
+          variables = values;
+          return taggedResult([], null, false);
+        },
+      }),
+    });
+    const result = await client.taggedPage(TAGGED, "cursor-1");
+    expect(variables).toMatchObject({ user_id: "42", after: "cursor-1" });
+    expect(result.hasNext).toBe(false);
+  });
+
+  it("parks a tagged rate limit under the tagged operation", async () => {
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({ runQuery: async () => outcome(429, {}) }),
+    });
+    const failure = await client.taggedPage(TAGGED, null).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(InstagramRequestFailure);
+    expect(failure).toMatchObject({ kind: "rate_limit", operation: "profile.tagged" });
+  });
+
+  it("fails loudly on a tagged connection shape drift", async () => {
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({ runQuery: async () => outcome(200, { status: 200, data: {} }) }),
+    });
+    await expect(client.taggedPage(TAGGED, null)).rejects.toMatchObject({ kind: "shape", operation: "profile.tagged" });
   });
 
   it("classifies a rate limit as parking with a retry hint", async () => {

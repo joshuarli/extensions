@@ -8,6 +8,7 @@ import {
   mediaJobs,
   mediaPaths,
   parseTimelineNode,
+  parseTaggedPage,
   parseTimelinePage,
   renderCollection,
   renderIndex,
@@ -58,6 +59,12 @@ describe("parseTimelineNode", () => {
   it("fails loudly on an unrecognized page node", () => {
     expect(() => parseTimelinePage([IMAGE, null])).toThrow(InstagramParseError);
   });
+
+  it("keeps tagged posts whose media is only a thumbnail for later resolution", () => {
+    const clip = { code: "clip1", user: { username: "bob" }, media_type: 2, product_type: "clips", image_versions2: { candidates: [{ url: "https://cdn/thumb.jpg", width: 8, height: 8 }] } };
+    expect(parseTaggedPage([clip])).toEqual([{ shortcode: "clip1", username: "bob", postType: "video", caption: null, media: [] }]);
+    expect(() => parseTimelinePage([clip])).toThrow(InstagramParseError);
+  });
 });
 
 describe("media paths and completion", () => {
@@ -88,6 +95,13 @@ describe("collection state", () => {
     expect(restored?.membership["abc123"]?.complete).toBe(true);
   });
 
+  it("round-trips a tagged collection kind", () => {
+    const state = emptyCollection("tagged", "alice-tagged");
+    const restored = decodeCollection(encodeCollection(state));
+    expect(restored?.kind).toBe("tagged");
+    expect(restored?.key).toBe("alice-tagged");
+  });
+
   it("rejects malformed state", () => {
     expect(decodeCollection("not json")).toBeNull();
     expect(decodeCollection('{"format":"wrong"}')).toBeNull();
@@ -104,5 +118,18 @@ describe("site render", () => {
     expect(page.files["alice-saved.html"]).toContain("&lt;script&gt;");
     expect(page.files["data/alice-saved.json"]).toContain("abc123.jpg");
     expect(renderIndex([emptyCollection("profile", "alice")])).toContain("alice.html");
+  });
+
+  it("marks tagged posts and data with their collection kind", () => {
+    const post: Post = {
+      shortcode: "abc123", username: "bob", postType: "image", caption: null,
+      media: [{ url: "https://cdn/x.jpg", kind: "image", width: 1, height: 1 }],
+    };
+    const page = renderCollection({ state: emptyCollection("tagged", "alice-tagged"), posts: [post] });
+    expect(page.files["alice-tagged.html"]).toContain("Tagged post by @bob");
+    const data = JSON.parse(page.files["data/alice-tagged.json"] ?? "null") as { kind: string }[];
+    expect(data[0]?.kind).toBe("tagged");
+    expect(renderCollection({ state: emptyCollection("profile", "alice"), posts: [post] }).files["alice.html"])
+      .not.toContain("Tagged post");
   });
 });

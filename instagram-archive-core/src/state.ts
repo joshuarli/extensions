@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   COLLECTION_FORMAT,
   COLLECTION_VERSION,
+  type CollectionKind,
   type CollectionState,
   type MembershipRecord,
 } from "./types.ts";
@@ -17,14 +18,14 @@ const MembershipRecordSchema = Schema.Struct({
 const CollectionStateSchema = Schema.Struct({
   format: Schema.Literal(COLLECTION_FORMAT),
   version: Schema.Literal(COLLECTION_VERSION),
-  kind: Schema.Literals(["profile", "saved"]),
+  kind: Schema.Literals(["profile", "saved", "tagged"]),
   key: Schema.String,
   cursor: Schema.NullOr(Schema.String),
   complete: Schema.Boolean,
   membership: Schema.Record(Schema.String, MembershipRecordSchema),
 });
 
-export function emptyCollection(kind: "profile" | "saved", key: string): CollectionState {
+export function emptyCollection(kind: CollectionKind, key: string): CollectionState {
   return {
     format: COLLECTION_FORMAT,
     version: COLLECTION_VERSION,

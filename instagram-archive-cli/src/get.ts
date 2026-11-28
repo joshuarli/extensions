@@ -27,7 +27,7 @@ import {
 export interface GetInput {
   readonly outRoot: string;
   readonly key: string;
-  readonly kind: "profile" | "saved";
+  readonly kind: "profile" | "saved" | "tagged";
   readonly mediaDir: string;
   readonly limit: number | null;
   readonly maxMediaBytes: number;

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { renderCollection, renderIndex, SITE_CSS, type CollectionState } from "../../instagram-archive-core/src/index.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "./fs.ts";
-import { collectionDir, listCollections, readPosts, readState, SAVED_SUFFIX } from "./store.ts";
+import { collectionDir, collectionKind, listCollections, readPosts, readState } from "./store.ts";
 
 const ARCHIVE_README = [
   "# Instagram archive",
@@ -30,7 +30,7 @@ export function buildSite(fs: ArchiveFs, outRoot: string, reporter: ProgressRepo
   let posts = 0;
   for (const key of listCollections(fs, outRoot)) {
     const dir = collectionDir(outRoot, key);
-    const state = readState(fs, dir, key.endsWith(SAVED_SUFFIX) ? "saved" : "profile", key);
+    const state = readState(fs, dir, collectionKind(key), key);
     const collectionPosts = readPosts(fs, dir);
     const page = renderCollection({ state, posts: collectionPosts });
     for (const [name, content] of Object.entries(page.files)) {

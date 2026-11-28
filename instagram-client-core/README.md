@@ -48,7 +48,9 @@ unlimited). The cap is checked before reading a declared body.
 
 `openProfile` observes the app's `PolarisProfilePostsQuery` POST body from
 browser traffic and captures its `doc_id` and variables, then `profilePage`
-reuses them with the page's DTSG and LSD tokens. A rejected query surfaces as a
+reuses them with the page's DTSG and LSD tokens. `openTaggedProfile` captures
+`PolarisProfileTaggedTabContentQuery` from `/<username>/tagged/`, and
+`taggedPage` pages it with the same document id. A rejected query surfaces as a
 typed failure and the caller re-observes. `postPage` reads a saved shortcode's
 embedded Relay web-info state (carousels and the best image/video candidate per
 slide) and throws `PostMediaUnavailable` when that state is absent, so avatar

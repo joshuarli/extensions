@@ -1,6 +1,6 @@
 import type { ObservedRequest } from "./browser.ts";
 import { InstagramRequestFailure } from "./failures.ts";
-import { PROFILE_QUERY_NAME } from "./operations.ts";
+import { PROFILE_QUERY_NAME, TAGGED_QUERY_NAME } from "./operations.ts";
 import { classifyPage } from "./session.ts";
 
 export interface ProfilePostsQuery {
@@ -31,21 +31,21 @@ function parseQuery(body: string): ProfilePostsQuery {
   try {
     form = new URLSearchParams(body);
   } catch {
-    throw new InstagramRequestFailure("unrecognized", "Profile query body was not form encoded.", "profile.posts");
+    throw new InstagramRequestFailure("unrecognized", "Query body was not form encoded.", "profile.posts");
   }
   const docId = form.get("doc_id");
   const raw = form.get("variables");
   if (docId === null || docId === "" || raw === null || raw === "") {
-    throw new InstagramRequestFailure("unrecognized", "Profile query was missing doc_id or variables.", "profile.posts");
+    throw new InstagramRequestFailure("unrecognized", "Query was missing doc_id or variables.", "profile.posts");
   }
   let variables: unknown;
   try {
     variables = JSON.parse(raw);
   } catch {
-    throw new InstagramRequestFailure("unrecognized", "Profile query variables were not JSON.", "profile.posts");
+    throw new InstagramRequestFailure("unrecognized", "Query variables were not JSON.", "profile.posts");
   }
   if (variables === null || typeof variables !== "object" || Array.isArray(variables)) {
-    throw new InstagramRequestFailure("unrecognized", "Profile query variables were not an object.", "profile.posts");
+    throw new InstagramRequestFailure("unrecognized", "Query variables were not an object.", "profile.posts");
   }
   const copy = { ...(variables as Record<string, unknown>) };
   delete copy["after"];
@@ -59,35 +59,56 @@ export interface CaptureDependencies {
   onRequest(listener: (request: ObservedRequest) => void): () => void;
 }
 
-export async function captureProfileQuery(
+async function captureQuery(
   deps: CaptureDependencies,
+  url: string,
+  friendly: string,
   username: string,
+  operation: string,
   signal: AbortSignal,
 ): Promise<ProfileSession> {
   const deadline = Date.now() + 20_000;
   let body: string | undefined;
   const stop = deps.onRequest((request) => {
     if (request.method.toUpperCase() !== "POST") return;
-    if (request.postData !== undefined && request.postData.includes(PROFILE_QUERY_NAME)) body = request.postData;
+    const post = request.postData;
+    if (post === undefined || !post.includes(friendly)) return;
+    if (new URLSearchParams(post).get("fb_api_req_friendly_name") === friendly) body = post;
   });
   try {
     stopped(signal);
-    await deps.navigate("https://www.instagram.com/" + encodeURIComponent(username) + "/");
+    await deps.navigate(url);
     while (body === undefined && Date.now() < deadline) {
       stopped(signal);
       const text = await deps.pageText().catch(() => "");
-      classifyPage("https://www.instagram.com/" + username + "/", text, "profile.posts");
+      classifyPage(url, text, operation);
       await wait(250, signal);
     }
     if (body === undefined) {
       const text = await deps.pageText().catch(() => "");
-      classifyPage("https://www.instagram.com/" + username + "/", text, "profile.posts");
-      throw new InstagramRequestFailure("unrecognized", "The profile page did not issue " + PROFILE_QUERY_NAME + ".", "profile.posts");
+      classifyPage(url, text, operation);
+      throw new InstagramRequestFailure("unrecognized", "The page did not issue " + friendly + ".", operation);
     }
     return { username, query: parseQuery(body) };
   } finally {
     stop();
   }
+}
+
+export function captureProfileQuery(
+  deps: CaptureDependencies,
+  username: string,
+  signal: AbortSignal,
+): Promise<ProfileSession> {
+  return captureQuery(deps, "https://www.instagram.com/" + encodeURIComponent(username) + "/", PROFILE_QUERY_NAME, username, "profile.posts", signal);
+}
+
+export function captureTaggedQuery(
+  deps: CaptureDependencies,
+  username: string,
+  signal: AbortSignal,
+): Promise<ProfileSession> {
+  return captureQuery(deps, "https://www.instagram.com/" + encodeURIComponent(username) + "/tagged/", TAGGED_QUERY_NAME, username, "profile.tagged", signal);
 }
 
 export function queryBody(session: ProfileSession, cursor: string | null): string {

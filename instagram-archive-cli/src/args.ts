@@ -26,7 +26,7 @@ Usage:
   instagram-archive <command> [options] [@username ...]
 
 Commands:
-  scan        record profile or saved membership
+  scan        record profile, tagged, or saved membership
   get         download media for recorded posts
   update      rescan known collections, then download missing media
   build       render the static archive site
@@ -37,6 +37,7 @@ Commands:
 
 Options:
   --saved              target the logged-in account's saved collection
+  --tagged             target a profile's Tagged tab (@username required)
   --out DIR            archive root (default: ~/.local/share/instagram-archive)
   --media-dir DIR      media directory inside the archive (default: images)
   --pause-ms N         wait N ms between posts and pages (default: 1500)
@@ -64,6 +65,7 @@ Parking:
 export interface CommandOptions {
   readonly command: CommandName;
   readonly saved: boolean;
+  readonly tagged: boolean;
   readonly outRoot: string;
   readonly mediaDir: string;
   readonly pauseMs: number;
@@ -85,7 +87,7 @@ export type ParsedCommand =
 
 const schema: ArgSchema = {
   values: ["out", "media-dir", "pause-ms", "max-media-size", "limit", "backend", "session", "cdp-url"],
-  flags: ["saved", "resume", "refresh", "dry-run"],
+  flags: ["saved", "tagged", "resume", "refresh", "dry-run"],
   maxPositionals: 64,
 };
 
@@ -123,6 +125,9 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   }
   if (rest.includes("--help") || rest.includes("-h")) return { kind: "help" };
   const parsed = parseCliArgs(rest, schema);
+  if (parsed.flags.has("saved") && parsed.flags.has("tagged")) {
+    throw new UsageError("--saved and --tagged cannot be combined.\n\n" + USAGE);
+  }
   const limit = parsed.values.get("limit");
   const maxMediaSize = parsed.values.get("max-media-size");
   return {
@@ -130,6 +135,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
     options: {
       command: command as CommandName,
       saved: parsed.flags.has("saved"),
+      tagged: parsed.flags.has("tagged"),
       outRoot: parsed.values.get("out") ?? downloadsRoot(),
       mediaDir: parsed.values.get("media-dir") ?? "images",
       pauseMs: nonNegative(parsed.values.get("pause-ms"), "pause-ms", DEFAULT_PAUSE_MS),

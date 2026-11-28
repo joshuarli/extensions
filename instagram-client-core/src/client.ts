@@ -6,14 +6,25 @@ import {
   type InstagramPageConnection,
   type ObservedRequest,
 } from "./browser.ts";
-import { captureProfileQuery, queryBody, type ProfileSession } from "./capture.ts";
+import { captureProfileQuery, captureTaggedQuery, queryBody, type ProfileSession } from "./capture.ts";
 import { InstagramRequestFailure, parksJob } from "./failures.ts";
 import { parseDashTracks, shortcodeToMediaId } from "./hq.ts";
 import { parsePostMedia, PostMediaUnavailable, type PageMedia } from "./post-media.ts";
 
 export type { PageMedia } from "./post-media.ts";
 export { PostMediaUnavailable } from "./post-media.ts";
-import { GRAPHQL_PATH, INSTAGRAM_OPERATIONS, followingPath, mediaInfoPath, profileInfoPath, SAVED_PATH } from "./operations.ts";
+import {
+  GRAPHQL_PATH,
+  INSTAGRAM_OPERATIONS,
+  PROFILE_CONNECTION_KEY,
+  PROFILE_QUERY_NAME,
+  TAGGED_CONNECTION_KEY,
+  TAGGED_QUERY_NAME,
+  followingPath,
+  mediaInfoPath,
+  profileInfoPath,
+  SAVED_PATH,
+} from "./operations.ts";
 import { sessionFromCookies, sessionHeaders, type CookieInput, type InstagramSession } from "./session.ts";
 
 export class MediaTooLarge extends Error {
@@ -64,6 +75,8 @@ export interface InstagramClient {
   readonly operations: typeof INSTAGRAM_OPERATIONS;
   openProfile(username: string, signal?: AbortSignal): Promise<ProfileSession>;
   profilePage(profile: ProfileSession, cursor: string | null, signal?: AbortSignal): Promise<ProfilePostsPage>;
+  openTaggedProfile(username: string, signal?: AbortSignal): Promise<ProfileSession>;
+  taggedPage(profile: ProfileSession, cursor: string | null, signal?: AbortSignal): Promise<ProfilePostsPage>;
   profileInfo(username: string, signal?: AbortSignal): Promise<string>;
   mediaInfo(mediaId: string, signal?: AbortSignal): Promise<unknown>;
   savedShortcodes(signal?: AbortSignal, username?: string | null): Promise<readonly string[]>;
@@ -142,6 +155,24 @@ function queryVariables(profile: ProfileSession, cursor: string | null): Record<
   delete variables["before"];
   if (cursor !== null) variables["after"] = cursor;
   return variables;
+}
+
+function taggedQueryVariables(profile: ProfileSession, cursor: string | null): Record<string, unknown> {
+  const variables: Record<string, unknown> = { ...profile.query.variables };
+  delete variables["after"];
+  delete variables["before"];
+  if (cursor !== null) variables["after"] = cursor;
+  return variables;
+}
+
+function taggedQueryBody(profile: ProfileSession, cursor: string | null): string {
+  return new URLSearchParams({
+    doc_id: profile.query.docId,
+    variables: JSON.stringify(taggedQueryVariables(profile, cursor)),
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: TAGGED_QUERY_NAME,
+    server_timestamps: "true",
+  }).toString();
 }
 
 export async function connectInstagram(options: ConnectInstagramOptions = {}): Promise<InstagramClient> {
@@ -338,12 +369,53 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     return value as Record<string, unknown>;
   }
 
-  function authHeadersFor(username: string): Record<string, string> {
+  function connectionPage(outcome: FetchOutcome, operation: string, connectionKey: string): ProfilePostsPage {
+    if (outcome.status === 429) {
+      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
+    }
+    const payload = json(outcome, operation);
+    if (payload["status"] === 429) {
+      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
+    }
+    if (payload["status"] !== 200) {
+      const errors = Array.isArray(payload["errors"]) ? payload["errors"] : [];
+      const detail = errors.map((error) => {
+        const value = error as Record<string, unknown>;
+        return typeof value["message"] === "string" ? value["message"] : "";
+      }).filter((message) => message !== "").slice(0, 2).join("; ");
+      throw new InstagramRequestFailure("unrecognized", "Instagram query failed for " + operation + ": " + (detail || String(payload["errorSummary"] ?? "unknown error")), operation);
+    }
+    const data = payload["data"];
+    if (data === null || typeof data !== "object") {
+      throw new InstagramRequestFailure("shape", "Instagram query had no data for " + operation + ".", operation);
+    }
+    const node = (data as Record<string, unknown>)[connectionKey];
+    if (node === null || typeof node !== "object") {
+      throw new InstagramRequestFailure("shape", "Instagram query had no feed connection for " + operation + ".", operation);
+    }
+    const edges = (node as Record<string, unknown>)["edges"];
+    const pageInfo = (node as Record<string, unknown>)["page_info"];
+    if (!Array.isArray(edges) || pageInfo === null || typeof pageInfo !== "object") {
+      throw new InstagramRequestFailure("shape", "Instagram query had an invalid connection shape for " + operation + ".", operation);
+    }
+    const info = pageInfo as Record<string, unknown>;
+    const cursorValue = info["end_cursor"];
+    if (typeof info["has_next_page"] !== "boolean" || (cursorValue !== null && typeof cursorValue !== "string")) {
+      throw new InstagramRequestFailure("shape", "Instagram query had invalid pagination for " + operation + ".", operation);
+    }
+    return {
+      posts: edges.map((edge) => (edge as Record<string, unknown>)["node"]),
+      cursor: typeof cursorValue === "string" ? cursorValue : null,
+      hasNext: info["has_next_page"] === true,
+    };
+  }
+
+  function authHeadersFor(username: string, suffix = ""): Record<string, string> {
     return {
       "X-CSRFToken": session.cookies["csrftoken"] ?? "",
       "X-IG-App-ID": "936619743392459",
       "X-ASBD-ID": "359341",
-      Referer: "https://www.instagram.com/" + encodeURIComponent(username) + "/",
+      Referer: "https://www.instagram.com/" + encodeURIComponent(username) + "/" + suffix,
     };
   }
 
@@ -366,51 +438,30 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     },
     async profilePage(profile, cursor, requestSignal = signal) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "profile.posts");
-      const paged = await deps.runQuery(profile.query.docId, queryVariables(profile, cursor), "PolarisProfilePostsQuery");
+      const paged = await deps.runQuery(profile.query.docId, queryVariables(profile, cursor), PROFILE_QUERY_NAME);
       const outcome: FetchOutcome = paged ?? await request("https://www.instagram.com" + GRAPHQL_PATH, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", ...authHeadersFor(profile.username) },
         body: queryBody(profile, cursor),
       }, "profile.posts");
-      if (outcome.status === 429) {
-        throw new InstagramRequestFailure("rate_limit", "Instagram rate limited profile.posts.", "profile.posts");
-      }
-      const payload = json(outcome, "profile.posts");
-      if (payload["status"] === 429) {
-        throw new InstagramRequestFailure("rate_limit", "Instagram rate limited profile.posts.", "profile.posts");
-      }
-      if (payload["status"] !== 200) {
-        const errors = Array.isArray(payload["errors"]) ? payload["errors"] : [];
-        const detail = errors.map((error) => {
-          const value = error as Record<string, unknown>;
-          return typeof value["message"] === "string" ? value["message"] : "";
-        }).filter((message) => message !== "").slice(0, 2).join("; ");
-        throw new InstagramRequestFailure("unrecognized", "Instagram profile query failed: " + (detail || String(payload["errorSummary"] ?? "unknown error")), "profile.posts");
-      }
-      const data = payload["data"];
-      if (data === null || typeof data !== "object") {
-        throw new InstagramRequestFailure("shape", "Instagram profile query had no data.", "profile.posts");
-      }
-      const node = (data as Record<string, unknown>)["xdt_api__v1__feed__user_timeline_graphql_connection"];
-      if (node === null || typeof node !== "object") {
-        throw new InstagramRequestFailure("shape", "Instagram profile query had no timeline connection.", "profile.posts");
-      }
-      const edges = (node as Record<string, unknown>)["edges"];
-      const pageInfo = (node as Record<string, unknown>)["page_info"];
-      if (!Array.isArray(edges) || pageInfo === null || typeof pageInfo !== "object") {
-        throw new InstagramRequestFailure("shape", "Instagram profile query had an invalid connection shape.", "profile.posts");
-      }
-      const info = pageInfo as Record<string, unknown>;
-      const hasNext = info["has_next_page"] === true;
-      const cursorValue = info["end_cursor"];
-      if (typeof info["has_next_page"] !== "boolean" || (cursorValue !== null && typeof cursorValue !== "string")) {
-        throw new InstagramRequestFailure("shape", "Instagram profile query had invalid pagination.", "profile.posts");
-      }
-      return {
-        posts: edges.map((edge) => (edge as Record<string, unknown>)["node"]),
-        cursor: typeof cursorValue === "string" ? cursorValue : null,
-        hasNext,
-      };
+      return connectionPage(outcome, "profile.posts", PROFILE_CONNECTION_KEY);
+    },
+    async openTaggedProfile(username, requestSignal = signal) {
+      return captureTaggedQuery({
+        navigate: deps.navigate,
+        pageText: deps.pageText,
+        onRequest: deps.onRequest,
+      }, username, requestSignal);
+    },
+    async taggedPage(profile, cursor, requestSignal = signal) {
+      if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "profile.tagged");
+      const paged = await deps.runQuery(profile.query.docId, taggedQueryVariables(profile, cursor), TAGGED_QUERY_NAME);
+      const outcome: FetchOutcome = paged ?? await request("https://www.instagram.com" + GRAPHQL_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", ...authHeadersFor(profile.username, "tagged/") },
+        body: taggedQueryBody(profile, cursor),
+      }, "profile.tagged");
+      return connectionPage(outcome, "profile.tagged", TAGGED_CONNECTION_KEY);
     },
     async profileInfo(username, requestSignal = signal) {
       const outcome = await request("https://www.instagram.com" + profileInfoPath(username), {}, "profile.info");

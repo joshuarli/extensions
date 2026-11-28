@@ -52,6 +52,10 @@ function captionOf(node: Record<string, unknown>): string | null {
   return text(first["text"]);
 }
 
+export interface ParseTimelineOptions {
+  readonly allowMissingMedia?: boolean;
+}
+
 export class InstagramParseError extends Error {
   constructor(message: string) {
     super(message);
@@ -59,7 +63,7 @@ export class InstagramParseError extends Error {
   }
 }
 
-export function parseTimelineNode(raw: unknown, usernameHint: string | null = null): Post | null {
+export function parseTimelineNode(raw: unknown, usernameHint: string | null = null, options: ParseTimelineOptions = {}): Post | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
   const node = raw as Record<string, unknown>;
   const shortcode = text(node["code"]);
@@ -81,7 +85,7 @@ export function parseTimelineNode(raw: unknown, usernameHint: string | null = nu
         : best(object(item["image_versions2"])["candidates"], "image");
       if (ref !== null) media.push(ref);
     }
-    if (media.length === 0) {
+    if (media.length === 0 && options.allowMissingMedia !== true) {
       throw new InstagramParseError("Carousel " + shortcode + " had no usable media.");
     }
     return { shortcode, username, postType: "carousel", caption, media };
@@ -94,9 +98,10 @@ export function parseTimelineNode(raw: unknown, usernameHint: string | null = nu
   const ref = isVideo
     ? best(node["video_versions"], "video")
     : best(object(node["image_versions2"])["candidates"], "image");
-  if (ref === null) {
+  if (ref === null && options.allowMissingMedia !== true) {
     throw new InstagramParseError("Post " + shortcode + " had no usable media.");
   }
+  if (ref === null) return { shortcode, username, postType: isVideo ? "video" : "image", caption, media: [] };
   return { shortcode, username, postType: isVideo ? "video" : "image", caption, media: [ref] };
 }
 
@@ -106,6 +111,18 @@ export function parseTimelinePage(raw: readonly unknown[], usernameHint: string 
     const post = parseTimelineNode(node, usernameHint);
     if (post === null) {
       throw new InstagramParseError("Timeline page contained an unrecognized node.");
+    }
+    posts.push(post);
+  }
+  return posts;
+}
+
+export function parseTaggedPage(raw: readonly unknown[], usernameHint: string | null = null): Post[] {
+  const posts: Post[] = [];
+  for (const node of raw) {
+    const post = parseTimelineNode(node, usernameHint, { allowMissingMedia: true });
+    if (post === null) {
+      throw new InstagramParseError("Tagged page contained an unrecognized node.");
     }
     posts.push(post);
   }

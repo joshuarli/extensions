@@ -7,7 +7,7 @@ import { getTarget } from "../src/get.ts";
 import { inspectArchive } from "../src/info.ts";
 import { assertRunnable, parkJob, readJob } from "../src/job.ts";
 import { scanTarget } from "../src/scan.ts";
-import { appendPosts, collectionDir, listCollections, markMembership, readPosts, readState, recordsPath, writeState } from "../src/store.ts";
+import { appendPosts, collectionDir, collectionKey, listCollections, markMembership, readPosts, readState, recordsPath, writeState } from "../src/store.ts";
 import { emptyCollection } from "../../instagram-archive-core/src/index.ts";
 import type { InstagramClient } from "../../instagram-client-core/src/index.ts";
 import { InstagramRequestFailure, MediaTooLarge } from "../../instagram-client-core/src/index.ts";
@@ -79,7 +79,13 @@ function fakeClient(pages: readonly (readonly unknown[])[]): InstagramClient {
     session: { accountId: "acct-1", cookies: {} },
     operations: [],
     openProfile: async () => ({ username: "alice", query: { docId: "1", variables: {} } }),
+    openTaggedProfile: async () => ({ username: "alice", query: { docId: "2", variables: {} } }),
     profilePage: async () => ({
+      posts: pages[index++] ?? [],
+      cursor: index < pages.length ? "cursor-" + index : null,
+      hasNext: index < pages.length,
+    }),
+    taggedPage: async () => ({
       posts: pages[index++] ?? [],
       cursor: index < pages.length ? "cursor-" + index : null,
       hasNext: index < pages.length,
@@ -106,6 +112,18 @@ describe("parseArgs", () => {
     expect(parsed.options).toMatchObject({
       command: "scan", outRoot: "/archive", limit: 2, saved: true, targets: ["@alice"],
     });
+  });
+
+  it("parses --tagged and rejects it with --saved", () => {
+    const parsed = parseArgs(["update", "--tagged", "@alice"]);
+    expect(parsed.kind === "run" && parsed.options).toMatchObject({ tagged: true, saved: false, targets: ["@alice"] });
+    expect(() => parseArgs(["update", "--tagged", "--saved", "@alice"])).toThrow(/cannot be combined/);
+  });
+
+  it("derives a distinct tagged collection key", () => {
+    expect(collectionKey("@alice", false, true)).toEqual({ key: "alice-tagged", kind: "tagged", username: "alice" });
+    expect(collectionKey("@alice", false)).toEqual({ key: "alice", kind: "profile", username: "alice" });
+    expect(() => collectionKey("@alice", true, true)).toThrow(/cannot be combined/);
   });
 
   it("pauses 1500 ms by default, accepts 0, and rejects the retired --jobs", () => {
@@ -174,7 +192,7 @@ describe("scanTarget", () => {
     const fs = new MemoryFs();
     const client = fakeClient([[POST], [POST, { code: "def", video_versions: [{ url: "https://cdn/v.mp4", width: 1, height: 1 }] }]]);
     const first = await scanTarget(
-      { target: "@alice", saved: false, outRoot: "/archive", limit: null },
+      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -184,12 +202,26 @@ describe("scanTarget", () => {
     expect(readState(fs, dir, "profile", "alice").complete).toBe(true);
 
     const second = await scanTarget(
-      { target: "@alice", saved: false, outRoot: "/archive", limit: null },
+      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
       { client: fakeClient([[POST]]), fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
     expect(second.written).toBe(0);
     expect(readPosts(fs, dir)).toHaveLength(2);
+  });
+
+  it("records tagged posts in their own collection with the original author", async () => {
+    const fs = new MemoryFs();
+    const taggedPost = { code: "t1", user: { username: "bob" }, media_type: 2, product_type: "clips", image_versions2: { candidates: [{ url: "https://cdn/t.jpg", width: 4, height: 4 }] } };
+    const summary = await scanTarget(
+      { target: "@alice", saved: false, tagged: true, outRoot: "/archive", limit: null },
+      { client: fakeClient([[taggedPost]]), fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
+      () => {},
+    );
+    expect(summary.key).toBe("alice-tagged");
+    const dir = collectionDir("/archive", "alice-tagged");
+    expect(readPosts(fs, dir).map((post) => [post.shortcode, post.username])).toEqual([["t1", "bob"]]);
+    expect(readState(fs, dir, "tagged", "alice-tagged").kind).toBe("tagged");
   });
 
   it("parks the job and keeps saved records on a rate limit", async () => {
@@ -200,7 +232,7 @@ describe("scanTarget", () => {
     };
     const parked: string[] = [];
     await expect(scanTarget(
-      { target: "@alice", saved: false, outRoot: "/archive", limit: null },
+      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       (failure, key) => { parked.push(failure.kind + ":" + key); },
     )).rejects.toMatchObject({ kind: "rate_limit" });
@@ -221,7 +253,7 @@ describe("pacing", () => {
       return profilePage(...args);
     };
     await scanTarget(
-      { target: "@alice", saved: false, outRoot: "/archive", limit: null },
+      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => { events.push("pause"); } },
       () => {},
     );
@@ -303,17 +335,31 @@ describe("buildSite", () => {
     expect(page).toContain('<article id="abc">');
     expect(page).toContain('<img src="images/abc.jpg" alt="abc" loading="lazy">');
     expect(JSON.parse(fs.readText(join(dir, "data", "alice.json")) ?? "null")).toEqual([{
-      shortcode: "abc", username: "alice", postType: "image", caption: "a caption", media: ["abc.jpg"],
+      kind: "profile", shortcode: "abc", username: "alice", postType: "image", caption: "a caption", media: ["abc.jpg"],
     }]);
     expect(fs.readText(join(savedDir, "alice-saved.html"))).toContain("<h1>alice-saved</h1>");
+  });
+
+  it("renders a tagged collection with an author marker and a tagged data kind", () => {
+    const fs = new MemoryFs();
+    const dir = collectionDir("/archive", "alice-tagged");
+    fs.mkdir(dir);
+    appendPosts(fs, dir, [{
+      shortcode: "abc", username: "bob", postType: "image", caption: null, media: [],
+    }]);
+    writeState(fs, dir, emptyCollection("tagged", "alice-tagged"));
+    buildSite(fs, "/archive", { update: () => {}, finish: () => {} });
+    expect(fs.readText(join(dir, "alice-tagged.html"))).toContain("Tagged post by @bob");
+    expect(JSON.parse(fs.readText(join(dir, "data", "alice-tagged.json")) ?? "null")).toMatchObject([{ kind: "tagged" }]);
   });
 });
 
 describe("inspectArchive", () => {
-  it("counts posts and labels saved collections separately from profiles", () => {
+  it("counts posts and labels saved and tagged collections separately from profiles", () => {
     const fs = new MemoryFs();
     const dir = collectionDir("/archive", "alice");
     const savedDir = collectionDir("/archive", "alice-saved");
+    const taggedDir = collectionDir("/archive", "alice-tagged");
     fs.mkdir(dir);
     appendPosts(fs, dir, [{
       shortcode: "abc", username: "alice", postType: "image", caption: null, media: [],
@@ -321,9 +367,11 @@ describe("inspectArchive", () => {
     writeState(fs, dir, emptyCollection("profile", "alice"));
     fs.mkdir(savedDir);
     writeState(fs, savedDir, emptyCollection("saved", "alice-saved"));
+    fs.mkdir(taggedDir);
+    writeState(fs, taggedDir, emptyCollection("tagged", "alice-tagged"));
 
     expect(inspectArchive(fs, "/archive")).toEqual({
-      collections: 2, posts: 1, names: ["@alice: 1", "Saved from @alice: 0"],
+      collections: 3, posts: 1, names: ["@alice: 1", "Saved from @alice: 0", "Tagged from @alice: 0"],
     });
   });
 });

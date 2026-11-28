@@ -1,4 +1,5 @@
 import {
+  parseTaggedPage,
   parseTimelinePage,
   type CollectionState,
   type Post,
@@ -20,6 +21,7 @@ import type { ArchiveFs } from "./fs.ts";
 export interface ScanInput {
   readonly target: string;
   readonly saved: boolean;
+  readonly tagged: boolean;
   readonly outRoot: string;
   readonly limit: number | null;
 }
@@ -42,14 +44,14 @@ export interface ScanSummary {
 }
 
 export function scanTarget(input: ScanInput, deps: ScanDeps, onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void): Promise<ScanSummary> {
-  const { key, kind, username } = collectionKey(input.target, input.saved);
+  const { key, kind, username } = collectionKey(input.target, input.saved, input.tagged);
   return runScan(input, deps, { key, kind, username }, onPark);
 }
 
 async function runScan(
   input: ScanInput,
   deps: ScanDeps,
-  target: { key: string; kind: "profile" | "saved"; username: string | null },
+  target: { key: string; kind: "profile" | "saved" | "tagged"; username: string | null },
   onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void,
 ): Promise<ScanSummary> {
   const { client, fs, reporter, signal, pause } = deps;
@@ -91,16 +93,24 @@ async function runScan(
       }
       await commit(posts, true);
     } else {
-      const profile = await client.openProfile(target.username ?? key, signal);
+      const session = kind === "tagged"
+        ? await client.openTaggedProfile(target.username ?? key, signal)
+        : await client.openProfile(target.username ?? key, signal);
+      const readPage = (cursor: string | null) => kind === "tagged"
+        ? client.taggedPage(session, cursor, signal)
+        : client.profilePage(session, cursor, signal);
+      const operation = kind === "tagged" ? "profile.tagged" : "profile.posts";
       let cursor = state.complete ? null : state.cursor;
       let hasNext = true;
       let first = true;
       while (hasNext) {
-        if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "profile.posts");
+        if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", operation);
         if (!first) await pause(signal);
         first = false;
-        const page = await client.profilePage(profile, cursor, signal);
-        const parsed = parseTimelinePage(page.posts, target.username);
+        const page = await readPage(cursor);
+        const parsed = kind === "tagged"
+        ? parseTaggedPage(page.posts, target.username)
+        : parseTimelinePage(page.posts, target.username);
         const fresh = parsed.filter((post) => !known.has(post.shortcode));
         const remaining = input.limit === null ? fresh.length : Math.max(0, input.limit - posts.length);
         const accepted = fresh.slice(0, remaining);

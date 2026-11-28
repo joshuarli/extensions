@@ -7,7 +7,7 @@ export const MediaKindSchema = Schema.Literals(["image", "video"]);
 export type MediaKind = Schema.Schema.Type<typeof MediaKindSchema>;
 export const PostTypeSchema = Schema.Literals(["image", "video", "carousel"]);
 export type PostType = Schema.Schema.Type<typeof PostTypeSchema>;
-export type CollectionKind = "profile" | "saved";
+export type CollectionKind = "profile" | "saved" | "tagged";
 
 export const MediaRefSchema = Schema.Struct({
   url: Schema.String,

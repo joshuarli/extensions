@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import type { ArchiveFs } from "./fs.ts";
 
 export const SAVED_SUFFIX = "-saved";
+export const TAGGED_SUFFIX = "-tagged";
 
 export function collectionDir(outRoot: string, key: string): string {
   return outRoot + "/@" + key;
@@ -22,11 +23,19 @@ export function listCollections(fs: ArchiveFs, outRoot: string): readonly string
     .map((name) => name.slice(1));
 }
 
-export function collectionKey(target: string, saved: boolean): { key: string; kind: CollectionKind; username: string | null } {
+export function collectionKey(target: string, saved: boolean, tagged = false): { key: string; kind: CollectionKind; username: string | null } {
   const username = target.startsWith("@") ? target.slice(1) : target;
+  if (saved && tagged) throw new Error("--saved and --tagged cannot be combined.");
   if (saved) return { key: (username === "" ? "account" : username) + SAVED_SUFFIX, kind: "saved", username: username === "" ? null : username };
   if (username === "") throw new Error("A profile target is required; use @username.");
+  if (tagged) return { key: username + TAGGED_SUFFIX, kind: "tagged", username };
   return { key: username, kind: "profile", username };
+}
+
+export function collectionKind(key: string): CollectionKind {
+  if (key.endsWith(SAVED_SUFFIX)) return "saved";
+  if (key.endsWith(TAGGED_SUFFIX)) return "tagged";
+  return "profile";
 }
 
 export function statePath(dir: string): string {

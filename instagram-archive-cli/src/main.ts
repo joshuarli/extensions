@@ -21,6 +21,7 @@ const INTERRUPT_MESSAGE = "Stopping after the current post or media file. Saved 
 function targetsFor(options: CommandOptions, fs: ReturnType<typeof createArchiveFs>): readonly string[] {
   if (options.targets.length > 0) return options.targets;
   if (options.saved) return ["account"];
+  if (options.tagged) return [];
   return listCollections(fs, options.outRoot);
 }
 
@@ -62,7 +63,7 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
     }
 
     const targets = targetsFor(options, fs);
-    if (targets.length === 0) throw new UsageError("No targets. Pass @username or --saved.\n\n" + USAGE);
+    if (targets.length === 0) throw new UsageError("No targets. Pass @username, --saved, or --tagged @username.\n\n" + USAGE);
     const now = () => Date.now();
     const pause = (pauseSignal: AbortSignal): Promise<void> => abortableSleep(options.pauseMs, pauseSignal);
     let written = 0;
@@ -85,17 +86,18 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
         const summary = await scanTarget({
           target,
           saved: options.saved,
+          tagged: options.tagged,
           outRoot: options.outRoot,
           limit: options.limit,
         }, { client, fs, reporter, now, signal, pause }, onPark);
         written += summary.written;
       }
       if (options.command === "get" || options.command === "update") {
-        const key = collectionKey(target, options.saved).key;
+        const { key, kind } = collectionKey(target, options.saved, options.tagged);
         const summary = await getTarget({
           outRoot: options.outRoot,
           key,
-          kind: options.saved ? "saved" : "profile",
+          kind,
           mediaDir: options.mediaDir,
           limit: options.limit,
           maxMediaBytes: options.maxMediaBytes,
