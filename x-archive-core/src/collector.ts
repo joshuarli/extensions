@@ -16,6 +16,10 @@ import type {
 import type { XSessionProvider } from "./session.ts";
 
 const PAGE_DELAY_MS = 2500;
+const MAX_REQUEST_ATTEMPTS = 10;
+const MAX_CONSECUTIVE_RATE_LIMITS = 10;
+const RATE_LIMIT_MIN_WAIT_MS = 60_000;
+const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
 export interface ArchiveDeps {
   credentials(userId: string): Promise<Credentials>;
@@ -80,7 +84,7 @@ export async function requestWithRetry(
   report: (message: string) => void,
 ): Promise<unknown> {
   let consecutiveLimits = 0;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < MAX_REQUEST_ATTEMPTS; attempt++) {
     stopped(signal);
     const credentials = await deps.credentials(userId);
     const outcome = await Effect.runPromise(graphqlRequest(userId, credentials, operation, variables, signal, deps.session).pipe(
@@ -93,16 +97,17 @@ export async function requestWithRetry(
         failure.kind === "response") throw failure;
     if (failure.kind === "rate_limit") {
       consecutiveLimits++;
-      if (consecutiveLimits >= 5) throw new RequestFailure("rate_limit", "Too many consecutive X rate limits.");
+      if (consecutiveLimits >= MAX_CONSECUTIVE_RATE_LIMITS) throw new RequestFailure("rate_limit", "Too many consecutive X rate limits.");
     } else {
       consecutiveLimits = 0;
     }
-    if (attempt === 4) throw failure;
-    const wait = consecutiveLimits >= 3
-      ? 300_000
-      : PAGE_DELAY_MS * (2 ** (attempt + 1)) + Math.random() * 1000;
+    if (attempt === MAX_REQUEST_ATTEMPTS - 1) throw failure;
+    const backoff = PAGE_DELAY_MS * (2 ** (attempt + 1));
+    const wait = failure.kind === "rate_limit"
+      ? Math.max(RATE_LIMIT_MIN_WAIT_MS, Math.min(RATE_LIMIT_MAX_WAIT_MS, backoff), failure.retryAfterMs ?? 0)
+      : backoff;
     report("X request paused after " + failure.kind + "; retrying in " + Math.ceil(wait / 1000) + "s.");
-    await delay(wait, signal);
+    await delay(wait + Math.random() * 1000, signal);
   }
   throw new RequestFailure("network", "Request retries exhausted.");
 }

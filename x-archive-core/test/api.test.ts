@@ -67,6 +67,29 @@ describe("graphql request edge", () => {
     }
   });
 
+  it("carries X's reset hint on rate-limit failures", async () => {
+    const resetSeconds = Math.ceil(Date.now() / 1000) + 900;
+    const error = await run(async () => new Response(JSON.stringify({ errors: [{ code: 88 }] }), {
+      status: 200,
+      headers: { "x-rate-limit-reset": String(resetSeconds) },
+    })).then(
+      () => { throw new Error("Rate-limit errors should fail."); },
+      (error: unknown) => failureOf(error),
+    );
+    expect(error.kind).toBe("rate_limit");
+    expect(error.retryAfterMs).toBeGreaterThan(800_000);
+    expect(error.retryAfterMs).toBeLessThanOrEqual(904_000);
+
+    const httpError = await run(async () => new Response("{}", {
+      status: 429,
+      headers: { "retry-after": "120" },
+    })).then(
+      () => { throw new Error("HTTP 429 should fail."); },
+      (error: unknown) => failureOf(error),
+    );
+    expect(httpError.retryAfterMs).toBe(120_000);
+  });
+
   it("maps bad payloads and graphql errors to response and query failures", async () => {
     const badJson = await run(async () => new Response("not json")).then(
       () => { throw new Error("Invalid JSON should fail."); },

@@ -89,6 +89,10 @@ class StatusLog {
     this.add(text);
     this.progress.update({ phase, done: 0, total: null, note: text });
   }
+  report(text: string): void {
+    this.add(text);
+    if (text.startsWith("X request paused after ")) process.stderr.write(text + "\n");
+  }
   list(): Array<{ text: string; at: string }> {
     return [...this.entries];
   }
@@ -252,7 +256,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
         store,
         deps,
         signal: runSignal(options),
-        report: (text) => status.add(text),
+        report: (text) => status.report(text),
         onProgress: progressLogger(status.progress, "bookmarks"),
       });
     } catch (error) {
@@ -302,7 +306,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
         store,
         deps,
         signal: runSignal(options),
-        report: (text) => status.add(text),
+        report: (text) => status.report(text),
         onProgress: progressLogger(status.progress, "likes"),
       });
     } catch (error) {
@@ -384,7 +388,7 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
         store,
         deps,
         signal: runSignal(options),
-        report: (text) => status.add(text),
+        report: (text) => status.report(text),
         onProgress: progressLogger(status.progress, screenName),
       });
     } catch (error) {
@@ -402,7 +406,7 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
           store,
           targetUserId,
           signal: runSignal(options),
-          report: (text) => status.add(text),
+          report: (text) => status.report(text),
         });
         contextGaps = { failed: context.failed, unreachable: context.unreachable };
         status.say("collecting", "Context: " + context.stored + " posts stored (" + context.fetched + " pages fetched, " + context.failed + " failed, " + context.unreachable + " unreachable).");

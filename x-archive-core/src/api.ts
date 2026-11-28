@@ -32,10 +32,27 @@ type FailureKind = Schema.Schema.Type<typeof FailureKindSchema>;
 export class RequestFailure extends Schema.TaggedError<RequestFailure>()("RequestFailure", {
   kind: FailureKindSchema,
   message: Schema.String,
+  retryAfterMs: Schema.optional(Schema.Number),
 }) {
-  constructor(kind: FailureKind, message: string) {
-    super({ kind, message });
+  constructor(kind: FailureKind, message: string, retryAfterMs?: number) {
+    super({ kind, message, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) });
   }
+}
+
+function rateLimitRetryMs(response: Response): number | undefined {
+  const retryAfter = response.headers.get("retry-after");
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    const date = Date.parse(retryAfter);
+    if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+  }
+  const reset = Number(response.headers.get("x-rate-limit-reset"));
+  if (Number.isFinite(reset) && reset > 0) {
+    const remaining = reset * 1000 - Date.now();
+    if (remaining >= 0 && remaining <= 60 * 60 * 1000) return remaining + 2000;
+  }
+  return undefined;
 }
 
 export function buildGraphqlUrl(
@@ -140,7 +157,7 @@ export function graphqlRequest(
         const names = Object.keys(headers).map((name) => name + "=" + String(headers[name]).length).join(",");
         console.error("x-debug: operation=" + operation + " status=" + response.status + " header-lengths=" + names + " url=" + url);
       }
-      if (response.status === 429) throw new RequestFailure("rate_limit", "X rate limit reached (HTTP 429).");
+      if (response.status === 429) throw new RequestFailure("rate_limit", "X rate limit reached (HTTP 429).", rateLimitRetryMs(response));
       if (response.status === 401 || response.status === 403) {
         throw new RequestFailure("auth", "X rejected the session (HTTP " + response.status + "). Revisit X and try again.");
       }
@@ -168,7 +185,8 @@ export function graphqlRequest(
         throw new RequestFailure(rateLimited ? "rate_limit" : "query",
           rateLimited
             ? "X GraphQL rate limit reached."
-            : "X GraphQL returned an error" + (message ? ": " + message : "; the private API may have changed."));
+            : "X GraphQL returned an error" + (message ? ": " + message : "; the private API may have changed."),
+          rateLimited ? rateLimitRetryMs(response) : undefined);
       }
       if ((await session()).userId !== userId) {
         throw new RequestFailure("auth", "X account switched during the request. The response was discarded.");

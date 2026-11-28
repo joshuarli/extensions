@@ -6,7 +6,20 @@ export interface XSession {
   cookies: { name: string; value: string }[];
 }
 
+async function ensureCdpPage(cdpUrl: string): Promise<void> {
+  const base = cdpUrl.replace(/\/+$/u, "");
+  try {
+    const targets = await fetch(base + "/json/list", { signal: AbortSignal.timeout(5000) }).then((response) => response.json());
+    if (Array.isArray(targets) && targets.some((target) =>
+      target !== null && typeof target === "object" && (target as { type?: unknown })["type"] === "page")) return;
+    await fetch(base + "/json/new?about:blank", { method: "PUT", signal: AbortSignal.timeout(5000) });
+  } catch {
+    // Some CDP endpoints expose only the WebSocket; these HTTP page routes are best-effort.
+  }
+}
+
 export async function readBrowserSession(cdpUrl: string, backend: Backend = HELIUM_BACKEND): Promise<XSession> {
+  await ensureCdpPage(cdpUrl);
   let browser;
   try {
     browser = await chromium.connectOverCDP(cdpUrl, { timeout: 30_000 });
