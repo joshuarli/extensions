@@ -14,7 +14,6 @@ export type InstagramOperation = (typeof INSTAGRAM_OPERATIONS)[number];
 export const GRAPHQL_PATH = "/api/graphql";
 export const PROFILE_QUERY_NAME = "PolarisProfilePostsQuery";
 export const TAGGED_QUERY_NAME = "PolarisProfileTaggedTabContentQuery";
-export const TAGGED_CONNECTION_QUERY_NAME = "PolarisProfileTaggedTabContentQuery_connection";
 export const TAGGED_CONNECTION_KEY = "xdt_api__v1__usertags__user_id__feed_connection";
 export const PROFILE_CONNECTION_KEY = "xdt_api__v1__feed__user_timeline_graphql_connection";
 

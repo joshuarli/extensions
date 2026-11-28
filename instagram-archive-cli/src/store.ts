@@ -23,13 +23,12 @@ export function listCollections(fs: ArchiveFs, outRoot: string): readonly string
     .map((name) => name.slice(1));
 }
 
-export function collectionKey(target: string, saved: boolean, tagged = false): { key: string; kind: CollectionKind; username: string | null } {
+export function collectionKey(target: string, kind: CollectionKind): { key: string; kind: CollectionKind; username: string | null } {
   const username = target.startsWith("@") ? target.slice(1) : target;
-  if (saved && tagged) throw new Error("--saved and --tagged cannot be combined.");
-  if (saved) return { key: (username === "" ? "account" : username) + SAVED_SUFFIX, kind: "saved", username: username === "" ? null : username };
+  if (kind === "saved") return { key: (username === "" ? "account" : username) + SAVED_SUFFIX, kind, username: username === "" ? null : username };
   if (username === "") throw new Error("A profile target is required; use @username.");
-  if (tagged) return { key: username + TAGGED_SUFFIX, kind: "tagged", username };
-  return { key: username, kind: "profile", username };
+  if (kind === "tagged") return { key: username + TAGGED_SUFFIX, kind, username };
+  return { key: username, kind, username };
 }
 
 export function collectionKind(key: string): CollectionKind {

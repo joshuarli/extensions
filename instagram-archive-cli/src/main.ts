@@ -20,8 +20,8 @@ const INTERRUPT_MESSAGE = "Stopping after the current post or media file. Saved 
 
 function targetsFor(options: CommandOptions, fs: ReturnType<typeof createArchiveFs>): readonly string[] {
   if (options.targets.length > 0) return options.targets;
-  if (options.saved) return ["account"];
-  if (options.tagged) return [];
+  if (options.collection === "saved") return ["account"];
+  if (options.collection === "tagged") return [];
   return listCollections(fs, options.outRoot);
 }
 
@@ -85,15 +85,14 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
       if (options.command === "scan" || options.command === "update") {
         const summary = await scanTarget({
           target,
-          saved: options.saved,
-          tagged: options.tagged,
+          kind: options.collection,
           outRoot: options.outRoot,
           limit: options.limit,
         }, { client, fs, reporter, now, signal, pause }, onPark);
         written += summary.written;
       }
       if (options.command === "get" || options.command === "update") {
-        const { key, kind } = collectionKey(target, options.saved, options.tagged);
+        const { key, kind } = collectionKey(target, options.collection);
         const summary = await getTarget({
           outRoot: options.outRoot,
           key,

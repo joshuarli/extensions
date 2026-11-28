@@ -1,6 +1,7 @@
 import {
   parseTaggedPage,
   parseTimelinePage,
+  type CollectionKind,
   type CollectionState,
   type Post,
 } from "../../instagram-archive-core/src/index.ts";
@@ -20,8 +21,7 @@ import type { ArchiveFs } from "./fs.ts";
 
 export interface ScanInput {
   readonly target: string;
-  readonly saved: boolean;
-  readonly tagged: boolean;
+  readonly kind: CollectionKind;
   readonly outRoot: string;
   readonly limit: number | null;
 }
@@ -44,7 +44,7 @@ export interface ScanSummary {
 }
 
 export function scanTarget(input: ScanInput, deps: ScanDeps, onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void): Promise<ScanSummary> {
-  const { key, kind, username } = collectionKey(input.target, input.saved, input.tagged);
+  const { key, kind, username } = collectionKey(input.target, input.kind);
   return runScan(input, deps, { key, kind, username }, onPark);
 }
 

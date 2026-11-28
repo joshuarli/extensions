@@ -1,3 +1,4 @@
+import type { CollectionKind } from "../../instagram-archive-core/src/index.ts";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
 import { parseMediaSize } from "../../lib/media.ts";
 import { join } from "node:path";
@@ -60,12 +61,15 @@ Parking:
   A rate limit, login redirect, checkpoint, account warning or unrecognized
   response parks the whole job with its reason in job.json. Later runs refuse
   to continue until --resume is passed deliberately.
+
+Interrupts:
+  Ctrl-C stops after the current post or media file, keeps saved data and exits
+  130; a second Ctrl-C forces an immediate exit.
 `;
 
 export interface CommandOptions {
   readonly command: CommandName;
-  readonly saved: boolean;
-  readonly tagged: boolean;
+  readonly collection: CollectionKind;
   readonly outRoot: string;
   readonly mediaDir: string;
   readonly pauseMs: number;
@@ -134,8 +138,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
     kind: "run",
     options: {
       command: command as CommandName,
-      saved: parsed.flags.has("saved"),
-      tagged: parsed.flags.has("tagged"),
+      collection: parsed.flags.has("saved") ? "saved" : parsed.flags.has("tagged") ? "tagged" : "profile",
       outRoot: parsed.values.get("out") ?? downloadsRoot(),
       mediaDir: parsed.values.get("media-dir") ?? "images",
       pauseMs: nonNegative(parsed.values.get("pause-ms"), "pause-ms", DEFAULT_PAUSE_MS),

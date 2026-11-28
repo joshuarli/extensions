@@ -110,20 +110,20 @@ describe("parseArgs", () => {
     expect(parsed.kind).toBe("run");
     if (parsed.kind !== "run") return;
     expect(parsed.options).toMatchObject({
-      command: "scan", outRoot: "/archive", limit: 2, saved: true, targets: ["@alice"],
+      command: "scan", outRoot: "/archive", limit: 2, collection: "saved", targets: ["@alice"],
     });
   });
 
   it("parses --tagged and rejects it with --saved", () => {
     const parsed = parseArgs(["update", "--tagged", "@alice"]);
-    expect(parsed.kind === "run" && parsed.options).toMatchObject({ tagged: true, saved: false, targets: ["@alice"] });
+    expect(parsed.kind === "run" && parsed.options).toMatchObject({ collection: "tagged", targets: ["@alice"] });
     expect(() => parseArgs(["update", "--tagged", "--saved", "@alice"])).toThrow(/cannot be combined/);
   });
 
   it("derives a distinct tagged collection key", () => {
-    expect(collectionKey("@alice", false, true)).toEqual({ key: "alice-tagged", kind: "tagged", username: "alice" });
-    expect(collectionKey("@alice", false)).toEqual({ key: "alice", kind: "profile", username: "alice" });
-    expect(() => collectionKey("@alice", true, true)).toThrow(/cannot be combined/);
+    expect(collectionKey("@alice", "tagged")).toEqual({ key: "alice-tagged", kind: "tagged", username: "alice" });
+    expect(collectionKey("@alice", "profile")).toEqual({ key: "alice", kind: "profile", username: "alice" });
+    expect(collectionKey("@alice", "saved")).toEqual({ key: "alice-saved", kind: "saved", username: "alice" });
   });
 
   it("pauses 1500 ms by default, accepts 0, and rejects the retired --jobs", () => {
@@ -192,7 +192,7 @@ describe("scanTarget", () => {
     const fs = new MemoryFs();
     const client = fakeClient([[POST], [POST, { code: "def", video_versions: [{ url: "https://cdn/v.mp4", width: 1, height: 1 }] }]]);
     const first = await scanTarget(
-      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
+      { target: "@alice", kind: "profile", outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -202,7 +202,7 @@ describe("scanTarget", () => {
     expect(readState(fs, dir, "profile", "alice").complete).toBe(true);
 
     const second = await scanTarget(
-      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
+      { target: "@alice", kind: "profile", outRoot: "/archive", limit: null },
       { client: fakeClient([[POST]]), fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -214,7 +214,7 @@ describe("scanTarget", () => {
     const fs = new MemoryFs();
     const taggedPost = { code: "t1", user: { username: "bob" }, media_type: 2, product_type: "clips", image_versions2: { candidates: [{ url: "https://cdn/t.jpg", width: 4, height: 4 }] } };
     const summary = await scanTarget(
-      { target: "@alice", saved: false, tagged: true, outRoot: "/archive", limit: null },
+      { target: "@alice", kind: "tagged", outRoot: "/archive", limit: null },
       { client: fakeClient([[taggedPost]]), fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -232,7 +232,7 @@ describe("scanTarget", () => {
     };
     const parked: string[] = [];
     await expect(scanTarget(
-      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
+      { target: "@alice", kind: "profile", outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       (failure, key) => { parked.push(failure.kind + ":" + key); },
     )).rejects.toMatchObject({ kind: "rate_limit" });
@@ -253,7 +253,7 @@ describe("pacing", () => {
       return profilePage(...args);
     };
     await scanTarget(
-      { target: "@alice", saved: false, tagged: false, outRoot: "/archive", limit: null },
+      { target: "@alice", kind: "profile", outRoot: "/archive", limit: null },
       { client, fs, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => { events.push("pause"); } },
       () => {},
     );

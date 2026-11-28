@@ -1,15 +1,15 @@
 {
   "operation": "profile.tagged",
   "semantic_name": "profile.tagged.page",
-  "description": "One page of a profile's Tagged tab through the app's PolarisProfileTaggedTabContentQuery and its _connection variant. Document ids and variables are observed from browser traffic and reused; a changed response shape fails the run.",
+  "description": "One page of a profile's Tagged tab through the app's PolarisProfileTaggedTabContentQuery. Its document id and variables are observed from browser traffic and reused for every page; a changed response shape fails the run.",
   "method": "POST",
   "path": "/api/graphql",
   "caller_inputs": ["username", "cursor"],
   "response_dependencies": ["end_cursor", "edges[].node.code", "page_info.has_next_page"],
-  "captured_config": ["initial doc_id", "connection doc_id", "variables", "dtsg", "lsd"],
+  "captured_config": ["doc_id", "variables", "dtsg", "lsd"],
   "session_material": ["sessionid", "csrftoken"],
   "app_generated": ["fb_dtsg", "lsd"],
-  "observation_recipe": ["open /<username>/tagged and record the PolarisProfileTaggedTabContentQuery POST body", "scroll once and record the PolarisProfileTaggedTabContentQuery_connection POST body", "re-observe when either query is rejected"],
-  "verification_cases": ["identity: tagged post shortcodes and authors come from edges", "pagination: later pages use the connection document id and end_cursor", "shape drift: an unrecognized connection fails the page", "rate limit: 429 parks the job", "auth: a login redirect parks the job"],
+  "observation_recipe": ["open /<username>/tagged and record the PolarisProfileTaggedTabContentQuery POST body", "page again with the same document id and the end_cursor to confirm pagination", "re-observe when the query is rejected"],
+  "verification_cases": ["identity: tagged post shortcodes and authors come from edges", "pagination: later pages reuse the document id and end_cursor", "shape drift: an unrecognized connection fails the page", "rate limit: 429 parks the job", "auth: a login redirect parks the job"],
   "fixtures": []
 }
