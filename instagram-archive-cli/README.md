@@ -68,7 +68,7 @@ A rate limit, login redirect, checkpoint, account warning, or unrecognized
 response parks the whole job: the CLI writes `<out>/job.json` with the reason,
 operation, collection, last completed shortcode, and time. Later runs refuse to
 start until `--resume` is passed. Ctrl-C stops after the current post or media
-file, keeps what was saved, and exits 130.
+file, keeps what was saved, and terminates by SIGINT (shell status 130).
 
 ## Media
 

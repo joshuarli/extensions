@@ -43,20 +43,20 @@ async function abortable<T>(operation: Promise<T>, signal: AbortSignal | undefin
 }
 
 export function pageFetch(connection: InstagramPageConnection, signal?: AbortSignal): {
-  fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }): Promise<FetchOutcome>;
+  fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, requestSignal?: AbortSignal): Promise<FetchOutcome>;
 } {
   let page = connection.page;
-  async function run<T>(operation: (target: Page) => Promise<T>): Promise<T> {
+  async function run<T>(operation: (target: Page) => Promise<T>, requestSignal: AbortSignal | undefined): Promise<T> {
     try {
-      return await abortable(operation(page), signal);
+      return await abortable(operation(page), requestSignal);
     } catch (error) {
-      if (signal?.aborted || !DETACHED.test(String(error))) throw error;
+      if (requestSignal?.aborted || !DETACHED.test(String(error))) throw error;
       page = await connection.reattach();
-      return abortable(operation(page), signal);
+      return abortable(operation(page), requestSignal);
     }
   }
   return {
-    async fetch(url, init) {
+    async fetch(url, init, requestSignal) {
       return run((target) => target.evaluate(async ({ requestUrl, requestInit }) => {
         try {
           const response = await fetch(requestUrl, {
@@ -73,7 +73,7 @@ export function pageFetch(connection: InstagramPageConnection, signal?: AbortSig
         } catch (error) {
           return { status: 0, text: String(error).slice(0, 500), retryAfter: null };
         }
-      }, { requestUrl: url, requestInit: init }));
+      }, { requestUrl: url, requestInit: init }), requestSignal ?? signal);
     },
   };
 }

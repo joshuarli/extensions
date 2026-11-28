@@ -221,6 +221,104 @@ describe("connectInstagram", () => {
     expect(JSON.parse(body.get("variables") ?? "{}")).toMatchObject({ username: "alice", after: "cursor-2" });
   });
 
+  it("passes the call signal into query and fallback fetch dependencies", async () => {
+    const controller = new AbortController();
+    let querySignal: AbortSignal | undefined;
+    let fetchSignal: AbortSignal | undefined;
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        runQuery: async (_docId, _variables, _friendly, requestSignal) => {
+          querySignal = requestSignal;
+          return undefined;
+        },
+        fetch: async (_url, _init, requestSignal) => {
+          fetchSignal = requestSignal;
+          return page([], null, false);
+        },
+      }),
+    });
+    await client.profilePage(PROFILE, null, controller.signal);
+    expect(querySignal).toBe(controller.signal);
+    expect(fetchSignal).toBe(controller.signal);
+  });
+
+  it("tolerates error entries that are not string messages", async () => {
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        runQuery: async () => ({
+          status: 200,
+          text: JSON.stringify({ status: 500, data: {}, errors: ["oops", { message: 42 }], errorSummary: "summary" }),
+          retryAfter: null,
+        }),
+      }),
+    });
+    await expect(client.profilePage(PROFILE, null)).rejects.toMatchObject({ kind: "unrecognized" });
+  });
+
+  it("keeps non-object edges instead of rejecting the page", async () => {
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        runQuery: async () => ({
+          status: 200,
+          text: JSON.stringify({
+            status: 200,
+            data: {
+              xdt_api__v1__feed__user_timeline_graphql_connection: {
+                edges: [null, "x", { node: { code: "abc" } }],
+                page_info: { has_next_page: false, end_cursor: null },
+              },
+            },
+          }),
+          retryAfter: null,
+        }),
+      }),
+    });
+    const result = await client.profilePage(PROFILE, null);
+    expect(result.posts).toEqual([undefined, undefined, { code: "abc" }]);
+  });
+
+  it("stops a pending query when the call signal aborts", async () => {
+    const controller = new AbortController();
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({ runQuery: () => new Promise<never>(() => {}) }),
+    });
+    const pending = client.taggedPage(TAGGED, null, controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ kind: "stopped" });
+  });
+
+  it("passes the call signal into tagged query capture", async () => {
+    const controller = new AbortController();
+    let navigateSignal: AbortSignal | undefined;
+    let textSignal: AbortSignal | undefined;
+    let emit: Parameters<InstagramClientDeps["onRequest"]>[0] | undefined;
+    const body = new URLSearchParams({
+      doc_id: "9",
+      variables: "{}",
+      fb_api_req_friendly_name: "PolarisProfileTaggedTabContentQuery",
+    }).toString();
+    const client = await connectInstagram({
+      cdpUrl: "http://unused",
+      dependencies: harness({
+        navigate: async (_url, requestSignal) => { navigateSignal = requestSignal; },
+        pageText: async (requestSignal) => {
+          textSignal = requestSignal;
+          emit?.({ url: "https://www.instagram.com/api/graphql", method: "POST", postData: body });
+          return "";
+        },
+        onRequest: (listener) => { emit = listener; return () => {}; },
+      }),
+    });
+    const session = await client.openTaggedProfile("alice", controller.signal);
+    expect(session.query.docId).toBe("9");
+    expect(navigateSignal).toBe(controller.signal);
+    expect(textSignal).toBe(controller.signal);
+  });
+
   it("stops before a request when the signal is aborted", async () => {
     const controller = new AbortController();
     controller.abort();

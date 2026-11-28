@@ -374,6 +374,21 @@ describe("inspectArchive", () => {
       collections: 3, posts: 1, names: ["@alice: 1", "Saved from @alice: 0", "Tagged from @alice: 0"],
     });
   });
+
+  it("trusts state.json when a username ends in a collection suffix", () => {
+    const fs = new MemoryFs();
+    const dir = collectionDir("/archive", "alice-tagged");
+    fs.mkdir(dir);
+    appendPosts(fs, dir, [{
+      shortcode: "abc", username: "alice-tagged", postType: "image", caption: null, media: [],
+    }]);
+    writeState(fs, dir, emptyCollection("profile", "alice-tagged"));
+
+    expect(inspectArchive(fs, "/archive").names).toEqual(["@alice-tagged: 1"]);
+    buildSite(fs, "/archive", { update: () => {}, finish: () => {} });
+    const data = JSON.parse(fs.readText(join(dir, "data", "alice-tagged.json")) ?? "null") as { kind: string }[];
+    expect(data[0]?.kind).toBe("profile");
+  });
 });
 
 describe("media size limit", () => {

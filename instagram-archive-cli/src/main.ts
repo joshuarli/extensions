@@ -1,4 +1,4 @@
-import { createInterruptController, UsageError } from "../../lib/cli.ts";
+import { createInterruptController, dieBySignal, UsageError } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import {
   abortableSleep,
@@ -138,19 +138,24 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   try {
-    return await run(command.options, interrupt.signal);
+    const code = await run(command.options, interrupt.signal);
+    if (code === 130) {
+      process.stderr.write("Interrupted. Saved data is kept; re-running resumes.\n");
+      return await dieBySignal(interrupt);
+    }
+    return code;
   } catch (error) {
     if (error instanceof UsageError) {
       process.stderr.write(error.message + "\n");
       return 2;
     }
+    if (interrupt.stopped()) {
+      process.stderr.write("Interrupted. Saved data is kept; re-running resumes.\n");
+      return await dieBySignal(interrupt);
+    }
     if (error instanceof InstagramRequestFailure && parksJob(error)) {
       process.stderr.write("Instagram job parked: " + error.message + " Use --resume after resolving it.\n");
       return 3;
-    }
-    if (interrupt.stopped()) {
-      process.stderr.write("Interrupted. Saved data is kept; re-running resumes.\n");
-      return 130;
     }
     process.stderr.write(`instagram-archive failed: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;

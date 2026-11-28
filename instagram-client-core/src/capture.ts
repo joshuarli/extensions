@@ -54,8 +54,8 @@ function parseQuery(body: string): ProfilePostsQuery {
 }
 
 export interface CaptureDependencies {
-  navigate(url: string): Promise<void>;
-  pageText(): Promise<string>;
+  navigate(url: string, signal?: AbortSignal): Promise<void>;
+  pageText(signal?: AbortSignal): Promise<string>;
   onRequest(listener: (request: ObservedRequest) => void): () => void;
 }
 
@@ -77,15 +77,15 @@ async function captureQuery(
   });
   try {
     stopped(signal);
-    await deps.navigate(url);
+    await deps.navigate(url, signal);
     while (body === undefined && Date.now() < deadline) {
       stopped(signal);
-      const text = await deps.pageText().catch(() => "");
+      const text = await deps.pageText(signal).catch(() => "");
       classifyPage(url, text, operation);
       await wait(250, signal);
     }
     if (body === undefined) {
-      const text = await deps.pageText().catch(() => "");
+      const text = await deps.pageText(signal).catch(() => "");
       classifyPage(url, text, operation);
       throw new InstagramRequestFailure("unrecognized", "The page did not issue " + friendly + ".", operation);
     }

@@ -31,12 +31,6 @@ export function collectionKey(target: string, kind: CollectionKind): { key: stri
   return { key: username, kind, username };
 }
 
-export function collectionKind(key: string): CollectionKind {
-  if (key.endsWith(SAVED_SUFFIX)) return "saved";
-  if (key.endsWith(TAGGED_SUFFIX)) return "tagged";
-  return "profile";
-}
-
 export function statePath(dir: string): string {
   return dir + "/state.json";
 }
@@ -50,6 +44,16 @@ export function readState(fs: ArchiveFs, dir: string, kind: CollectionKind, key:
   if (raw === null) return emptyCollection(kind, key);
   const state = decodeCollection(raw);
   if (state === null || state.key !== key || state.kind !== kind) {
+    throw new Error("The collection state at " + statePath(dir) + " is unreadable or belongs to another collection.");
+  }
+  return state;
+}
+
+export function readStoredState(fs: ArchiveFs, dir: string, key: string): CollectionState {
+  const raw = fs.readText(statePath(dir));
+  if (raw === null) throw new Error("The collection at " + dir + " has no state.json.");
+  const state = decodeCollection(raw);
+  if (state === null || state.key !== key) {
     throw new Error("The collection state at " + statePath(dir) + " is unreadable or belongs to another collection.");
   }
   return state;

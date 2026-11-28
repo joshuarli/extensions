@@ -1,4 +1,4 @@
-import { collectionDir, collectionKind, listCollections, readPosts, SAVED_SUFFIX, TAGGED_SUFFIX } from "./store.ts";
+import { collectionDir, listCollections, readPosts, readStoredState, SAVED_SUFFIX, TAGGED_SUFFIX } from "./store.ts";
 import type { ArchiveFs } from "./fs.ts";
 
 export interface ArchiveInfo {
@@ -15,9 +15,10 @@ export function inspectArchive(fs: ArchiveFs, outRoot: string): ArchiveInfo {
     collections++;
     const found = readPosts(fs, collectionDir(outRoot, key)).length;
     posts += found;
-    const label = collectionKind(key) === "saved" ? "Saved from @" + key.slice(0, -SAVED_SUFFIX.length)
-      : collectionKind(key) === "tagged" ? "Tagged from @" + key.slice(0, -TAGGED_SUFFIX.length)
-      : "@" + key;
+    const state = readStoredState(fs, collectionDir(outRoot, key), key);
+    const label = state.kind === "saved" ? "Saved from @" + state.key.slice(0, -SAVED_SUFFIX.length)
+      : state.kind === "tagged" ? "Tagged from @" + state.key.slice(0, -TAGGED_SUFFIX.length)
+      : "@" + state.key;
     names.push(label + ": " + found);
   }
   return { collections, posts, names };

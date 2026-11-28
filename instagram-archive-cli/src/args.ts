@@ -63,8 +63,8 @@ Parking:
   to continue until --resume is passed deliberately.
 
 Interrupts:
-  Ctrl-C stops after the current post or media file, keeps saved data and exits
-  130; a second Ctrl-C forces an immediate exit.
+  Ctrl-C stops after the current post or media file, keeps saved data and
+  terminates by SIGINT (shell status 130); a second Ctrl-C exits immediately.
 `;
 
 export interface CommandOptions {

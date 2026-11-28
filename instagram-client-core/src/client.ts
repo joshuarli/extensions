@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { resolveBackend } from "../../instagram-archive-cli/src/backend.ts";
 import {
   connectInstagramPage,
@@ -8,6 +9,7 @@ import {
 } from "./browser.ts";
 import { captureProfileQuery, captureTaggedQuery, queryBody, type ProfileSession } from "./capture.ts";
 import { InstagramRequestFailure, parksJob } from "./failures.ts";
+import { FeedConnectionSchema, GraphQLDataSchema, GraphQLResponseSchema } from "./graphql.ts";
 import { parseDashTracks, shortcodeToMediaId } from "./hq.ts";
 import { parsePostMedia, PostMediaUnavailable, type PageMedia } from "./post-media.ts";
 
@@ -39,13 +41,13 @@ export class MediaTooLarge extends Error {
 
 export interface InstagramClientDeps {
   cookies(): Promise<readonly CookieInput[]>;
-  navigate(url: string): Promise<void>;
-  pageText(): Promise<string>;
+  navigate(url: string, signal?: AbortSignal): Promise<void>;
+  pageText(signal?: AbortSignal): Promise<string>;
   onRequest(listener: (request: ObservedRequest) => void): () => void;
-  fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }): Promise<FetchOutcome>;
-  runQuery(docId: string, variables: Record<string, unknown>, friendly: string): Promise<FetchOutcome | undefined>;
+  fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, signal?: AbortSignal): Promise<FetchOutcome>;
+  runQuery(docId: string, variables: Record<string, unknown>, friendly: string, signal?: AbortSignal): Promise<FetchOutcome | undefined>;
   savedShortcodes(username: string | null, signal: AbortSignal): Promise<readonly string[]>;
-  postPage(shortcode: string): Promise<readonly PageMedia[]>;
+  postPage(shortcode: string, signal?: AbortSignal): Promise<readonly PageMedia[]>;
   fetchBytes(url: string, maxBytes?: number, signal?: AbortSignal): Promise<Uint8Array>;
   capture(url: string, onBytes: (bytes: Uint8Array) => void): () => void;
   sleep(ms: number, signal: AbortSignal): Promise<void>;
@@ -141,6 +143,32 @@ export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function abortable<T>(operation: Promise<T>, requestSignal: AbortSignal): Promise<T> {
+  if (requestSignal.aborted) return Promise.reject(new InstagramRequestFailure("stopped", "Stopped by user.", "session"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      requestSignal.removeEventListener("abort", onAbort);
+      reject(new InstagramRequestFailure("stopped", "Stopped by user.", "session"));
+    };
+    requestSignal.addEventListener("abort", onAbort, { once: true });
+    operation.then(
+      (value) => { requestSignal.removeEventListener("abort", onAbort); resolve(value); },
+      (error: unknown) => { requestSignal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
+
+function errorMessage(value: unknown): string {
+  if (typeof value !== "object" || value === null || !("message" in value)) return "";
+  const message = (value as { message?: unknown }).message;
+  return typeof message === "string" ? message : "";
+}
+
+function edgeNode(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || !("node" in value)) return undefined;
+  return (value as { node: unknown }).node;
+}
+
 function retryAfterSeconds(value: string | null): number {
   if (value === null || value.trim() === "") return 60;
   const numeric = Number(value);
@@ -215,15 +243,15 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
       requirePage().page.on("request", forward);
       return () => { requirePage().page.off("request", forward); };
     }),
-    fetch: options.dependencies?.fetch ?? (async (url, init) => {
+    fetch: options.dependencies?.fetch ?? (async (url, init, requestSignal = signal) => {
       if (fetcher === undefined) throw new InstagramRequestFailure("transport", "No Instagram fetch is available.", "session");
-      return fetcher.fetch(url, init);
+      return fetcher.fetch(url, init, requestSignal);
     }),
     savedShortcodes: options.dependencies?.savedShortcodes ?? (async (username, requestSignal) => {
       const path = username === null || username === undefined ? SAVED_PATH : "/" + encodeURIComponent(username) + SAVED_PATH;
-      await deps.navigate("https://www.instagram.com" + path);
+      await deps.navigate("https://www.instagram.com" + path, requestSignal);
       await requirePage().page.waitForSelector('a[href*="/p/"],a[href*="/reel/"]', { timeout: 10_000 }).catch(() => {});
-      const text = await deps.pageText();
+      const text = await deps.pageText(requestSignal);
       if (/log in|sign in/iu.test(text) && !/saved/iu.test(text)) {
         throw new InstagramRequestFailure("auth", "Instagram saved collection requires a signed-in browser.", "saved");
       }
@@ -320,18 +348,23 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     throw error;
   }
 
-  async function request(url: string, init: { method?: string; headers?: Record<string, string>; body?: string }, operation: string): Promise<FetchOutcome> {
+  async function request(
+    url: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string },
+    operation: string,
+    requestSignal: AbortSignal = signal,
+  ): Promise<FetchOutcome> {
     let attempt = 0;
     for (;;) {
-      if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", operation);
+      if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", operation);
       let outcome: FetchOutcome;
       try {
-        outcome = await deps.fetch(url, init);
+        outcome = await abortable(deps.fetch(url, init, requestSignal), requestSignal);
       } catch (error) {
         if (error instanceof InstagramRequestFailure) throw error;
-        if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", operation);
+        if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", operation);
         if (attempt >= maxRetries) throw new InstagramRequestFailure("transport", "Instagram request failed: " + String(error), operation);
-        await deps.sleep(retryBaseMs * (2 ** attempt++), signal);
+        await abortable(deps.sleep(retryBaseMs * (2 ** attempt++), requestSignal), requestSignal);
         continue;
       }
       if (outcome.status === 429) {
@@ -346,7 +379,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
           throw new InstagramRequestFailure("transport", `Instagram ${operation} failed after retries (HTTP ${outcome.status}).`, operation);
         }
         report(`Instagram ${operation} paused after HTTP ${outcome.status}; retrying.`);
-        await deps.sleep(retryBaseMs * (2 ** attempt++), signal);
+        await abortable(deps.sleep(retryBaseMs * (2 ** attempt++), requestSignal), requestSignal);
         continue;
       }
       return outcome;
@@ -373,40 +406,45 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     if (outcome.status === 429) {
       throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
     }
-    const payload = json(outcome, operation);
-    if (payload["status"] === 429) {
+    let value: unknown;
+    try {
+      value = JSON.parse(outcome.text);
+    } catch {
+      throw new InstagramRequestFailure("shape", "Instagram " + operation + " returned a non-JSON response.", operation);
+    }
+    let payload: Schema.Schema.Type<typeof GraphQLResponseSchema>;
+    try {
+      payload = Schema.decodeUnknownSync(GraphQLResponseSchema)(value);
+    } catch {
+      throw new InstagramRequestFailure("shape", "Instagram " + operation + " returned an unrecognized response.", operation);
+    }
+    if (payload.status === 429) {
       throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
     }
-    if (payload["status"] !== 200) {
-      const errors = Array.isArray(payload["errors"]) ? payload["errors"] : [];
-      const detail = errors.map((error) => {
-        const value = error as Record<string, unknown>;
-        return typeof value["message"] === "string" ? value["message"] : "";
-      }).filter((message) => message !== "").slice(0, 2).join("; ");
-      throw new InstagramRequestFailure("unrecognized", "Instagram query failed for " + operation + ": " + (detail || String(payload["errorSummary"] ?? "unknown error")), operation);
+    if (payload.status !== 200) {
+      const detail = (payload.errors ?? []).map(errorMessage)
+        .filter((message) => message !== "").slice(0, 2).join("; ");
+      throw new InstagramRequestFailure("unrecognized", "Instagram query failed for " + operation + ": " + (detail || String(payload.errorSummary ?? "unknown error")), operation);
     }
-    const data = payload["data"];
-    if (data === null || typeof data !== "object") {
+    if (payload.data === null) {
       throw new InstagramRequestFailure("shape", "Instagram query had no data for " + operation + ".", operation);
     }
-    const node = (data as Record<string, unknown>)[connectionKey];
-    if (node === null || typeof node !== "object") {
+    let data: Record<string, unknown>;
+    try {
+      data = Schema.decodeUnknownSync(GraphQLDataSchema)(payload.data);
+    } catch {
+      throw new InstagramRequestFailure("shape", "Instagram query had no data for " + operation + ".", operation);
+    }
+    let connection: Schema.Schema.Type<typeof FeedConnectionSchema>;
+    try {
+      connection = Schema.decodeUnknownSync(FeedConnectionSchema)(data[connectionKey]);
+    } catch {
       throw new InstagramRequestFailure("shape", "Instagram query had no feed connection for " + operation + ".", operation);
     }
-    const edges = (node as Record<string, unknown>)["edges"];
-    const pageInfo = (node as Record<string, unknown>)["page_info"];
-    if (!Array.isArray(edges) || pageInfo === null || typeof pageInfo !== "object") {
-      throw new InstagramRequestFailure("shape", "Instagram query had an invalid connection shape for " + operation + ".", operation);
-    }
-    const info = pageInfo as Record<string, unknown>;
-    const cursorValue = info["end_cursor"];
-    if (typeof info["has_next_page"] !== "boolean" || (cursorValue !== null && typeof cursorValue !== "string")) {
-      throw new InstagramRequestFailure("shape", "Instagram query had invalid pagination for " + operation + ".", operation);
-    }
     return {
-      posts: edges.map((edge) => (edge as Record<string, unknown>)["node"]),
-      cursor: typeof cursorValue === "string" ? cursorValue : null,
-      hasNext: info["has_next_page"] === true,
+      posts: connection.edges.map(edgeNode),
+      cursor: connection.page_info.end_cursor,
+      hasNext: connection.page_info.has_next_page,
     };
   }
 
@@ -420,7 +458,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
   }
 
   async function mediaInfo(mediaId: string, requestSignal: AbortSignal): Promise<unknown> {
-    const outcome = await request("https://www.instagram.com" + mediaInfoPath(mediaId), {}, "media.info");
+    const outcome = await request("https://www.instagram.com" + mediaInfoPath(mediaId), {}, "media.info", requestSignal);
     if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "media.info");
     return json(outcome, "media.info");
   }
@@ -431,40 +469,40 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     operations: INSTAGRAM_OPERATIONS,
     async openProfile(username, requestSignal = signal) {
       return captureProfileQuery({
-        navigate: deps.navigate,
-        pageText: deps.pageText,
+        navigate: (url, captureSignal) => abortable(deps.navigate(url, captureSignal), captureSignal ?? requestSignal),
+        pageText: (captureSignal) => abortable(deps.pageText(captureSignal), captureSignal ?? requestSignal),
         onRequest: deps.onRequest,
       }, username, requestSignal);
     },
     async profilePage(profile, cursor, requestSignal = signal) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "profile.posts");
-      const paged = await deps.runQuery(profile.query.docId, queryVariables(profile, cursor), PROFILE_QUERY_NAME);
+      const paged = await abortable(deps.runQuery(profile.query.docId, queryVariables(profile, cursor), PROFILE_QUERY_NAME, requestSignal), requestSignal);
       const outcome: FetchOutcome = paged ?? await request("https://www.instagram.com" + GRAPHQL_PATH, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", ...authHeadersFor(profile.username) },
         body: queryBody(profile, cursor),
-      }, "profile.posts");
+      }, "profile.posts", requestSignal);
       return connectionPage(outcome, "profile.posts", PROFILE_CONNECTION_KEY);
     },
     async openTaggedProfile(username, requestSignal = signal) {
       return captureTaggedQuery({
-        navigate: deps.navigate,
-        pageText: deps.pageText,
+        navigate: (url, captureSignal) => abortable(deps.navigate(url, captureSignal), captureSignal ?? requestSignal),
+        pageText: (captureSignal) => abortable(deps.pageText(captureSignal), captureSignal ?? requestSignal),
         onRequest: deps.onRequest,
       }, username, requestSignal);
     },
     async taggedPage(profile, cursor, requestSignal = signal) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "profile.tagged");
-      const paged = await deps.runQuery(profile.query.docId, taggedQueryVariables(profile, cursor), TAGGED_QUERY_NAME);
+      const paged = await abortable(deps.runQuery(profile.query.docId, taggedQueryVariables(profile, cursor), TAGGED_QUERY_NAME, requestSignal), requestSignal);
       const outcome: FetchOutcome = paged ?? await request("https://www.instagram.com" + GRAPHQL_PATH, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", ...authHeadersFor(profile.username, "tagged/") },
         body: taggedQueryBody(profile, cursor),
-      }, "profile.tagged");
+      }, "profile.tagged", requestSignal);
       return connectionPage(outcome, "profile.tagged", TAGGED_CONNECTION_KEY);
     },
     async profileInfo(username, requestSignal = signal) {
-      const outcome = await request("https://www.instagram.com" + profileInfoPath(username), {}, "profile.info");
+      const outcome = await request("https://www.instagram.com" + profileInfoPath(username), {}, "profile.info", requestSignal);
       const payload = json(outcome, "profile.info");
       const data = payload["data"] as Record<string, unknown> | undefined;
       const user = data?.["user"] as Record<string, unknown> | undefined;
@@ -480,15 +518,15 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     },
     async savedShortcodes(requestSignal = signal, username = null) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "saved");
-      return deps.savedShortcodes(username, requestSignal);
+      return abortable(deps.savedShortcodes(username, requestSignal), requestSignal);
     },
     async postPage(shortcode, requestSignal = signal) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "media.download");
-      return deps.postPage(shortcode);
+      return abortable(deps.postPage(shortcode, requestSignal), requestSignal);
     },
     async followingPage(userId, cursor, requestSignal = signal) {
       const url = "https://www.instagram.com" + followingPath(userId, cursor);
-      const outcome = await request(url, { headers: sessionHeaders(session, "https://www.instagram.com/" + userId + "/") }, "following");
+      const outcome = await request(url, { headers: sessionHeaders(session, "https://www.instagram.com/" + userId + "/") }, "following", requestSignal);
       const payload = json(outcome, "following");
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "following");
       const users = Array.isArray(payload["users"]) ? payload["users"] : [];
@@ -518,7 +556,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     },
     async mediaBytes(url, requestSignal = signal, maxBytes = 0) {
       if (requestSignal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "media.download");
-      return deps.fetchBytes(url, maxBytes, requestSignal);
+      return abortable(deps.fetchBytes(url, maxBytes, requestSignal), requestSignal);
     },
     capture: deps.capture,
     close: async () => {
