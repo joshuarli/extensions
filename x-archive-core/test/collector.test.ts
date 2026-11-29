@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { delay, profileTimelineVariables, requestWithRetry } from "../src/collector.ts";
+import { collectTimeline, delay, profileTimelineVariables, requestWithRetry } from "../src/collector.ts";
 
 describe("profile timeline variables", () => {
   it("sends withVoice/withCommunity and fieldToggles defaults for the renamed operations", () => {
@@ -23,7 +23,80 @@ describe("delay", () => {
   });
 });
 
+describe("collectTimeline", () => {
+  it("drops a saved cursor X rejects and restarts the scan from the newest page", async () => {
+    vi.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const seen: string[] = [];
+    (globalThis as Record<string, unknown>)["fetch"] = async (input: string | URL | Request) => {
+      const stale = String(input).includes("stale-cursor");
+      seen.push(stale ? "stale" : "fresh");
+      if (stale) return new Response(JSON.stringify({ errors: [{ message: "BadRequest: BadRequest" }] }), { status: 200 });
+      return new Response(JSON.stringify({ data: { bookmark_timeline_v2: { timeline: {
+        instructions: [{ type: "TimelineAddEntries", entries: [] }],
+      } } } }), { status: 200 });
+    };
+    try {
+      const notes: string[] = [];
+      const checkpoints: Array<string | null> = [];
+      const result = collectTimeline({
+        userId: "123",
+        store: {
+          savePage: async () => {},
+          saveFolders: async () => {},
+          loadState: async () => null,
+          saveState: async () => {},
+        },
+        deps: {
+          credentials: async () => ({ authorization: "Bearer token", queryIds: { Bookmarks: "AbC_123" }, features: {} }),
+          session: async () => ({ userId: "123", csrfToken: "csrf" }),
+          currentUserId: async () => "123",
+          readProfileTarget: async () => null,
+          writeProfileTarget: async () => {},
+        },
+        signal: new AbortController().signal,
+        report: (text) => notes.push(text),
+        resumeCursors: { Bookmarks: "stale-cursor" },
+        checkpoint: async (_key, cursor) => { checkpoints.push(cursor); },
+        stopWhenAllKnown: async () => true,
+      }, "Bookmarks");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(result).resolves.toBe(0);
+      expect(notes.some((text) => text.includes("rejected the saved cursor"))).toBe(true);
+      expect(checkpoints[0]).toBeNull();
+      expect(seen).toEqual(["stale", "stale", "stale", "fresh"]);
+    } finally {
+      (globalThis as Record<string, unknown>)["fetch"] = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("requestWithRetry", () => {
+  it("retries transient X GraphQL errors before failing the scan", async () => {
+    vi.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    let attempts = 0;
+    (globalThis as Record<string, unknown>)["fetch"] = async () => {
+      attempts++;
+      if (attempts <= 2) return new Response(JSON.stringify({ errors: [{ message: "Dependency: Unspecified" }] }), { status: 200 });
+      return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
+    };
+    try {
+      const deps = {
+        credentials: async () => ({ authorization: "Bearer token", queryIds: { Bookmarks: "AbC_123" }, features: {} }),
+        session: async () => ({ userId: "123", csrfToken: "csrf" }),
+      };
+      const result = requestWithRetry(deps, "123", "Bookmarks", { count: 100 }, new AbortController().signal, () => {});
+      await vi.advanceTimersByTimeAsync(60_000);
+      await expect(result).resolves.toEqual({ data: { ok: true } });
+      expect(attempts).toBe(3);
+    } finally {
+      (globalThis as Record<string, unknown>)["fetch"] = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+
   it("waits out more than five rate limits instead of abandoning the scan", async () => {
     vi.useFakeTimers();
     const originalFetch = globalThis.fetch;

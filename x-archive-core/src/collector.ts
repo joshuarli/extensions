@@ -18,6 +18,7 @@ import type { XSessionProvider } from "./session.ts";
 const PAGE_DELAY_MS = 2500;
 const MAX_REQUEST_ATTEMPTS = 10;
 const MAX_CONSECUTIVE_RATE_LIMITS = 10;
+const MAX_CONSECUTIVE_QUERY_ERRORS = 3;
 const RATE_LIMIT_MIN_WAIT_MS = 60_000;
 const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
@@ -84,6 +85,7 @@ export async function requestWithRetry(
   report: (message: string) => void,
 ): Promise<unknown> {
   let consecutiveLimits = 0;
+  let consecutiveQueryErrors = 0;
   for (let attempt = 0; attempt < MAX_REQUEST_ATTEMPTS; attempt++) {
     stopped(signal);
     const credentials = await deps.credentials(userId);
@@ -93,13 +95,20 @@ export async function requestWithRetry(
     ));
     if (outcome.ok) return outcome.data;
     const failure = outcome.error;
-    if (failure.kind === "stopped" || failure.kind === "auth" || failure.kind === "query" ||
-        failure.kind === "response") throw failure;
+    if (failure.kind === "stopped" || failure.kind === "auth" || failure.kind === "response") throw failure;
     if (failure.kind === "rate_limit") {
       consecutiveLimits++;
       if (consecutiveLimits >= MAX_CONSECUTIVE_RATE_LIMITS) throw new RequestFailure("rate_limit", "Too many consecutive X rate limits.");
     } else {
       consecutiveLimits = 0;
+    }
+    if (failure.kind === "query" && failure.transient === true) {
+      consecutiveQueryErrors++;
+      if (consecutiveQueryErrors >= MAX_CONSECUTIVE_QUERY_ERRORS) throw failure;
+    } else if (failure.kind === "query") {
+      throw failure;
+    } else {
+      consecutiveQueryErrors = 0;
     }
     if (attempt === MAX_REQUEST_ATTEMPTS - 1) throw failure;
     const backoff = PAGE_DELAY_MS * (2 ** (attempt + 1));
@@ -148,16 +157,34 @@ async function scanPages<Item extends Bookmark>(options: CollectionOptions<unkno
   let pages = 0;
   let total = 0;
   let empty = 0;
+  let recoveredFromCursor = false;
   while (true) {
     stopped(signal);
     const variables = spec.buildVariables(cursor);
-    const response = await requestWithRetry(options.deps, userId, spec.operation, variables, signal, report);
+    let response: unknown;
+    try {
+      response = await requestWithRetry(options.deps, userId, spec.operation, variables, signal, report);
+    } catch (error) {
+      if (error instanceof RequestFailure && error.kind === "query" && error.transient === true
+          && cursor !== null && !recoveredFromCursor && !signal.aborted) {
+        report(spec.label + ": X rejected the saved cursor; restarting the scan from the newest page.");
+        cursor = null;
+        visited.clear();
+        pages = 0;
+        total = 0;
+        empty = 0;
+        recoveredFromCursor = true;
+        await options.checkpoint?.(resumeKey, null);
+        continue;
+      }
+      throw error;
+    }
     stopped(signal);
     if (await options.deps.currentUserId() !== userId) throw new RequestFailure("auth", "X account changed before saving the page.");
     const result = spec.parse(response, new Date().toISOString());
     if (!result.valid) throw new Error(spec.invalidMessage + (result.detail ? " Details: " + result.detail : ""));
     pages++;
-    const stopAfterThisPage = options.stopWhenAllKnown && result.items.length > 0
+    const stopAfterThisPage = options.stopWhenAllKnown && !recoveredFromCursor && result.items.length > 0
       ? await options.stopWhenAllKnown(result.items)
       : false;
     if (result.items.length) {

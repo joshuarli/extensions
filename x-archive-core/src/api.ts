@@ -33,9 +33,14 @@ export class RequestFailure extends Schema.TaggedError<RequestFailure>()("Reques
   kind: FailureKindSchema,
   message: Schema.String,
   retryAfterMs: Schema.optional(Schema.Number),
+  transient: Schema.optional(Schema.Boolean),
 }) {
-  constructor(kind: FailureKind, message: string, retryAfterMs?: number) {
-    super({ kind, message, ...(retryAfterMs === undefined ? {} : { retryAfterMs }) });
+  constructor(kind: FailureKind, message: string, retryAfterMs?: number, transient?: boolean) {
+    super({
+      kind, message,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      ...(transient === undefined ? {} : { transient }),
+    });
   }
 }
 
@@ -186,7 +191,8 @@ export function graphqlRequest(
           rateLimited
             ? "X GraphQL rate limit reached."
             : "X GraphQL returned an error" + (message ? ": " + message : "; the private API may have changed."),
-          rateLimited ? rateLimitRetryMs(response) : undefined);
+          rateLimited ? rateLimitRetryMs(response) : undefined,
+          !rateLimited);
       }
       if ((await session()).userId !== userId) {
         throw new RequestFailure("auth", "X account switched during the request. The response was discarded.");
