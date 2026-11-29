@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyCollection, type Post } from "../../instagram-archive-core/src/index.ts";
+import { emptyCollection, encodeCollection, type Post } from "../../instagram-archive-core/src/index.ts";
+import { ArchiveDb, lockArchive } from "../src/archive-db.ts";
 import { createArchiveFs } from "../src/fs.ts";
-import { appendPosts, writeState } from "../src/store.ts";
+import { compactMedia } from "../src/media-store.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cli = join(repoRoot, "instagram-archive-cli", "src", "cli.ts");
@@ -33,8 +35,8 @@ function seedCollection(out: string, mediaDir: string): string {
       { url: "https://cdn.example/video.mp4", kind: "video", width: 1, height: 1 },
     ],
   } satisfies Post;
-  writeState(fs, dir, emptyCollection("profile", "alice"));
-  appendPosts(fs, dir, [post]);
+  fs.writeText(join(dir, "state.json"), encodeCollection(emptyCollection("profile", "alice")));
+  fs.writeText(join(dir, "records.jsonl"), JSON.stringify(post) + "\n");
   fs.writeText(join(dir, mediaDir, "abc_1.jpg"), "photo");
   fs.writeText(join(dir, mediaDir, "abc_2.mp4"), "video");
   return dir;
@@ -119,6 +121,126 @@ describe("instagram archive CLI process boundary", () => {
     const built = run(["build", "--out", out, "--media-dir", "assets/my media"]);
     expect(built.status, built.stderr).toBe(0);
     expect(readFileSync(join(dir, "alice.html"), "utf8")).toContain('src="assets/my%20media/abc_2.mp4"');
+  });
+
+  it("imports a collection once and builds from SQLite after the old files are gone", () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "media");
+    const oldState = emptyCollection("profile", "alice");
+    writeFileSync(join(dir, "state.json"), encodeCollection({
+      ...oldState,
+      cursor: "next-page",
+      membership: { abc: { shortcode: "abc", username: "alice", postType: "carousel", capturedAt: "2026-11-25T00:00:00Z", complete: true } },
+    }));
+    const info = run(["info", "--out", out]);
+    expect(info.status, info.stderr).toBe(0);
+    expect(info.stdout).toContain("1 collection(s), 1 post(s)");
+    const db = new DatabaseSync(join(out, "archive.db"), { readOnly: true });
+    try {
+      expect(db.prepare("SELECT cursor FROM collections").get()?.["cursor"]).toBe("next-page");
+      expect(db.prepare("SELECT complete FROM membership").get()?.["complete"]).toBe(1);
+    } finally {
+      db.close();
+    }
+    rmSync(join(dir, "records.jsonl"));
+    rmSync(join(dir, "state.json"));
+    const built = run(["build", "--out", out]);
+    expect(built.status, built.stderr).toBe(0);
+    expect(readFileSync(join(dir, "alice.html"), "utf8")).toContain('<video src="media/abc_2.mp4"');
+  });
+
+  it("rolls back a page when a post fails and rolls back resolved media when its completion update fails", () => {
+    const out = useTempRoot();
+    const path = join(out, "archive.db");
+    const archive = new ArchiveDb(path);
+    const db = new DatabaseSync(path);
+    const initial = { key: "alice", kind: "profile", cursor: null, complete: false } as const;
+    const post = { shortcode: "first", username: "alice", postType: "image", caption: "original", media: [] } satisfies Post;
+    const now = "2026-11-25T00:00:00Z";
+    try {
+      archive.commitScan(initial, [post], now);
+      db.exec(`
+        CREATE TRIGGER reject_post BEFORE INSERT ON posts WHEN NEW.shortcode = 'third'
+        BEGIN SELECT RAISE(ABORT, 'rejected post'); END;
+        CREATE TRIGGER reject_completion BEFORE UPDATE ON membership WHEN NEW.complete = 1
+        BEGIN SELECT RAISE(ABORT, 'rejected completion'); END;
+      `);
+      expect(() => archive.commitScan({ ...initial, cursor: "next" }, [
+        { ...post, shortcode: "second" }, { ...post, shortcode: "third" },
+      ], now)).toThrow("rejected post");
+      expect(archive.collection("alice")).toEqual(initial);
+      expect(archive.posts("alice")).toEqual([post]);
+      expect(db.prepare("SELECT shortcode FROM membership").all()).toMatchObject([{ shortcode: "first" }]);
+
+      expect(() => archive.savePost("alice", { ...post, caption: "changed" }, true)).toThrow("rejected completion");
+      expect(archive.posts("alice")).toEqual([post]);
+      db.exec("DROP TRIGGER reject_completion");
+      archive.savePost("alice", { ...post, caption: "changed" }, true);
+      expect(db.prepare("SELECT complete FROM membership").get()?.["complete"]).toBe(1);
+      expect(archive.posts("alice")[0]?.caption).toBe("changed");
+    } finally {
+      db.close();
+      archive.close();
+    }
+  });
+
+  it("blocks competing archive commands until the owner releases the lock", () => {
+    const out = useTempRoot();
+    const unlock = lockArchive(out);
+    try {
+      const locked = run(["info", "--out", out]);
+      expect(locked.status).toBe(1);
+      expect(locked.stderr).toContain("Cannot lock the Instagram archive");
+    } finally {
+      unlock();
+    }
+    expect(run(["info", "--out", out]).status).toBe(0);
+  });
+
+  it("hard-links byte-identical media and keeps different content at its own path", () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "media");
+    const fs = createArchiveFs();
+    const bob = join(out, "@bob");
+    fs.writeText(join(bob, "state.json"), encodeCollection(emptyCollection("saved", "bob")));
+    const photo = join(dir, "media", "abc_1.jpg");
+    const copy = join(bob, "media", "def.jpg");
+    const different = join(bob, "media", "other.jpg");
+    fs.writeText(copy, "photo");
+    fs.writeText(different, "other");
+    const compact = run(["compact", "--out", out]);
+    expect(compact.status, compact.stderr).toBe(0);
+    expect(compact.stdout).toContain("Compacted 1 duplicate media files (5 bytes)");
+    expect(statSync(copy).ino).toBe(statSync(photo).ino);
+    expect(statSync(different).ino).not.toBe(statSync(photo).ino);
+    expect(readFileSync(different, "utf8")).toBe("other");
+    rmSync(photo);
+    expect(readFileSync(copy, "utf8")).toBe("photo");
+    expect(run(["compact", "--out", out]).stdout).toContain("Compacted 0 duplicate media files");
+  });
+
+  it("stops compaction between files and retries from the indexed files", async () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "media");
+    const fs = createArchiveFs();
+    fs.writeText(join(dir, "media", "copy.jpg"), "photo");
+    const path = join(out, "archive.db");
+    const archive = new ArchiveDb(path, { fs, root: out });
+    const db = new DatabaseSync(path, { readOnly: true });
+    const cancel = new AbortController();
+    try {
+      await expect(compactMedia(fs, archive, out, "media", {
+        update: () => cancel.abort(),
+        finish: () => {},
+      }, cancel.signal)).rejects.toMatchObject({ name: "AbortError" });
+      expect(db.prepare("SELECT count(*) AS count FROM media_files").get()?.["count"]).toBe(1);
+    } finally {
+      db.close();
+      archive.close();
+    }
+    const retry = run(["compact", "--out", out]);
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(retry.stdout).toContain("Compacted 1 duplicate media files (5 bytes)");
   });
 
   it("refuses work on a parked job until --resume is passed", () => {

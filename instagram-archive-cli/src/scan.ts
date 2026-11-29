@@ -2,33 +2,23 @@ import {
   parseTaggedPage,
   parseTimelinePage,
   type CollectionKind,
-  type CollectionState,
   type Post,
 } from "../../instagram-archive-core/src/index.ts";
 import type { InstagramClient } from "../../instagram-client-core/src/index.ts";
 import { InstagramRequestFailure } from "../../instagram-client-core/src/index.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
-import {
-  appendPosts,
-  collectionDir,
-  collectionKey,
-  markMembership,
-  readPosts,
-  readState,
-  writeState,
-} from "./store.ts";
-import type { ArchiveFs } from "./fs.ts";
+import type { ArchiveDb } from "./archive-db.ts";
+import { collectionKey } from "./store.ts";
 
 export interface ScanInput {
   readonly target: string;
   readonly kind: CollectionKind;
-  readonly outRoot: string;
   readonly limit: number | null;
 }
 
 export interface ScanDeps {
   readonly client: InstagramClient;
-  readonly fs: ArchiveFs;
+  readonly db: ArchiveDb;
   readonly reporter: ProgressReporter;
   readonly now: () => number;
   readonly signal: AbortSignal;
@@ -40,7 +30,6 @@ export interface ScanSummary {
   readonly written: number;
   readonly total: number;
   readonly complete: boolean;
-  readonly collection: CollectionState;
 }
 
 export function scanTarget(input: ScanInput, deps: ScanDeps, onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void): Promise<ScanSummary> {
@@ -54,23 +43,16 @@ async function runScan(
   target: { key: string; kind: "profile" | "saved" | "tagged"; username: string | null },
   onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void,
 ): Promise<ScanSummary> {
-  const { client, fs, reporter, signal, pause } = deps;
+  const { client, db, reporter, signal, pause } = deps;
   const { key, kind, username } = target;
-  const dir = collectionDir(input.outRoot, key);
-  fs.mkdir(dir);
-  let state = readState(fs, dir, kind, key);
-  const saved = readPosts(fs, dir);
-  const known = new Set(saved.map((post) => post.shortcode));
-  const posts: Post[] = [];
+  const state = db.requireKind(key, kind);
+  const known = new Set(db.postShortcodes(key));
+  let written = 0;
   let last: string | null = null;
 
-  async function commit(newPosts: readonly Post[], complete: boolean): Promise<void> {
-    if (newPosts.length > 0) {
-      appendPosts(fs, dir, newPosts);
-      state = markMembership(state, newPosts, new Date(deps.now()).toISOString());
-    }
-    state = { ...state, complete };
-    writeState(fs, dir, state);
+  function commit(newPosts: readonly Post[], cursor: string | null, complete: boolean): void {
+    db.commitScan({ key, kind, cursor, complete }, newPosts, new Date(deps.now()).toISOString());
+    written += newPosts.length;
   }
 
   try {
@@ -78,6 +60,7 @@ async function runScan(
       if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "saved");
       reporter.update({ phase: "list saved", done: 0, total: 0 });
       const codes = await client.savedShortcodes(signal, username);
+      const posts: Post[] = [];
       for (const shortcode of codes) {
         if (known.has(shortcode)) continue;
         posts.push({
@@ -91,7 +74,7 @@ async function runScan(
         last = shortcode;
         if (input.limit !== null && posts.length >= input.limit) break;
       }
-      await commit(posts, true);
+      commit(posts, null, true);
     } else {
       const session = kind === "tagged"
         ? await client.openTaggedProfile(target.username ?? key, signal)
@@ -100,7 +83,7 @@ async function runScan(
         ? client.taggedPage(session, cursor, signal)
         : client.profilePage(session, cursor, signal);
       const operation = kind === "tagged" ? "profile.tagged" : "profile.posts";
-      let cursor = state.complete ? null : state.cursor;
+      let cursor = state?.complete === false ? state.cursor : null;
       let hasNext = true;
       let first = true;
       while (hasNext) {
@@ -111,19 +94,21 @@ async function runScan(
         const parsed = kind === "tagged"
         ? parseTaggedPage(page.posts, target.username)
         : parseTimelinePage(page.posts, target.username);
-        const fresh = parsed.filter((post) => !known.has(post.shortcode));
-        const remaining = input.limit === null ? fresh.length : Math.max(0, input.limit - posts.length);
-        const accepted = fresh.slice(0, remaining);
-        for (const post of accepted) {
-          posts.push(post);
+        const fresh: Post[] = [];
+        for (const post of parsed) {
+          if (known.has(post.shortcode)) continue;
+          fresh.push(post);
           known.add(post.shortcode);
-          last = post.shortcode;
         }
-        cursor = page.cursor;
-        const exhausted = !page.hasNext || cursor === null;
-        hasNext = !exhausted && posts.length < (input.limit ?? Number.MAX_SAFE_INTEGER);
-        reporter.update({ phase: "scan " + key, done: posts.length, total: posts.length + known.size - posts.length });
-        await commit(accepted, exhausted);
+        const remaining = input.limit === null ? fresh.length : input.limit - written;
+        const accepted = fresh.slice(0, remaining);
+        for (const post of accepted) last = post.shortcode;
+        const pageConsumed = accepted.length === fresh.length;
+        const exhausted = pageConsumed && (!page.hasNext || page.cursor === null);
+        if (pageConsumed) cursor = page.cursor;
+        commit(accepted, cursor, exhausted);
+        hasNext = !exhausted && written < (input.limit ?? Number.MAX_SAFE_INTEGER);
+        reporter.update({ phase: "scan " + key, done: written, total: known.size });
       }
     }
   } catch (error) {
@@ -133,7 +118,7 @@ async function runScan(
     throw error;
   }
 
-  const total = readPosts(fs, dir).length;
-  reporter.finish("scanned " + key + ": " + posts.length + " new, " + total + " total");
-  return { key: key, written: posts.length, total, complete: state.complete, collection: state };
+  const total = db.postCount(key);
+  reporter.finish("scanned " + key + ": " + written + " new, " + total + " total");
+  return { key, written, total, complete: db.collection(key)?.complete ?? false };
 }

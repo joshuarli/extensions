@@ -12,7 +12,7 @@ function escapeHtml(value: string): string {
 }
 
 export interface CollectionPage {
-  readonly state: CollectionState;
+  readonly state: Pick<CollectionState, "kind" | "key">;
   readonly posts: readonly Post[];
   readonly mediaDirectory?: string;
 }
@@ -69,7 +69,7 @@ export function renderCollection(page: CollectionPage): SiteFiles {
   };
 }
 
-export function renderIndex(collections: readonly CollectionState[]): string {
+export function renderIndex(collections: readonly Pick<CollectionState, "key">[]): string {
   const links = collections.map((state) => {
     const key = escapeHtml(encodeURIComponent(state.key));
     return '<li><a href="@' + key + '/' + key + '.html">' + escapeHtml(state.key) + "</a></li>";

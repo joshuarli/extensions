@@ -16,6 +16,7 @@ pnpm dl ig <command> [options] [@username ...]
 | `get` | Download missing media for recorded posts. |
 | `update` | Scan known collections, then download missing media. |
 | `build` | Render the static site. |
+| `compact` | Hard-link identical media across collections. Runs offline and can be resumed. |
 | `info` | Summarize the archive. |
 | `following` | Print the logged-in account's following list. |
 
@@ -45,22 +46,33 @@ media file at a time.
 
 ## Storage and resume
 
-Each collection lives directly in `<out>/@<name>/`: `@username` for a profile,
-`@username-tagged` for its Tagged tab, and `@username-saved` for its Saved tab. It holds `records.jsonl`
-(posts in DOM order; resolved media URLs are recorded when a post is fetched),
-`state.json` (cursor and completion checkpoint), and `media/` (photos and videos). The `@` prefix
-keeps collection folders distinct from the root's generated files. A finished
-media file is never overwritten. Completion requires every media path to exist
-and be nonempty.
+The archive root is `$DL_ROOT/ig` (`~/.local/share/dl/ig` when unset). Set
+`INSTAGRAM_ARCHIVE_DOWNLOADS` or pass `--out DIR` to select another root.
+`archive.db` stores posts in capture order, collection membership, and scan
+checkpoints. Each archive root accepts one archive command at a time. A scan
+commits each page and its cursor together. Resolved media
+and completion updates touch only the affected post. Replayed scan pages keep
+existing records and their resolved media.
 
-`build` writes a collection page and data JSON beside the records so the
-relative `media/` paths resolve, plus an index and a `README.md` at the
-archive root. The default root is `$DL_ROOT/ig` (`~/.local/share/dl/ig` when unset). Set `INSTAGRAM_ARCHIVE_DOWNLOADS` or pass `--out DIR` to select a directory directly.
+Collections live in `@username/`, `@username-tagged/`, or `@username-saved/`.
+Their `media/` directories hold photos and videos. `build` generates the root
+index and each collection's HTML and JSON. Pass the same relative
+`--media-dir` to downloads, builds, and compaction if you use a custom path.
 
-Stop other writers before upgrading an existing archive. Run `pnpm dl ig build`
-to rename each legacy `images/` directory to `media/` and refresh the HTML.
-A collection with both directories reports a conflict and keeps both intact.
-If you use a custom `--media-dir`, pass the same path to downloads and builds.
+Stop older Instagram CLI processes before upgrading. The first archive command
+imports legacy `state.json` and `records.jsonl` into SQLite in one transaction.
+The original files stay in place as a snapshot and receive no further updates.
+Run `pnpm dl ig build` to refresh the HTML and move any legacy `images/`
+directory to `media/`. A collection with both directories reports a conflict
+and keeps both intact.
+
+Run `pnpm dl ig compact` to deduplicate existing photos and videos by SHA-256.
+New media joins the same index as it downloads. Matching files on the same
+filesystem share storage through hard links when the filesystem supports
+them. Paths and offline links stay valid, and removing one name leaves the
+other names usable. Keep other tools from writing the archive during
+compaction. Replace a file with a new file if you edit it so the other links
+keep their original bytes.
 
 Archives created before the layout was flattened still use
 `<out>/ig-<account-id>/collections/<name>/`. Move each `<name>` folder to

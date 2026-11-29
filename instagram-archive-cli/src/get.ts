@@ -15,15 +15,8 @@ import {
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "./fs.ts";
 import { muxVideoAudio } from "./video.ts";
-import {
-  collectionDir,
-  markPostComplete,
-  prepareMediaDirectory,
-  readPosts,
-  readState,
-  writePosts,
-  writeState,
-} from "./store.ts";
+import type { ArchiveDb } from "./archive-db.ts";
+import { collectionDir, prepareMediaDirectory } from "./store.ts";
 
 export interface GetInput {
   readonly outRoot: string;
@@ -37,6 +30,8 @@ export interface GetInput {
 export interface GetDeps {
   readonly client: InstagramClient;
   readonly fs: ArchiveFs;
+  readonly db: ArchiveDb;
+  readonly deduplicate: (path: string, signal: AbortSignal) => Promise<number>;
   readonly reporter: ProgressReporter;
   readonly signal: AbortSignal;
   readonly pause: (signal: AbortSignal) => Promise<void>;
@@ -58,33 +53,27 @@ async function runGet(
   deps: GetDeps,
   onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void,
 ): Promise<GetSummary> {
-  const { client, fs, reporter, signal, pause } = deps;
+  const { client, fs, db, reporter, signal, pause, deduplicate } = deps;
   const dir = collectionDir(input.outRoot, input.key);
-  let posts = readPosts(fs, dir);
-  let state = readState(fs, dir, input.kind, input.key);
+  db.requireKind(input.key, input.kind);
+  const posts = db.posts(input.key);
   const output = prepareMediaDirectory(fs, dir, input.mediaDir);
   fs.mkdir(output);
   const exists = (path: string): boolean => {
     const size = fs.size(join(output, path));
     return size !== null && size > 0;
   };
-  const pending = posts.filter((post) => !isPostComplete(post, exists));
+  const completion = posts.map((post) => ({ shortcode: post.shortcode, complete: isPostComplete(post, exists) }));
+  db.reconcileCompletion(input.key, completion);
+  const pending = posts.filter((_, index) => !completion[index]?.complete);
   let downloaded = 0;
   let skipped = 0;
   let failed = 0;
   let last: string | null = null;
   let total = pending.reduce((sum, post) => sum + mediaJobs(post).length, 0);
 
-  function persistPosts(post: Post): void {
-    posts = posts.map((existingPost) => existingPost.shortcode === post.shortcode ? post : existingPost);
-    writePosts(fs, dir, posts);
-    total = posts.reduce((sum, item) => sum + mediaJobs(item).length, 0);
-  }
-
-  function markDone(post: Post): void {
-    if (!isPostComplete(post, exists)) return;
-    state = markPostComplete(state, post.shortcode);
-    writeState(fs, dir, state);
+  function persistPost(post: Post): void {
+    db.savePost(input.key, post, isPostComplete(post, exists));
   }
 
   reporter.update({ phase: "media " + input.key, done: 0, total });
@@ -118,7 +107,8 @@ async function runGet(
               height: ref.height,
             })),
           };
-          persistPosts(effective);
+          total += mediaJobs(effective).length;
+          persistPost(effective);
         }
       }
       if (effective.postType === "video" && effective.media.length === 1) {
@@ -139,8 +129,8 @@ async function runGet(
                   postType: "video",
                   media: [{ url: tracks.videoUrl, kind: "video", width: 0, height: 0 }],
                 };
-                persistPosts(effective);
-                markDone(effective);
+                await deduplicate(finalPath, signal);
+                persistPost(effective);
                 downloaded++;
                 last = post.shortcode;
                 reporter.update({ phase: "media " + input.key, done: downloaded, total, note: post.shortcode + " (HQ)" });
@@ -178,6 +168,7 @@ async function runGet(
           const bytes = await client.mediaBytes(job.ref.url, signal, input.maxMediaBytes);
           if (bytes.length === 0) throw new Error("empty response body");
           fs.writeAtomicBytes(path, bytes);
+          await deduplicate(path, signal);
           downloaded++;
           last = post.shortcode;
         } catch (error) {
@@ -190,7 +181,7 @@ async function runGet(
           else failed++;
         }
         reporter.update({ phase: "media " + input.key, done: downloaded + skipped + failed, total, note: post.shortcode });
-        markDone(effective);
+        if (isPostComplete(effective, exists)) persistPost(effective);
         if (input.limit !== null && downloaded >= input.limit) break outer;
       }
     }
@@ -200,10 +191,11 @@ async function runGet(
     throw error;
   }
 
-  const remaining = posts.filter((post) => {
+  const storedFiles = fs.listFiles(output);
+  const remaining = db.posts(input.key).filter((post) => {
     const paths = post.media.length > 0
       ? mediaPaths(post)
-      : fs.listFiles(output).filter((name) => name.startsWith(post.shortcode));
+      : storedFiles.filter((name) => name.startsWith(post.shortcode));
     return paths.length === 0 || !paths.every((path) => {
       const size = fs.size(join(output, path));
       return size !== null && size > 0;

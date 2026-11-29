@@ -7,6 +7,8 @@ import {
   parksJob,
 } from "../../instagram-client-core/src/index.ts";
 import { parseArgs, USAGE, type CommandOptions } from "./args.ts";
+import { lockArchive, openArchiveDb, type ArchiveDb } from "./archive-db.ts";
+import { compactMedia, MediaStore } from "./media-store.ts";
 import { buildSite } from "./build.ts";
 import { createArchiveFs } from "./fs.ts";
 import { getTarget } from "./get.ts";
@@ -14,29 +16,68 @@ import { assertRunnable, clearJob, parkJob } from "./job.ts";
 import { inspectArchive } from "./info.ts";
 import { listFollowing } from "./following.ts";
 import { scanTarget } from "./scan.ts";
-import { collectionKey, listCollections } from "./store.ts";
+import { collectionKey } from "./store.ts";
 
 const INTERRUPT_MESSAGE = "Stopping after the current post or media file. Saved data is kept; re-running resumes. Ctrl-C again to force exit.";
 
-function targetsFor(options: CommandOptions, fs: ReturnType<typeof createArchiveFs>): readonly string[] {
+function targetsFor(options: CommandOptions, db: ArchiveDb): readonly string[] {
   if (options.targets.length > 0) return options.targets;
   if (options.collection === "saved") return ["account"];
   if (options.collection === "tagged") return [];
-  return listCollections(fs, options.outRoot);
+  return db.listCollections();
 }
 
 async function run(options: CommandOptions, signal: AbortSignal): Promise<number> {
   const fs = createArchiveFs();
+  if (options.command === "following") {
+    assertRunnable(fs, options.outRoot, options.resume);
+    const client = await connectInstagram({
+      backend: options.backend, session: options.session, cdpUrl: options.cdpUrl, signal,
+      onStatus: (message) => process.stderr.write(message + "\n"),
+    });
+    try {
+      const names = await listFollowing(client, createProgressReporter(), signal);
+      process.stdout.write(names.join("\n") + (names.length > 0 ? "\n" : ""));
+      return 0;
+    } finally {
+      await client.close();
+    }
+  }
+
+  const unlock = lockArchive(options.outRoot);
+  try {
+    assertRunnable(fs, options.outRoot, options.resume);
+    const db = openArchiveDb(fs, options.outRoot);
+    try {
+      return await runArchive(options, signal, fs, db);
+    } finally {
+      db.close();
+    }
+  } finally {
+    unlock();
+  }
+}
+
+async function runArchive(
+  options: CommandOptions,
+  signal: AbortSignal,
+  fs: ReturnType<typeof createArchiveFs>,
+  db: ArchiveDb,
+): Promise<number> {
   const reporter = createProgressReporter();
-  assertRunnable(fs, options.outRoot, options.resume);
 
   if (options.command === "build") {
-    const summary = buildSite(fs, options.outRoot, reporter, options.mediaDir);
+    const summary = buildSite(fs, db, options.outRoot, reporter, options.mediaDir);
     process.stdout.write(`Built ${summary.collections} collections and ${summary.posts} posts at ${summary.indexPath}\n`);
     return 0;
   }
+  if (options.command === "compact") {
+    const result = await compactMedia(fs, db, options.outRoot, options.mediaDir, reporter, signal);
+    process.stdout.write(`Compacted ${result.files} duplicate media files (${result.bytes} bytes)\n`);
+    return 0;
+  }
   if (options.command === "info") {
-    const info = inspectArchive(fs, options.outRoot);
+    const info = inspectArchive(db);
     process.stdout.write(`${info.collections} collection(s), ${info.posts} post(s)\n`);
     for (const name of info.names) process.stdout.write("  " + name + "\n");
     return 0;
@@ -50,11 +91,6 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
     onStatus: (message) => process.stderr.write(message + "\n"),
   });
   try {
-    if (options.command === "following") {
-      const names = await listFollowing(client, reporter, signal);
-      process.stdout.write(names.join("\n") + (names.length > 0 ? "\n" : ""));
-      return 0;
-    }
     if (options.command === "follow") {
       throw new UsageError("follow is not available in this port. Archiving commands only read the account.\n\n" + USAGE);
     }
@@ -62,10 +98,11 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
       throw new UsageError("get-post is not available in this port. Use scan @username instead.\n\n" + USAGE);
     }
 
-    const targets = targetsFor(options, fs);
+    const targets = targetsFor(options, db);
     if (targets.length === 0) throw new UsageError("No targets. Pass @username, --saved, or --tagged @username.\n\n" + USAGE);
     const now = () => Date.now();
     const pause = (pauseSignal: AbortSignal): Promise<void> => abortableSleep(options.pauseMs, pauseSignal);
+    const media = new MediaStore(options.outRoot, db);
     let written = 0;
     let downloaded = 0;
     let skipped = 0;
@@ -86,9 +123,8 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
         const summary = await scanTarget({
           target,
           kind: options.collection,
-          outRoot: options.outRoot,
           limit: options.limit,
-        }, { client, fs, reporter, now, signal, pause }, onPark);
+        }, { client, db, reporter, now, signal, pause }, onPark);
         written += summary.written;
       }
       if (options.command === "get" || options.command === "update") {
@@ -100,7 +136,7 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
           mediaDir: options.mediaDir,
           limit: options.limit,
           maxMediaBytes: options.maxMediaBytes,
-        }, { client, fs, reporter, signal, pause }, onPark);
+        }, { client, fs, db, reporter, signal, pause, deduplicate: (path, mediaSignal) => media.deduplicate(path, mediaSignal) }, onPark);
         downloaded += summary.downloaded;
         skipped += summary.skipped;
       }

@@ -1,5 +1,4 @@
 import {
-  appendFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,12 +14,10 @@ import { dirname } from "node:path";
 export interface ArchiveFs {
   mkdir(path: string): void;
   readText(path: string): string | null;
-  readBytes(path: string): Uint8Array | null;
   size(path: string): number | null;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
   writeAtomicBytes(path: string, bytes: Uint8Array): void;
-  appendText(path: string, text: string): void;
   listDirs(path: string): readonly string[];
   listFiles(path: string): readonly string[];
   rename(from: string, to: string): void;
@@ -61,14 +58,6 @@ export function createArchiveFs(): ArchiveFs {
         throw error;
       }
     },
-    readBytes(path) {
-      try {
-        return new Uint8Array(readFileSync(path));
-      } catch (error) {
-        if (enoent(error)) return null;
-        throw error;
-      }
-    },
     size(path) {
       try {
         return statSync(path).size;
@@ -85,10 +74,6 @@ export function createArchiveFs(): ArchiveFs {
       atomicWriteBytes(path, new TextEncoder().encode(text));
     },
     writeAtomicBytes: atomicWriteBytes,
-    appendText(path, text) {
-      mkdirSync(dirname(path), { recursive: true });
-      appendFileSync(path, text, { mode: 0o600 });
-    },
     listDirs(path) {
       try {
         return readdirSync(path, { withFileTypes: true })

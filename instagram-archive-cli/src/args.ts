@@ -18,7 +18,7 @@ export function parseMaxMediaSize(value: string): number {
   }
 }
 
-export const COMMANDS = ["scan", "get", "update", "build", "info", "following", "follow", "get-post"] as const;
+export const COMMANDS = ["scan", "get", "update", "build", "compact", "info", "following", "follow", "get-post"] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
 export const USAGE = `dl ig — archive Instagram posts and reels to your machine
@@ -31,6 +31,7 @@ Commands:
   get         download media for recorded posts
   update      rescan known collections, then download missing media
   build       render the static archive site
+  compact     hard-link identical media within the archive
   info        summarize the archive
   following   print the logged-in account's following list
   follow      follow one or more accounts (the only state-changing command)
