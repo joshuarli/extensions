@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   credentials: vi.fn(),
   seed: vi.fn(),
   social: vi.fn(),
+  ownScreenName: vi.fn(async () => "selfuser"),
   renderFail: false,
 }));
 
@@ -29,6 +30,7 @@ vi.mock("../src/seed.ts", async (importOriginal) => ({
 vi.mock("../src/social.ts", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/social.ts")>(),
   downloadSocialLists: mocks.social,
+  ownScreenName: mocks.ownScreenName,
 }));
 vi.mock("../../x-archive-core/src/render.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../x-archive-core/src/render.ts")>();
@@ -129,6 +131,8 @@ describe("downloadSelf export orchestration", () => {
       jsonFile: "bookmarks.json", posts: 1, mediaTotal: 0, mediaDownloaded: 0,
       mediaFailed: 0, mediaSkipped: 0, failures: [],
     });
+    expect(bookmarks.folder).toMatch(/^selfuser[/\\]bookmarks-\d{4}-\d{2}-\d{2}$/u);
+    expect(likes.folder).toMatch(/^selfuser[/\\]likes-\d{4}-\d{2}-\d{2}$/u);
     expect(likes).toMatchObject({
       jsonFile: "likes.json", posts: 1, mediaTotal: 0, mediaFailed: 0, failures: [],
     });
@@ -147,6 +151,30 @@ describe("downloadSelf export orchestration", () => {
       .toBe("A liked post");
     expect(readJson(join(likeFolder, "debug.json"))).toMatchObject({ tool: "x-likes-debug", account_id: "42" });
     expect(readFileSync(join(likeFolder, "archive.html"), "utf8")).toContain("A liked post");
+  });
+
+  it("moves legacy flat self folders under the resolved handle", async () => {
+    const legacy = join(outRoot, "bookmarks-2026-11-25");
+    mkdirSync(legacy, { recursive: true });
+    writeFileSync(join(legacy, "keep.txt"), "kept");
+
+    await downloadSelf(options());
+
+    expect(readFileSync(join(outRoot, "selfuser", "bookmarks-2026-11-25", "keep.txt"), "utf8")).toBe("kept");
+    expect(existsSync(legacy)).toBe(false);
+    expect(mocks.social).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ screenName: "selfuser" }));
+  });
+
+  it("leaves legacy folders in place when any nested destination already exists", async () => {
+    const bookmarks = join(outRoot, "bookmarks-2026-11-25");
+    const likes = join(outRoot, "likes-2026-11-25");
+    mkdirSync(bookmarks, { recursive: true });
+    mkdirSync(likes, { recursive: true });
+    mkdirSync(join(outRoot, "selfuser", "bookmarks-2026-11-25"), { recursive: true });
+
+    await expect(downloadSelf(options())).rejects.toThrow("already exists");
+    expect(existsSync(bookmarks)).toBe(true);
+    expect(existsSync(likes)).toBe(true);
   });
 
   it("records a social-list failure on every summary without losing the exported archives", async () => {

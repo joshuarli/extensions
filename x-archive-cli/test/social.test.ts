@@ -87,7 +87,7 @@ describe("downloadSocialLists", () => {
     const session = { userId: "42", cookies: [{ name: "ct0", value: "csrf" }] };
     const summary = await downloadSocialLists(session, options());
 
-    expect(summary.folder).toMatch(/^social-\d{4}-\d{2}-\d{2}$/u);
+    expect(summary.folder).toMatch(/^alice\/social-\d{4}-\d{2}-\d{2}$/u);
     expect(summary).toMatchObject({ following: 1, followers: 1, reason: "Following:complete, Followers:complete" });
     const folder = join(root, summary.folder);
     const read = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8")) as {

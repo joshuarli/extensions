@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
   collect,
@@ -32,7 +32,7 @@ import {
   type XSession,
 } from "./deps.ts";
 import { downloadPostsMedia, filterCompletedMedia, formatSize } from "./media.ts";
-import { downloadSocialLists } from "./social.ts";
+import { downloadSocialLists, ownScreenName } from "./social.ts";
 import { writeJsonFile } from "./state.ts";
 import { syncContextThreads } from "./context.ts";
 import { openConversationFetcher, type ConversationFetcherSession } from "./conversation-browser.ts";
@@ -92,7 +92,7 @@ class StatusLog {
   }
   report(text: string): void {
     this.add(text);
-    if (text.startsWith("X request paused after ")) process.stderr.write(text + "\n");
+    if (text.startsWith("X request paused after ") || text.includes("restarting the scan")) process.stderr.write(text + "\n");
   }
   list(): Array<{ text: string; at: string }> {
     return [...this.entries];
@@ -246,7 +246,7 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   };
 }
 
-async function downloadBookmarks(session: XSession, credentials: Credentials, options: RunOptions, status: StatusLog): Promise<RunSummary> {
+async function downloadBookmarks(session: XSession, credentials: Credentials, options: RunOptions, status: StatusLog, accountHandle: string): Promise<RunSummary> {
   const store = new FsBookmarksStore(session.userId);
   const deps = buildDeps(session, credentials);
   if (options.action !== "export") {
@@ -278,7 +278,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
   }
   status.say("export", "Assembling bookmarks.json…");
   const archive = assembleBookmarkArchive(raw, await store.allFolders(), state, session.userId);
-  const folder = bookmarksFolderName();
+  const folder = join(accountHandle, bookmarksFolderName());
   const outDir = join(options.outRoot, folder);
   mkdirSync(outDir, { recursive: true });
   writeJsonFile(join(outDir, "bookmarks.json"), archive, 0o644);
@@ -296,7 +296,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
   });
 }
 
-async function downloadLikes(session: XSession, credentials: Credentials, options: RunOptions, status: StatusLog): Promise<RunSummary> {
+async function downloadLikes(session: XSession, credentials: Credentials, options: RunOptions, status: StatusLog, accountHandle: string): Promise<RunSummary> {
   const store = new FsLikesStore(session.userId);
   const deps = buildDeps(session, credentials);
   if (options.action !== "export") {
@@ -328,7 +328,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
   }
   status.say("export", "Assembling likes.json…");
   const archive = assembleLikesArchive(raw, state, session.userId);
-  const folder = likesFolderName();
+  const folder = join(accountHandle, likesFolderName());
   const outDir = join(options.outRoot, folder);
   mkdirSync(outDir, { recursive: true });
   writeJsonFile(join(outDir, "likes.json"), archive, 0o644);
@@ -461,6 +461,32 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
   return summary;
 }
 
+const SELF_FOLDER_PREFIXES = ["bookmarks-", "likes-", "social-"] as const;
+
+function migrateFlatSelfFolders(outRoot: string, screenName: string): number {
+  if (!existsSync(outRoot)) return 0;
+  const moves: Array<{ source: string; destination: string; name: string }> = [];
+  for (const entry of readdirSync(outRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const prefix = SELF_FOLDER_PREFIXES.find((candidate) => entry.name.startsWith(candidate));
+    if (!prefix || !/^\d{4}-\d{2}-\d{2}$/u.test(entry.name.slice(prefix.length))) continue;
+    moves.push({
+      source: join(outRoot, entry.name),
+      destination: join(outRoot, screenName, entry.name),
+      name: entry.name,
+    });
+  }
+  for (const move of moves) {
+    if (existsSync(move.destination)) {
+      throw new Error("Cannot move " + move.name + " under @" + screenName + ": " + move.destination + " already exists.");
+    }
+  }
+  if (moves.length === 0) return 0;
+  mkdirSync(join(outRoot, screenName), { recursive: true });
+  for (const move of moves) renameSync(move.source, move.destination);
+  return moves.length;
+}
+
 export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
   const progress = createProgressReporter();
   const status = new StatusLog(progress);
@@ -472,6 +498,10 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
     onStatus: (text) => status.say("session", text),
     signal: options.signal,
   });
+  status.say("session", "Resolving your X handle for self archives…");
+  const accountHandle = await ownScreenName(options.cdpUrl, session.userId, options.signal);
+  const moved = migrateFlatSelfFolders(options.outRoot, accountHandle);
+  if (moved > 0) status.say("session", "Moved " + moved + " existing self archive folder(s) under @" + accountHandle + "/.");
   status.say("session", "Checking legacy extension archives…");
   const selfFailures: string[] = [];
   if (options.backend.kind === "bctl") {
@@ -491,12 +521,12 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
   }
   const summaries: RunSummary[] = [];
   if (credentials.queryIds["Bookmarks"] && !options.signal.aborted) {
-    summaries.push(await downloadBookmarks(session, credentials, options, status));
+    summaries.push(await downloadBookmarks(session, credentials, options, status, accountHandle));
   } else if (!options.signal.aborted) {
     status.say("collecting", "Skipping bookmarks: never captured (open https://x.com/i/history in Helium once).");
   }
   if (credentials.queryIds["Likes"] && !options.signal.aborted) {
-    summaries.push(await downloadLikes(session, credentials, options, status));
+    summaries.push(await downloadLikes(session, credentials, options, status, accountHandle));
   } else if (!options.signal.aborted) {
     status.say("collecting", "Skipping likes: never captured (open https://x.com/i/history/likes in Helium once).");
   }
@@ -507,6 +537,7 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
         outRoot: options.outRoot,
         signal: options.signal,
         backend: options.backend,
+        screenName: accountHandle,
         onStatus: (text) => status.say("session", text),
       });
       status.say("social", "Saved " + social.following + " following and " + social.followers

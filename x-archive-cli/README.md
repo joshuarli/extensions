@@ -32,7 +32,7 @@ Targets are processed serially in the order given; a failure stops the run, and
 re-running resumes each target from its saved checkpoint.
 
 `x download self` also writes your following and followers lists to
-`~/.local/share/x/downloads/social-<date>/following.json` and `followers.json`.
+`~/.local/share/x/downloads/<your-handle>/social-<date>/following.json` and `followers.json`.
 Each file records the account id, capture time and the observed user ids,
 handles and names. The lists are re-observed from x.com when their query IDs
 are missing or rejected, so a rotated GraphQL operation does not silently
@@ -41,8 +41,9 @@ bookmarks or likes.
 
 `x` writes exports to a well-known root, `~/.local/share/x/downloads`
 (`X_ARCHIVE_DOWNLOADS` or `XDG_DATA_HOME` override it; `--out=DIR` sets it
-per run). A self export writes `<root>/bookmarks-<date>/` and
-`<root>/likes-<date>/`. A profile export writes `<root>/<handle>/` and is
+per run). A self export writes `<root>/<your-handle>/bookmarks-<date>/` and
+`<root>/<your-handle>/likes-<date>/`; existing flat self folders are moved
+under the handle on the first run. A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts
 newer than what is already archived and stops as soon as a timeline page is
 fully covered by the archive. Each export folder holds `<kind>.json`

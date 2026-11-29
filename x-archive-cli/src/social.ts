@@ -24,6 +24,7 @@ export interface SocialOptions {
   signal: AbortSignal;
   backend: Backend;
   onStatus: (text: string) => void;
+  screenName?: string | undefined;
 }
 
 export interface SocialSummary {
@@ -59,7 +60,7 @@ function mergeCredentials(base: Credentials, next: Credentials): Credentials {
   };
 }
 
-async function ownScreenName(cdpUrl: string, userId: string, signal: AbortSignal): Promise<string> {
+export async function ownScreenName(cdpUrl: string, userId: string, signal: AbortSignal): Promise<string> {
   const browser = await chromium.connectOverCDP(cdpUrl, { timeout: 10_000 });
   try {
     const context = browser.contexts()[0];
@@ -181,7 +182,7 @@ export async function downloadSocialLists(
   session: XSession,
   options: SocialOptions,
 ): Promise<SocialSummary> {
-  const screenName = await ownScreenName(options.cdpUrl, session.userId, options.signal);
+  const screenName = options.screenName ?? await ownScreenName(options.cdpUrl, session.userId, options.signal);
   let credentials = await ensureCredentials(options, screenName);
   const refresh = async (operation: SocialOperation): Promise<Credentials> => {
     const captured = await captureOperationsFromBrowser(options.cdpUrl,
@@ -191,7 +192,7 @@ export async function downloadSocialLists(
     writeJsonFile(credentialsCachePath(), { ...credentials, cached_at: new Date().toISOString() });
     return credentials;
   };
-  const folder = "social-" + new Date().toISOString().slice(0, 10);
+  const folder = join(screenName, "social-" + new Date().toISOString().slice(0, 10));
   const outDir = join(options.outRoot, folder);
   const reasons: string[] = [];
   const counts = { following: 0, followers: 0 };
