@@ -1,21 +1,22 @@
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
 import { DEFAULT_MAX_MEDIA_BYTES, parseMediaSize } from "../../lib/media.ts";
 import type { TimeField } from "../../chatgpt-archive-core/src/index.ts";
-import { downloadsRoot } from "./state.ts";
+import { join } from "node:path";
+import { downloadRoot } from "../../lib/download-root.ts";
 
 export { UsageError };
 
-export const USAGE = `chatgpt-archive — download ChatGPT conversations to your machine
+export const USAGE = `dl chatgpt — download ChatGPT conversations to your machine
 
 Usage:
-  chatgpt-archive download [options]
+  dl chatgpt download [options]
 
 Options:
   --since ISO            only archive chats at or after this ISO-8601 timestamp
   --until ISO            only archive chats at or before this ISO-8601 timestamp
   --time-field FIELD     created or updated (default: updated)
-  --out DIR              downloads root (default: ~/.local/share/chatgpt-archive/downloads,
-                         or CHATGPT_ARCHIVE_DOWNLOADS / XDG_DATA_HOME)
+  --out DIR              downloads root (default: $DL_ROOT/chatgpt,
+                         or CHATGPT_ARCHIVE_DOWNLOADS)
   --include-archived     include the Archived section as well as active chats
   --no-media             do not download media referenced by conversations
   --max-media-size SIZE  largest media file to save (default 16MB; 0 disables).
@@ -144,7 +145,7 @@ export function parseArgs(argv: readonly string[]): Command {
       sinceMs: since === null ? null : parseTimestamp(since, "since"),
       untilMs: until === null ? null : parseTimestamp(until, "until"),
       timeField: timeFieldValue,
-      outRoot: parsed.values.get("out") ?? downloadsRoot(),
+      outRoot: parsed.values.get("out") ?? (process.env["CHATGPT_ARCHIVE_DOWNLOADS"] || join(downloadRoot(), "chatgpt")),
       includeArchived: parsed.flags.has("include-archived"),
       noMedia: parsed.flags.has("no-media"),
       maxMediaBytes: parsed.values.has("max-media-size")

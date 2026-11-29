@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   decodeArchiveState,
@@ -10,13 +9,6 @@ import {
 import { splitLines, type ArchiveFs } from "./storage.ts";
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
-
-export function downloadsRoot(): string {
-  const configured = process.env["CHATGPT_ARCHIVE_DOWNLOADS"];
-  if (configured) return configured;
-  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
-  return join(base, "chatgpt-archive", "downloads");
-}
 
 export function archiveDir(outRoot: string, accountId: string): string {
   const safeId = accountId.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80);

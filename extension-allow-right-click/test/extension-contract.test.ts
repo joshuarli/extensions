@@ -20,7 +20,7 @@ test("composes a manifest fragment from every extension package", () => {
 
 test("composes one manifest from the feature fragments", () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.name, "Browser Extensions");
+  assert.equal(manifest.name, "dl");
   assert.equal(manifest.version, "0.1.0");
   assert.equal(manifest.minimum_chrome_version, "120");
   assert.deepEqual(manifest.background, {

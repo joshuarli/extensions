@@ -9,7 +9,7 @@ import { threadId } from "../../hackernews-archive-core/src/thread.ts";
 const help = `hackernews-archive — archive a public Hacker News discussion
 
 Usage:
-  pnpm tools hn <item-url|id> [--format html|json] [--out FILE]
+  dl hn <item-url|id> [--format html|json] [--out FILE]
 
 Defaults to standalone HTML on stdout. JSON contains the same item records.
 Comment permalinks resolve to the containing discussion.

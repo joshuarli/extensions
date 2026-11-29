@@ -25,14 +25,14 @@ A page whose post-bearing entries cannot be decoded is saved with its reason and
 ## Commands
 
 ```sh
-pnpm x discover collect --project=movies --max-pages=10
-pnpm x discover derive --project=movies --check-links
-pnpm x discover report --project=movies
-pnpm x discover track --project=movies
-pnpm x discover follow --project=movies --handles=example_one,example_two --dry-run
-pnpm x discover bootstrap --project=movies
-pnpm x discover enrich --project=movies --handles=someone,another --max-pages=1
-pnpm x discover observe --operation=HomeTimeline
+pnpm dl x discover collect --project=movies --max-pages=10
+pnpm dl x discover derive --project=movies --check-links
+pnpm dl x discover report --project=movies
+pnpm dl x discover track --project=movies
+pnpm dl x discover follow --project=movies --handles=example_one,example_two --dry-run
+pnpm dl x discover bootstrap --project=movies
+pnpm dl x discover enrich --project=movies --handles=someone,another --max-pages=1
+pnpm dl x discover observe --operation=HomeTimeline
 ```
 
 The same commands are available as `pnpm x:discover <command>`. `collect` starts at the head of the feed and commits each page transactionally. `derive` and `track` read saved posts, so repeated runs do not refetch X.

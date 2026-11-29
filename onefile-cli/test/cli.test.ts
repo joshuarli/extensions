@@ -8,7 +8,7 @@ describe("onefile arguments", () => {
   it("parses both option forms and the documented example", () => {
     expect(parseArgs(["save", "https://example.com/", "--out", "./saved"], {}).kind).toBe("save");
     expect(parseArgs(["save", "https://example.com/", "--backend=bctl", "--session", "work"], {})).toMatchObject({ options: { backend: "bctl", session: "work" } });
-    expect(help).toContain("pnpm onefile save https://example.com/ --out ./saved");
+    expect(help).toContain("pnpm dl onefile save https://example.com/ --out ./saved");
     expect(parseArgs(["save", "-h"])).toEqual({ kind: "help" });
     expect(parseArgs([])).toEqual({ kind: "help" });
   });
@@ -16,8 +16,8 @@ describe("onefile arguments", () => {
     for (const args of [["save"], ["save", "file:///a"], ["save", "https://example.com", "--out"], ["save", "https://example.com", "--bad"], ["save", "https://example.com", "--out=a", "--out=b"]]) expect(() => parseArgs(args, {})).toThrow();
   });
   it("chooses output directory by precedence", () => {
-    expect(outputDirectory(undefined, { XDG_DATA_HOME: "/data" })).toBe("/data/onefile");
-    expect(outputDirectory(undefined, { XDG_DATA_HOME: "/data", ONEFILE_OUT: "/direct" })).toBe("/direct");
+    expect(outputDirectory(undefined, { DL_ROOT: "/data" })).toBe("/data/onefile");
+    expect(outputDirectory(undefined, { DL_ROOT: "/data", ONEFILE_OUT: "/direct" })).toBe("/direct");
     expect(outputDirectory("/explicit", { ONEFILE_OUT: "/direct" })).toBe("/explicit");
   });
 });

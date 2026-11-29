@@ -7,8 +7,7 @@ uses `instagram-client-core` for the browser session and request policy and
 ## Usage
 
 ```
-pnpm tools ig <command> [options] [@username ...]
-pnpm ig <command> [options] [@username ...]
+pnpm dl ig <command> [options] [@username ...]
 ```
 
 | Command | Meaning |
@@ -23,17 +22,17 @@ pnpm ig <command> [options] [@username ...]
 Options: `--saved`, `--tagged`, `--out DIR`, `--media-dir DIR`, `--pause-ms N`,
 `--max-media-size SIZE`, `--limit N`, `--resume`, `--refresh`, `--dry-run`,
 `--backend`, `--session`, `--cdp-url`, `--help`, `--version`. Run
-`pnpm tools ig --help` for the full text.
+`pnpm dl ig --help` for the full text.
 
 The default backend attaches to Helium on `127.0.0.1:9222`. Sign in to Instagram
 once in that browser. No cookies, tokens, or headers are written to disk.
 
 To archive a profile's Saved tab, pass the profile with `--saved`:
-`pnpm tools ig update --saved @example_saved_profile`. Without a target, `--saved` uses
+`pnpm dl ig update --saved @example_saved_profile`. Without a target, `--saved` uses
 the signed-in account's own saved posts.
 
 To archive the posts where a profile was tagged, pass it with `--tagged`:
-`pnpm tools ig update --tagged @example_tagged_profile`. Tagged posts live in their own
+`pnpm dl ig update --tagged @example_tagged_profile`. Tagged posts live in their own
 `@username-tagged` collection and keep the author's username, so they are
 distinct from the profile's own posts in `@username`. The rendered pages label
 each post as a tagged post and the data JSON records the collection kind.
@@ -56,7 +55,7 @@ and be nonempty.
 
 `build` writes a collection page and data JSON beside the records so the
 relative `images/` paths resolve, plus an index and a `README.md` at the
-archive root. The default root is `~/.local/share/instagram-archive`.
+archive root. The default root is `$DL_ROOT/ig` (`~/.local/share/dl/ig` when unset). Set `INSTAGRAM_ARCHIVE_DOWNLOADS` or pass `--out DIR` to select a directory directly.
 
 Archives created before the layout was flattened still use
 `<out>/ig-<account-id>/collections/<name>/`. Move each `<name>` folder to

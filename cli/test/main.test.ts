@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../src/main.ts";
 
-describe("tools dispatcher", () => {
+describe("dl dispatcher", () => {
   it("lists commands on help", async () => {
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {
       expect(await main(["--help"])).toBe(0);
       const text = output.mock.calls.map((call) => String(call[0])).join("");
-      expect(text).toContain("tools <command>");
+      expect(text).toContain("dl <command>");
       expect(text).toContain("youtube");
       expect(text).toContain("chatgpt");
       expect(text).toContain("archive a Hacker News discussion");

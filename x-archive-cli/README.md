@@ -14,18 +14,18 @@ keep, or move.
 ## Use
 
 ```sh
-pnpm x download self                 # bookmarks + likes, posts JSON + media + render
-pnpm x download token___garden       # @handle or x.com profile URL: posts, reposts, replies
-pnpm x download token___garden       # same command updates it: only newer posts are fetched
-pnpm x download inve1ns cleanjpg     # several profiles, one after another (serial)
-pnpm x download self inve1ns         # self and profiles in one run
-pnpm x lists                         # save your following and followers lists
-pnpm x download self --export-only   # re-export from saved data, no re-collection
-pnpm x download self --no-render     # skip archive.html
-pnpm x download self --offline       # render from saved files only
-pnpm x download self --collect-only  # collect only
-pnpm x download cleanjpg --max-media-size=0   # no media size limit
-pnpm x download token___garden --out=/path   # downloads root (default ~/.local/share/x/downloads)
+pnpm dl x download self                 # bookmarks + likes, posts JSON + media + render
+pnpm dl x download token___garden       # @handle or x.com profile URL: posts, reposts, replies
+pnpm dl x download token___garden       # same command updates it: only newer posts are fetched
+pnpm dl x download inve1ns cleanjpg     # several profiles, one after another (serial)
+pnpm dl x download self inve1ns         # self and profiles in one run
+pnpm dl x lists                         # save your following and followers lists
+pnpm dl x download self --export-only   # re-export from saved data, no re-collection
+pnpm dl x download self --no-render     # skip archive.html
+pnpm dl x download self --offline       # render from saved files only
+pnpm dl x download self --collect-only  # collect only
+pnpm dl x download cleanjpg --max-media-size=0   # no media size limit
+pnpm dl x download token___garden --out=/path   # downloads root (default ~/.local/share/x/downloads)
 ```
 
 Targets are processed serially in the order given; a failure stops the run, and

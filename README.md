@@ -1,4 +1,4 @@
-# Browser extensions
+# dl
 
 This repository builds one Chromium Manifest V3 extension with six features:
 
@@ -11,7 +11,35 @@ This repository builds one Chromium Manifest V3 extension with six features:
 
 The `extension-*` packages remain separate source and test units; [extension-suite](extension-suite) composes every one of them into one worker, manifest, popup, and options page. There is no separately installable feature extension: if a directory starts with `extension-`, it belongs in the suite.
 
-Run any tool through `pnpm tools <command>` (`x`, `onefile`, `youtube`, `chatgpt`, `ig`, `hn`), or use the individual `pnpm x`, `pnpm x:discover`, `pnpm onefile`, `pnpm youtube`, `pnpm ig`, and `pnpm hn` scripts. The CLI tools live outside the extension: **x-archive-cli** archives X bookmarks, likes and profiles ([CLI guide](x-archive-cli/README.md)), **x-discovery-cli** finds and follows X discovery candidates ([SDK guide](docs/x-discover/README.md)), **onefile-cli** saves a page as the same `.u.zip.html` archive ([CLI guide](onefile-cli/README.md)), **chatgpt-archive-cli** archives ChatGPT conversations ([CLI guide](chatgpt-archive-cli/README.md)), **instagram-archive-cli** archives posts, reels and saved collections ([CLI guide](instagram-archive-cli/README.md)), **hackernews-archive-cli** archives Hacker News discussions ([guide](extension-hackernews-archive/README.md)), and **youtube-transcript-cli** fetches a transcript or SRT from a YouTube URL ([CLI guide](youtube-transcript-cli/README.md)). Each has a matching `*-core` domain package where the browser extension and CLI share logic.
+## Command line
+
+Run `pnpm dl <command>` from this checkout, or add a `dl` link to a directory on your PATH. For example, from the repository root on macOS or Linux:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
+```
+
+| Command | Purpose | Default output |
+| --- | --- | --- |
+| [`dl chatgpt`](chatgpt-archive-cli/README.md) | Archive ChatGPT conversations | `$DL_ROOT/chatgpt` |
+| [`dl ig`](instagram-archive-cli/README.md) | Archive Instagram posts, reels, and saved collections | `$DL_ROOT/ig` |
+| [`dl onefile`](onefile-cli/README.md) | Save pages as self-extracting HTML archives | `$DL_ROOT/onefile` |
+| [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and profiles | `~/.local/share/x/downloads` |
+| [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `~/.local/share/x/discovery/<project>` |
+| [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
+| [`dl youtube`](youtube-transcript-cli/README.md) | Fetch YouTube transcripts or subtitles | stdout |
+
+Set `DL_ROOT` to change the default `~/.local/share/dl`. An explicit `--out`
+takes precedence over command-specific environment overrides, which take
+precedence over the shared root. X archive and discovery keep their existing
+paths and overrides while active downloads finish.
+
+To move an existing archive, stop its writers and ensure the destination is
+absent. Move the old `chatgpt-archive/downloads` directory to `dl/chatgpt` and
+the old `instagram-archive` directory to `dl/ig` under `~/.local/share`.
+Move an existing `onefile` directory to `dl/onefile`. Use the configured
+root as the destination if you set `DL_ROOT`.
 
 ## Install
 

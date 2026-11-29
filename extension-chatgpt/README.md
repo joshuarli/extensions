@@ -1,6 +1,6 @@
 # ChatGPT Organizer
 
-A feature of the unified [Browser Extensions](../README.md) Manifest V3 extension (the suite) for reviewing and bulk-organizing ChatGPT conversations. It is a port of [Triage](https://github.com/NASIRCISSISTIC/chatgpt-triage) by Nasir Yar Khan ([@NASIRCISSISTIC](https://x.com/NASIRCISSIC)), preserved under the upstream [MIT license](LICENSE).
+A feature of the unified [dl](../README.md) Manifest V3 extension (the suite) for reviewing and bulk-organizing ChatGPT conversations. It is a port of [Triage](https://github.com/NASIRCISSISTIC/chatgpt-triage) by Nasir Yar Khan ([@NASIRCISSISTIC](https://x.com/NASIRCISSIC)), preserved under the upstream [MIT license](LICENSE).
 
 - **Upstream revision:** `4eec2dfb248ab62b3ff8a9c42f2ac6f88f1216b8` (`main`, 2026-11-21).
 - This is not a wrapper around the upstream userscript. The behavior is reimplemented as typed modules; the 3,700-line monolith is not retained.

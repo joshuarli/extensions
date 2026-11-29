@@ -7,13 +7,13 @@ export { UsageError };
 export const USAGE = `x discover — observe the X home feed and surface arthouse accounts
 
 Usage:
-  x discover collect [--feed=home-for-you] [--max-pages N]  Observe feed pages
-  x discover derive [--check-links]                        Rebuild judgments from saved posts
-  x discover report                                        Print the ranked account report
-  x discover bootstrap                                     Seed candidates from bookmarks and likes
-  x discover track                                         Record notable finds in the project ledger
-  x discover enrich --handles=a,b [--max-pages N]          Sample candidate profiles
-  x discover follow --handles=a,b [--dry-run]              Follow useful project accounts
+  dl x discover collect [--feed=home-for-you] [--max-pages N]  Observe feed pages
+  dl x discover derive [--check-links]                        Rebuild judgments from saved posts
+  dl x discover report                                        Print the ranked account report
+  dl x discover bootstrap                                     Seed candidates from bookmarks and likes
+  dl x discover track                                         Record notable finds in the project ledger
+  dl x discover enrich --handles=a,b [--max-pages N]          Sample candidate profiles
+  dl x discover follow --handles=a,b [--dry-run]              Follow useful project accounts
   pnpm x:discover <command> [options]                      Same commands without the x wrapper
 
 collect starts a new observation run at the head of the feed and commits each page

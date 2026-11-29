@@ -1,16 +1,16 @@
 # Observe the X home feed and surface arthouse accounts
 
-`x-discover` turns browser behavior into durable observations, then turns those observations into an explainable list of accounts posting about arthouse film and sharing download links. It reads your signed-in session over CDP and reuses the X Archive extension for captured GraphQL configuration. Every command also runs as `pnpm x discover <command>`.
+`x-discover` turns browser behavior into durable observations, then turns those observations into an explainable list of accounts posting about arthouse film and sharing download links. It reads your signed-in session over CDP and reuses the X Archive extension for captured GraphQL configuration. Every command also runs as `pnpm dl x discover <command>`.
 
 ```sh
-pnpm x discover collect --feed=home-for-you --max-pages=5
-pnpm x discover bootstrap
-pnpm x discover enrich --handles=reverendtollerr,cleanjpg --max-pages=1
-pnpm x discover derive --check-links
-pnpm x discover report
-pnpm x discover track
-pnpm x discover follow --handles=a,b --dry-run
-pnpm x discover observe
+pnpm dl x discover collect --feed=home-for-you --max-pages=5
+pnpm dl x discover bootstrap
+pnpm dl x discover enrich --handles=reverendtollerr,cleanjpg --max-pages=1
+pnpm dl x discover derive --check-links
+pnpm dl x discover report
+pnpm dl x discover track
+pnpm dl x discover follow --handles=a,b --dry-run
+pnpm dl x discover observe
 ```
 
 Every command takes `--project=NAME` (default `movies`). A project owns its topic terms, resource hosts, ledger, cache version, and output directory, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to `docs/x-discover/<project>/finds.jsonl`; `follow` marks that ledger after X confirms a follow.

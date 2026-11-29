@@ -28,7 +28,7 @@ const schema: ArgSchema = { values: options.map((option) => option.name), flags:
 export const help = `youtube-transcript — fetch a YouTube transcript from the terminal
 
 Usage:
-  youtube-transcript <url> [options]
+  dl youtube <url> [options]
 
 Options:
 ${options.map((option) => `  --${option.name} ${option.value}  ${option.description}`).join("\n")}
@@ -36,7 +36,7 @@ ${options.map((option) => `  --${option.name} ${option.value}  ${option.descript
   --version, -v  show version
 
 Example:
-  pnpm youtube https://www.youtube.com/watch?v=UH6HCSNs7Os --format=srt
+  pnpm dl youtube https://www.youtube.com/watch?v=UH6HCSNs7Os --format=srt
 `;
 
 export function parseArgs(argv: readonly string[]): Command {

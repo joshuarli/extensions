@@ -9,7 +9,7 @@ CDP.
 ## Usage
 
 ```
-node chatgpt-archive-cli/src/cli.ts download [options] (or `pnpm tools chatgpt download [options]`)
+pnpm dl chatgpt download [options]
 ```
 
 | Option | Meaning |
@@ -17,7 +17,7 @@ node chatgpt-archive-cli/src/cli.ts download [options] (or `pnpm tools chatgpt d
 | `--since ISO` | Only archive chats at or after this inclusive ISO-8601 timestamp. |
 | `--until ISO` | Only archive chats at or before this inclusive ISO-8601 timestamp. |
 | `--time-field created\|updated` | Which chat timestamp the range compares (default `updated`). |
-| `--out DIR` | Downloads root (default `~/.local/share/chatgpt-archive/downloads`, or `CHATGPT_ARCHIVE_DOWNLOADS` / `XDG_DATA_HOME`). |
+| `--out DIR` | Downloads root (default `$DL_ROOT/chatgpt`, or `CHATGPT_ARCHIVE_DOWNLOADS`). |
 | `--include-archived` | Include the Archived section alongside active chats. |
 | `--no-media` | Skip media downloads; only conversation JSON is archived. |
 | `--max-media-size SIZE` | Largest media file to save (default 16MB; `0` disables). SIZE is bytes or B/KB/MB/GB. Oversized files stay referenced in the records but are not written. |

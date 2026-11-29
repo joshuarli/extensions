@@ -6,12 +6,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { fileURLToPath } from "node:url";
 import { credentialsCachePath, downloadsRoot, readRawFile, stateDir, stateRoot, storeDir, writeJsonFile } from "../src/state.ts";
 
-const keys = ["X_ARCHIVE_STATE", "XDG_STATE_HOME", "X_ARCHIVE_DOWNLOADS", "XDG_DATA_HOME"] as const;
+const keys = ["X_ARCHIVE_STATE", "XDG_STATE_HOME", "X_ARCHIVE_DOWNLOADS", "XDG_DATA_HOME", "DL_ROOT"] as const;
 const original = keys.map((key) => process.env[key]);
 afterEach(() => keys.forEach((key, i) => { const value = original[i]; if (value === undefined) delete process.env[key]; else process.env[key] = value; }));
 
 it("resolves explicit and default state and download locations", () => {
   for (const key of keys) delete process.env[key];
+  process.env["DL_ROOT"] = "/shared";
   expect(stateRoot()).toBe(join(homedir(), ".local", "state", "x-archive"));
   expect(downloadsRoot()).toBe(join(homedir(), ".local", "share", "x", "downloads"));
   process.env["XDG_STATE_HOME"] = "/state-xdg";

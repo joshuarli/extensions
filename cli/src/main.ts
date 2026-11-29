@@ -14,16 +14,18 @@ const COMMANDS: Record<string, { description: string; run: (argv: readonly strin
   hn: { description: "archive a Hacker News discussion", run: hnMain },
 };
 
-const USAGE = `tools — terminal tools for the browser extensions
+const USAGE = `dl — download and archive web content
 
 Usage:
-  tools <command> [args...]
+  dl <command> [args...]
 
 Commands:
 ${Object.entries(COMMANDS).map(([name, command]) => `  ${name.padEnd(8)} ${command.description}`).join("\n")}
   help     show this help
 
-Run \`tools <command> --help\` for a command's options.
+DL_ROOT sets the download root for chatgpt, ig, and onefile (default ~/.local/share/dl).
+
+Run \`dl <command> --help\` for a command's options.
 `;
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -33,12 +35,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (name === "--version" || name === "-v") {
-    process.stdout.write("tools 0.1.0\n");
+    process.stdout.write("dl 0.1.0\n");
     return 0;
   }
-  const command = COMMANDS[name];
+  const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (!command) {
-    process.stderr.write(`tools: unknown command "${name}"\n${USAGE}`);
+    process.stderr.write(`dl: unknown command "${name}"\n${USAGE}`);
     return 2;
   }
   return command.run(rest);

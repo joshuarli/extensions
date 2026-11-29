@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { parseArgs, USAGE, UsageError } from "../src/args.ts";
-import { downloadsRoot } from "../src/state.ts";
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("chatgpt-archive arguments", () => {
   it("returns help and version commands", () => {
@@ -41,13 +44,15 @@ describe("chatgpt-archive arguments", () => {
       session: "research",
       cdpUrl: "http://127.0.0.1:9333",
     } });
+    vi.stubEnv("DL_ROOT", undefined);
+    vi.stubEnv("CHATGPT_ARCHIVE_DOWNLOADS", undefined);
     expect(parseArgs(["download"])).toEqual({ kind: "download", options: {
       since: null,
       until: null,
       sinceMs: null,
       untilMs: null,
       timeField: "updated",
-      outRoot: downloadsRoot(),
+      outRoot: join(homedir(), ".local", "share", "dl", "chatgpt"),
       includeArchived: false,
       noMedia: false,
       maxMediaBytes: 16 * 1024 * 1024,
@@ -62,6 +67,15 @@ describe("chatgpt-archive arguments", () => {
     const split = parseArgs(["download", "--time-field=updated", "--limit=2", "--out=/tmp/archive"]);
     const separate = parseArgs(["download", "--time-field", "updated", "--limit", "2", "--out", "/tmp/archive"]);
     expect(split).toEqual(separate);
+  });
+
+  it("prefers an explicit output over the archive override and shared root", () => {
+    vi.stubEnv("CHATGPT_ARCHIVE_DOWNLOADS", undefined);
+    vi.stubEnv("DL_ROOT", "/shared");
+    expect(parseArgs(["download"])).toMatchObject({ options: { outRoot: "/shared/chatgpt" } });
+    vi.stubEnv("CHATGPT_ARCHIVE_DOWNLOADS", "/archive");
+    expect(parseArgs(["download"])).toMatchObject({ options: { outRoot: "/archive" } });
+    expect(parseArgs(["download", "--out", "/explicit"])).toMatchObject({ options: { outRoot: "/explicit" } });
   });
 
   it("rejects invalid commands, flags, values and limits with UsageError", () => {

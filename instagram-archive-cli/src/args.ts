@@ -2,7 +2,7 @@ import type { CollectionKind } from "../../instagram-archive-core/src/index.ts";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
 import { parseMediaSize } from "../../lib/media.ts";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { downloadRoot } from "../../lib/download-root.ts";
 
 export { UsageError };
 
@@ -21,10 +21,10 @@ export function parseMaxMediaSize(value: string): number {
 export const COMMANDS = ["scan", "get", "update", "build", "info", "following", "follow", "get-post"] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
-export const USAGE = `instagram-archive — archive Instagram posts and reels to your machine
+export const USAGE = `dl ig — archive Instagram posts and reels to your machine
 
 Usage:
-  instagram-archive <command> [options] [@username ...]
+  dl ig <command> [options] [@username ...]
 
 Commands:
   scan        record profile, tagged, or saved membership
@@ -39,7 +39,7 @@ Commands:
 Options:
   --saved              target the logged-in account's saved collection
   --tagged             target a profile's Tagged tab (@username required)
-  --out DIR            archive root (default: ~/.local/share/instagram-archive)
+  --out DIR            archive root (default: $DL_ROOT/ig, or INSTAGRAM_ARCHIVE_DOWNLOADS)
   --media-dir DIR      media directory inside the archive (default: images)
   --pause-ms N         wait N ms between posts and pages (default: 1500)
   --max-media-size SIZE  skip media over SIZE (default: 512MB, 0 for unlimited)
@@ -113,13 +113,6 @@ function positive(value: string | undefined, name: string, fallback: number): nu
   return parsed;
 }
 
-export function downloadsRoot(): string {
-  const configured = process.env["INSTAGRAM_ARCHIVE_DOWNLOADS"];
-  if (configured !== undefined && configured !== "") return configured;
-  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
-  return join(base, "instagram-archive");
-}
-
 export function parseArgs(argv: readonly string[]): ParsedCommand {
   const [command, ...rest] = argv;
   if (command === undefined || command === "--help" || command === "-h" || command === "help") return { kind: "help" };
@@ -139,7 +132,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
     options: {
       command: command as CommandName,
       collection: parsed.flags.has("saved") ? "saved" : parsed.flags.has("tagged") ? "tagged" : "profile",
-      outRoot: parsed.values.get("out") ?? downloadsRoot(),
+      outRoot: parsed.values.get("out") ?? (process.env["INSTAGRAM_ARCHIVE_DOWNLOADS"] || join(downloadRoot(), "ig")),
       mediaDir: parsed.values.get("media-dir") ?? "images",
       pauseMs: nonNegative(parsed.values.get("pause-ms"), "pause-ms", DEFAULT_PAUSE_MS),
       maxMediaBytes: maxMediaSize === undefined ? DEFAULT_MAX_MEDIA_BYTES : parseMaxMediaSize(maxMediaSize),

@@ -5,8 +5,8 @@ Open an item page on news.ycombinator.com in the unified extension and click **A
 Terminal equivalents:
 
 ```sh
-pnpm hn https://news.ycombinator.com/item?id=8863 --out hn-8863.html
-pnpm tools hn 8863 --format json --out hn-8863.json
+pnpm dl hn https://news.ycombinator.com/item?id=8863 --out hn-8863.html
+pnpm dl hn 8863 --format json --out hn-8863.json
 ```
 
 Omit `--out` to write to stdout; output is staged beside the destination and published atomically without overwriting an existing file (requires a filesystem supporting hard links). Exit status 2 means invalid arguments; 1 means capture or output failure.

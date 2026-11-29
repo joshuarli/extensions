@@ -7,15 +7,15 @@ export { UsageError };
 export const USAGE = `x — archive X data to your machine
 
 Usage:
-  x lists                         Save your following and followers lists
-  x download self                 Archive your bookmarks and likes
-  x download <handle>             Archive a profile's posts, reposts and replies
-  x download <handle> <handle>    Archive several profiles, one after another
-  x download self <handle>        Combine self and profiles in one run
-  x download self --export-only   Re-export from saved data (no re-collection)
-  x download self --no-render     Skip archive.html rendering
-  x download self --offline       Render without fetching profile assets
-  x download <handle> --out DIR   Use DIR as the downloads root instead of the default
+  dl x lists                         Save your following and followers lists
+  dl x download self                 Archive your bookmarks and likes
+  dl x download <handle>             Archive a profile's posts, reposts and replies
+  dl x download <handle> <handle>    Archive several profiles, one after another
+  dl x download self <handle>        Combine self and profiles in one run
+  dl x download self --export-only   Re-export from saved data (no re-collection)
+  dl x download self --no-render     Skip archive.html rendering
+  dl x download self --offline       Render without fetching profile assets
+  dl x download <handle> --out DIR   Use DIR as the downloads root instead of the default
 
 Multiple targets are processed serially in the order given. A failure stops the
 run; re-running resumes each target from its saved checkpoint.

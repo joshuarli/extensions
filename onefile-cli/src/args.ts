@@ -1,11 +1,12 @@
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
+
+import { downloadRoot } from "../../lib/download-root.ts";
 
 export { UsageError };
 
 const options = [
-  { name: "out", value: "DIR", description: "output directory (ONEFILE_OUT or XDG_DATA_HOME; default ~/.local/share/onefile)" },
+  { name: "out", value: "DIR", description: "output directory (ONEFILE_OUT; default $DL_ROOT/onefile)" },
   { name: "backend", value: "helium|bctl", description: "browser backend (ONEFILE_BACKEND; default helium)" },
   { name: "session", value: "NAME", description: "bctl session (ONEFILE_SESSION; default onefile)" },
   { name: "cdp-url", value: "URL", description: "attach to CDP (ONEFILE_CDP_URL; default http://127.0.0.1:9222)" },
@@ -14,9 +15,9 @@ const options = [
 const schema: ArgSchema = { values: options.map((option) => option.name), flags: [], maxPositionals: 1 };
 export interface SaveOptions { url: string; out: string; backend: string; session: string; cdpUrl: string | undefined }
 export type Command = { kind: "help" } | { kind: "version" } | { kind: "save"; options: SaveOptions };
-export const help = `onefile — save a web page as a self-extracting archive\n\nUsage:\n  onefile save <url> [options]\n\nOptions:\n${options.map((o) => `  --${o.name} ${o.value}  ${o.description}`).join("\n")}\n  --help, -h  show help\n  --version, -v  show version\n\nExample:\n  pnpm onefile save https://example.com/ --out ./saved\n`;
+export const help = `onefile — save a web page as a self-extracting archive\n\nUsage:\n  dl onefile save <url> [options]\n\nOptions:\n${options.map((o) => `  --${o.name} ${o.value}  ${o.description}`).join("\n")}\n  --help, -h  show help\n  --version, -v  show version\n\nExample:\n  pnpm dl onefile save https://example.com/ --out ./saved\n`;
 export function outputDirectory(out: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(out ?? (env["ONEFILE_OUT"] || join(env["XDG_DATA_HOME"] || join(homedir(), ".local", "share"), "onefile")));
+  return resolve(out ?? (env["ONEFILE_OUT"] || join(downloadRoot(env), "onefile")));
 }
 export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Command {
   if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) return { kind: "help" };

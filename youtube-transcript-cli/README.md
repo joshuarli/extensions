@@ -4,9 +4,9 @@ Fetch a YouTube transcript from the terminal using the same domain logic as the
 YouTube Transcript feature in the suite:
 
 ```sh
-pnpm youtube "https://www.youtube.com/watch?v=VIDEO_ID"
-pnpm youtube "https://youtu.be/VIDEO_ID" --language=fr --format=srt
-pnpm youtube "https://www.youtube.com/watch?v=VIDEO_ID" --format=json --out=transcript.json
+pnpm dl youtube "https://www.youtube.com/watch?v=VIDEO_ID"
+pnpm dl youtube "https://youtu.be/VIDEO_ID" --language=fr --format=srt
+pnpm dl youtube "https://www.youtube.com/watch?v=VIDEO_ID" --format=json --out=transcript.json
 ```
 
 `--format` is `markdown` (default, transcript with YAML frontmatter), `srt`, or
