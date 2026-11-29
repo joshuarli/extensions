@@ -18,6 +18,7 @@ import { muxVideoAudio } from "./video.ts";
 import {
   collectionDir,
   markPostComplete,
+  prepareMediaDirectory,
   readPosts,
   readState,
   writePosts,
@@ -59,10 +60,10 @@ async function runGet(
 ): Promise<GetSummary> {
   const { client, fs, reporter, signal, pause } = deps;
   const dir = collectionDir(input.outRoot, input.key);
-  const output = join(dir, input.mediaDir);
-  fs.mkdir(output);
   let posts = readPosts(fs, dir);
   let state = readState(fs, dir, input.kind, input.key);
+  const output = prepareMediaDirectory(fs, dir, input.mediaDir);
+  fs.mkdir(output);
   const exists = (path: string): boolean => {
     const size = fs.size(join(output, path));
     return size !== null && size > 0;

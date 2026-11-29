@@ -1,5 +1,7 @@
 import type { MediaRef, Post } from "./types.ts";
 
+export const DEFAULT_MEDIA_DIRECTORY = "media";
+
 export interface MediaJob {
   readonly shortcode: string;
   readonly index: number;

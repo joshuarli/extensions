@@ -31,7 +31,7 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
   assertRunnable(fs, options.outRoot, options.resume);
 
   if (options.command === "build") {
-    const summary = buildSite(fs, options.outRoot, reporter);
+    const summary = buildSite(fs, options.outRoot, reporter, options.mediaDir);
     process.stdout.write(`Built ${summary.collections} collections and ${summary.posts} posts at ${summary.indexPath}\n`);
     return 0;
   }

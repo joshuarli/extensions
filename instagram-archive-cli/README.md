@@ -48,14 +48,19 @@ media file at a time.
 Each collection lives directly in `<out>/@<name>/`: `@username` for a profile,
 `@username-tagged` for its Tagged tab, and `@username-saved` for its Saved tab. It holds `records.jsonl`
 (posts in DOM order; resolved media URLs are recorded when a post is fetched),
-`state.json` (cursor and completion checkpoint), and `images/`. The `@` prefix
+`state.json` (cursor and completion checkpoint), and `media/` (photos and videos). The `@` prefix
 keeps collection folders distinct from the root's generated files. A finished
 media file is never overwritten. Completion requires every media path to exist
 and be nonempty.
 
 `build` writes a collection page and data JSON beside the records so the
-relative `images/` paths resolve, plus an index and a `README.md` at the
+relative `media/` paths resolve, plus an index and a `README.md` at the
 archive root. The default root is `$DL_ROOT/ig` (`~/.local/share/dl/ig` when unset). Set `INSTAGRAM_ARCHIVE_DOWNLOADS` or pass `--out DIR` to select a directory directly.
+
+Stop other writers before upgrading an existing archive. Run `pnpm dl ig build`
+to rename each legacy `images/` directory to `media/` and refresh the HTML.
+A collection with both directories reports a conflict and keeps both intact.
+If you use a custom `--media-dir`, pass the same path to downloads and builds.
 
 Archives created before the layout was flattened still use
 `<out>/ig-<account-id>/collections/<name>/`. Move each `<name>` folder to

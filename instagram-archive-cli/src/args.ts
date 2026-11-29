@@ -1,4 +1,4 @@
-import type { CollectionKind } from "../../instagram-archive-core/src/index.ts";
+import { DEFAULT_MEDIA_DIRECTORY, type CollectionKind } from "../../instagram-archive-core/src/index.ts";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
 import { parseMediaSize } from "../../lib/media.ts";
 import { join } from "node:path";
@@ -40,7 +40,7 @@ Options:
   --saved              target the logged-in account's saved collection
   --tagged             target a profile's Tagged tab (@username required)
   --out DIR            archive root (default: $DL_ROOT/ig, or INSTAGRAM_ARCHIVE_DOWNLOADS)
-  --media-dir DIR      media directory inside the archive (default: images)
+  --media-dir DIR      relative media directory in each collection (default: ${DEFAULT_MEDIA_DIRECTORY})
   --pause-ms N         wait N ms between posts and pages (default: 1500)
   --max-media-size SIZE  skip media over SIZE (default: 512MB, 0 for unlimited)
   --limit N            stop after N posts in this run
@@ -127,13 +127,17 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   }
   const limit = parsed.values.get("limit");
   const maxMediaSize = parsed.values.get("max-media-size");
+  const mediaDir = parsed.values.get("media-dir") ?? DEFAULT_MEDIA_DIRECTORY;
+  if (mediaDir.split("/").some((part) => part === "" || part === "." || part === "..") || mediaDir.includes("\\") || mediaDir.includes("\0")) {
+    throw new UsageError("--media-dir must be a relative directory within each collection.\n\n" + USAGE);
+  }
   return {
     kind: "run",
     options: {
       command: command as CommandName,
       collection: parsed.flags.has("saved") ? "saved" : parsed.flags.has("tagged") ? "tagged" : "profile",
       outRoot: parsed.values.get("out") ?? (process.env["INSTAGRAM_ARCHIVE_DOWNLOADS"] || join(downloadRoot(), "ig")),
-      mediaDir: parsed.values.get("media-dir") ?? "images",
+      mediaDir,
       pauseMs: nonNegative(parsed.values.get("pause-ms"), "pause-ms", DEFAULT_PAUSE_MS),
       maxMediaBytes: maxMediaSize === undefined ? DEFAULT_MAX_MEDIA_BYTES : parseMaxMediaSize(maxMediaSize),
       limit: limit === undefined ? null : positive(limit, "limit", 1),

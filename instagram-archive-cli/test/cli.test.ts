@@ -273,11 +273,12 @@ describe("pacing", () => {
       return new Uint8Array([1]);
     };
     const summary = await getTarget(
-      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "images", limit: null, maxMediaBytes: 0 },
+      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "media", limit: null, maxMediaBytes: 0 },
       { client, fs, reporter: reporter(), signal: new AbortController().signal, pause: async () => { events.push("pause"); } },
       () => {},
     );
     expect(summary.downloaded).toBe(2);
+    expect(fs.listFiles(join(dir, "media"))).toEqual(["abc.jpg", "def.jpg"]);
     expect(events).toEqual(["fetch https://cdn/abc.jpg", "pause", "fetch https://cdn/def.jpg"]);
   });
 });
@@ -295,7 +296,7 @@ describe("resolved media", () => {
       { url: "https://cdn/abc.jpg", kind: "image", width: 10, height: 10 },
     ];
     const summary = await getTarget(
-      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "images", limit: null, maxMediaBytes: 0 },
+      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "media", limit: null, maxMediaBytes: 0 },
       { client, fs, reporter: reporter(), signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -327,13 +328,13 @@ describe("buildSite", () => {
     expect(summary).toEqual({ collections: 2, posts: 1, indexPath: "/archive/index.html" });
     expect(finished).toEqual(["built 2 collections, 1 posts"]);
     const index = fs.readText("/archive/index.html");
-    expect(index).toContain('<a href="alice.html">alice</a>');
-    expect(index).toContain('<a href="alice-saved.html">alice-saved</a>');
+    expect(index).toContain('<a href="@alice/alice.html">alice</a>');
+    expect(index).toContain('<a href="@alice-saved/alice-saved.html">alice-saved</a>');
     expect(fs.readText("/archive/README.md")).toContain("Each `@name` folder is one collection");
     expect(fs.readText("/archive/site.css")).toContain("img,video{max-width:100%");
     const page = fs.readText(join(dir, "alice.html"));
     expect(page).toContain('<article id="abc">');
-    expect(page).toContain('<img src="images/abc.jpg" alt="abc" loading="lazy">');
+    expect(page).toContain('<img src="media/abc.jpg" alt="abc" loading="lazy">');
     expect(JSON.parse(fs.readText(join(dir, "data", "alice.json")) ?? "null")).toEqual([{
       kind: "profile", shortcode: "abc", username: "alice", postType: "image", caption: "a caption", media: ["abc.jpg"],
     }]);
@@ -405,11 +406,11 @@ describe("media size limit", () => {
       throw new MediaTooLarge(2048);
     };
     const summary = await getTarget(
-      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "images", limit: null, maxMediaBytes: 1024 },
+      { outRoot: "/archive", key: "alice", kind: "profile", mediaDir: "media", limit: null, maxMediaBytes: 1024 },
       { client, fs, reporter: reporter(), signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
     expect(summary).toMatchObject({ downloaded: 0, skipped: 1, failed: 0, remaining: 1 });
-    expect(fs.exists(join(dir, "images", "abc.jpg"))).toBe(false);
+    expect(fs.exists(join(dir, "media", "abc.jpg"))).toBe(false);
   });
 });

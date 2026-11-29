@@ -1,9 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { emptyCollection, type Post } from "../../instagram-archive-core/src/index.ts";
+import { createArchiveFs } from "../src/fs.ts";
+import { appendPosts, writeState } from "../src/store.ts";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cli = join(repoRoot, "instagram-archive-cli", "src", "cli.ts");
@@ -18,6 +21,23 @@ function useTempRoot(): string {
 
 function run(args: readonly string[]) {
   return spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", timeout: 30_000 });
+}
+
+function seedCollection(out: string, mediaDir: string): string {
+  const dir = join(out, "@alice");
+  const fs = createArchiveFs();
+  const post = {
+    shortcode: "abc", username: "alice", postType: "carousel", caption: null,
+    media: [
+      { url: "https://cdn.example/photo.jpg", kind: "image", width: 1, height: 1 },
+      { url: "https://cdn.example/video.mp4", kind: "video", width: 1, height: 1 },
+    ],
+  } satisfies Post;
+  writeState(fs, dir, emptyCollection("profile", "alice"));
+  appendPosts(fs, dir, [post]);
+  fs.writeText(join(dir, mediaDir, "abc_1.jpg"), "photo");
+  fs.writeText(join(dir, mediaDir, "abc_2.mp4"), "video");
+  return dir;
 }
 
 afterEach(() => {
@@ -63,6 +83,42 @@ describe("instagram archive CLI process boundary", () => {
     const built = spawnSync(process.execPath, [dl, "ig", "build"], { env, encoding: "utf8", timeout: 30_000 });
     expect(built.status, built.stderr).toBe(0);
     expect(readFileSync(join(root, "ig", "index.html"), "utf8")).toContain("<title>Instagram archive</title>");
+  });
+
+  it("migrates existing media once and rebuilds links to both media types", () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "images");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const built = run(["build", "--out", out]);
+      expect(built.status, built.stderr).toBe(0);
+    }
+    expect(existsSync(join(dir, "images"))).toBe(false);
+    expect(readFileSync(join(dir, "media", "abc_1.jpg"), "utf8")).toBe("photo");
+    expect(readFileSync(join(dir, "media", "abc_2.mp4"), "utf8")).toBe("video");
+    expect(readFileSync(join(out, "index.html"), "utf8")).toContain('href="@alice/alice.html"');
+    const page = readFileSync(join(dir, "alice.html"), "utf8");
+    expect(page).toContain('href="../index.html"');
+    expect(page).toContain('<img src="media/abc_1.jpg"');
+    expect(page).toContain('<video src="media/abc_2.mp4"');
+  });
+
+  it("preserves both directories when the legacy move would conflict", () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "images");
+    createArchiveFs().writeText(join(dir, "media", "abc_1.jpg"), "different photo");
+    const built = run(["build", "--out", out]);
+    expect(built.status).toBe(1);
+    expect(built.stderr).toContain("Both media folders exist");
+    expect(readFileSync(join(dir, "images", "abc_1.jpg"), "utf8")).toBe("photo");
+    expect(readFileSync(join(dir, "media", "abc_1.jpg"), "utf8")).toBe("different photo");
+  });
+
+  it("uses a custom media directory in the generated HTML", () => {
+    const out = useTempRoot();
+    const dir = seedCollection(out, "assets/my media");
+    const built = run(["build", "--out", out, "--media-dir", "assets/my media"]);
+    expect(built.status, built.stderr).toBe(0);
+    expect(readFileSync(join(dir, "alice.html"), "utf8")).toContain('src="assets/my%20media/abc_2.mp4"');
   });
 
   it("refuses work on a parked job until --resume is passed", () => {

@@ -1,4 +1,6 @@
+import { join } from "node:path";
 import {
+  DEFAULT_MEDIA_DIRECTORY,
   emptyCollection,
   withMembership,
   type CollectionKind,
@@ -11,9 +13,23 @@ import type { ArchiveFs } from "./fs.ts";
 
 export const SAVED_SUFFIX = "-saved";
 export const TAGGED_SUFFIX = "-tagged";
+const LEGACY_MEDIA_DIRECTORY = "images";
 
 export function collectionDir(outRoot: string, key: string): string {
   return outRoot + "/@" + key;
+}
+
+export function prepareMediaDirectory(fs: ArchiveFs, dir: string, mediaDir: string): string {
+  const destination = join(dir, mediaDir);
+  if (mediaDir !== DEFAULT_MEDIA_DIRECTORY) return destination;
+  const legacy = join(dir, LEGACY_MEDIA_DIRECTORY);
+  if (!fs.exists(legacy)) return destination;
+  if (fs.exists(destination)) {
+    throw new Error("Both media folders exist. Resolve the conflict before continuing: " + legacy + " and " + destination);
+  }
+  if (!fs.listDirs(dir).includes(LEGACY_MEDIA_DIRECTORY)) throw new Error("Expected a media directory at " + legacy);
+  fs.rename(legacy, destination);
+  return destination;
 }
 
 export function listCollections(fs: ArchiveFs, outRoot: string): readonly string[] {

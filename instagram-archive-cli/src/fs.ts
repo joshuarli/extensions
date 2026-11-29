@@ -1,6 +1,7 @@
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -109,7 +110,7 @@ export function createArchiveFs(): ArchiveFs {
       }
     },
     rename(from, to) {
-      if (existsSync(to)) throw new Error("Refusing to overwrite existing media file: " + to);
+      if (lstatSync(to, { throwIfNoEntry: false })) throw new Error("Refusing to overwrite existing path: " + to);
       renameSync(from, to);
     },
     exists: existsSync,
