@@ -18,7 +18,7 @@ import type { XSessionProvider } from "./session.ts";
 const PAGE_DELAY_MS = 2500;
 const MAX_REQUEST_ATTEMPTS = 10;
 const MAX_CONSECUTIVE_RATE_LIMITS = 10;
-const MAX_CONSECUTIVE_QUERY_ERRORS = 3;
+const MAX_CONSECUTIVE_QUERY_ERRORS = 6;
 const RATE_LIMIT_MIN_WAIT_MS = 60_000;
 const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
@@ -112,7 +112,8 @@ export async function requestWithRetry(
     }
     if (attempt === MAX_REQUEST_ATTEMPTS - 1) throw failure;
     const backoff = PAGE_DELAY_MS * (2 ** (attempt + 1));
-    const wait = failure.kind === "rate_limit"
+    const usesLongBackoff = failure.kind === "rate_limit" || (failure.kind === "query" && failure.transient === true);
+    const wait = usesLongBackoff
       ? Math.max(RATE_LIMIT_MIN_WAIT_MS, Math.min(RATE_LIMIT_MAX_WAIT_MS, backoff), failure.retryAfterMs ?? 0)
       : backoff;
     report("X request paused after " + failure.kind + "; retrying in " + Math.ceil(wait / 1000) + "s.");

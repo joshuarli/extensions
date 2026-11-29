@@ -60,11 +60,11 @@ describe("collectTimeline", () => {
         checkpoint: async (_key, cursor) => { checkpoints.push(cursor); },
         stopWhenAllKnown: async () => true,
       }, "Bookmarks");
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
       await expect(result).resolves.toBe(0);
       expect(notes.some((text) => text.includes("rejected the saved cursor"))).toBe(true);
       expect(checkpoints[0]).toBeNull();
-      expect(seen).toEqual(["stale", "stale", "stale", "fresh"]);
+      expect(seen).toEqual(["stale", "stale", "stale", "stale", "stale", "stale", "fresh"]);
     } finally {
       (globalThis as Record<string, unknown>)["fetch"] = originalFetch;
       vi.useRealTimers();
@@ -88,7 +88,7 @@ describe("requestWithRetry", () => {
         session: async () => ({ userId: "123", csrfToken: "csrf" }),
       };
       const result = requestWithRetry(deps, "123", "Bookmarks", { count: 100 }, new AbortController().signal, () => {});
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
       await expect(result).resolves.toEqual({ data: { ok: true } });
       expect(attempts).toBe(3);
     } finally {
