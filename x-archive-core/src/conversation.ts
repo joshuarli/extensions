@@ -112,6 +112,30 @@ export function extractConversationTweets(html: string): ConversationPage {
   return { tweets: [...tweets.values()] };
 }
 
+function collectTweetResults(value: unknown, sink: Map<string, Record<string, unknown>>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectTweetResults(item, sink);
+    return;
+  }
+  const node = object(value);
+  if (!node) return;
+  const results = node["tweet_results"];
+  if (object(results)) {
+    const tweet = unwrapTweetResult(results);
+    if (tweet) sink.set(String(tweet["rest_id"]), tweet);
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key !== "tweet_results" && typeof child === "object" && child !== null) collectTweetResults(child, sink);
+  }
+}
+
+export function extractConversationTweetsFromGraphql(body: unknown): ConversationPage {
+  const tweets = new Map<string, Record<string, unknown>>();
+  collectTweetResults(body, tweets);
+  if (tweets.size === 0) throw new Error("X did not serve a conversation payload for this post.");
+  return { tweets: [...tweets.values()] };
+}
+
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : null;

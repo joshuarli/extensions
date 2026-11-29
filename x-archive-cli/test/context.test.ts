@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { SqliteProfileStore } from "../src/profile-db.ts";
 import { syncContextThreads } from "../src/context.ts";
+import { extractConversationTweets } from "../../x-archive-core/src/conversation.ts";
 import type { Bookmark } from "../../x-archive-core/src/parser.ts";
 
 let root: string | null = null;
@@ -63,9 +64,9 @@ describe("syncContextThreads", () => {
       targetUserId: "1000",
       signal: new AbortController().signal,
       report: () => {},
-      fetchHtml: async (focalId: string) => {
+      fetchConversation: async (focalId: string) => {
         fetches.push(focalId);
-        return fixtureHtml;
+        return extractConversationTweets(fixtureHtml);
       },
       pageDelayMs: 0,
     });
@@ -79,7 +80,7 @@ describe("syncContextThreads", () => {
       targetUserId: "1000",
       signal: new AbortController().signal,
       report: () => {},
-      fetchHtml: async () => {
+      fetchConversation: async () => {
         throw new Error("must not fetch");
       },
       pageDelayMs: 0,
@@ -99,7 +100,7 @@ describe("syncContextThreads", () => {
     const reopened = new SqliteProfileStore(dbPath, "1000");
     expect(await reopened.contextCount()).toBe(0);
     const result = await syncContextThreads({ store: reopened, targetUserId: "1000", signal: new AbortController().signal,
-      report: () => {}, fetchHtml: async () => fixtureHtml, pageDelayMs: 0 });
+      report: () => {}, fetchConversation: async () => extractConversationTweets(fixtureHtml), pageDelayMs: 0 });
     expect(result.stored).toBe(2);
     expect(await reopened.contextCount()).toBe(2);
     expect((await reopened.allRecords()).length).toBe(1);
@@ -117,7 +118,7 @@ describe("syncContextThreads", () => {
     const store = new SqliteProfileStore(dbPath, "1000");
     expect(await store.contextCount()).toBe(1);
     await syncContextThreads({ store, targetUserId: "1000", signal: new AbortController().signal,
-      report: () => {}, fetchHtml: async () => fixtureHtml, pageDelayMs: 0 });
+      report: () => {}, fetchConversation: async () => extractConversationTweets(fixtureHtml), pageDelayMs: 0 });
     expect(await store.contextCount()).toBe(2);
     store.close();
   });
@@ -133,7 +134,7 @@ describe("syncContextThreads", () => {
     store = new SqliteProfileStore(dbPath, "1000");
     let calls = 0;
     const options = { store, targetUserId: "1000", signal: new AbortController().signal, report: () => {},
-      fetchHtml: async () => { calls++; return fixtureHtml; }, pageDelayMs: 0 };
+      fetchConversation: async () => { calls++; return extractConversationTweets(fixtureHtml); }, pageDelayMs: 0 };
     await syncContextThreads(options);
     await syncContextThreads(options);
     expect(calls).toBe(1);
@@ -150,7 +151,7 @@ describe("syncContextThreads", () => {
     db.close();
     const store = new SqliteProfileStore(dbPath, "1000");
     const result = await syncContextThreads({ store, targetUserId: "1000", signal: new AbortController().signal,
-      report: () => {}, fetchHtml: async () => fixtureHtml, pageDelayMs: 0 });
+      report: () => {}, fetchConversation: async () => extractConversationTweets(fixtureHtml), pageDelayMs: 0 });
     expect(result.stored).toBe(2);
     expect(await store.contextCount()).toBe(2);
     store.close();
@@ -165,7 +166,7 @@ describe("syncContextThreads", () => {
     store = new SqliteProfileStore(dbPath, "1000");
     let calls = 0;
     const result = await syncContextThreads({ store, targetUserId: "1000", signal: new AbortController().signal,
-      report: () => {}, fetchHtml: async () => { calls++; return fixtureHtml; }, pageDelayMs: 0 });
+      report: () => {}, fetchConversation: async () => { calls++; return extractConversationTweets(fixtureHtml); }, pageDelayMs: 0 });
     expect(calls).toBe(0);
     expect(result.unreachable).toBe(1);
     expect(await store.contextPageAttempts("1")).toBe(6);
@@ -184,7 +185,7 @@ describe("syncContextThreads", () => {
       targetUserId: "1000",
       signal: new AbortController().signal,
       report: () => {},
-      fetchHtml: async () => {
+      fetchConversation: async () => {
         throw new Error("HTTP 429");
       },
       pageDelayMs: 0,

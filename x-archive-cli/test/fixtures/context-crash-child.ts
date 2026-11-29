@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { SqliteProfileStore } from "../../src/profile-db.ts";
 import { syncContextThreads } from "../../src/context.ts";
+import { extractConversationTweets } from "../../../x-archive-core/src/conversation.ts";
 
 const store = new SqliteProfileStore(process.argv[2]!, "1000");
 const save = store.saveContextPage.bind(store);
@@ -15,7 +16,7 @@ await syncContextThreads({
   targetUserId: "1000",
   signal: new AbortController().signal,
   report: () => {},
-  fetchHtml: async () => readFileSync(new URL("./conversation-page.html", import.meta.url), "utf8"),
+  fetchConversation: async () => extractConversationTweets(readFileSync(new URL("./conversation-page.html", import.meta.url), "utf8")),
   pageDelayMs: 0,
 });
 throw new Error("Context save was not reached");

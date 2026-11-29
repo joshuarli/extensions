@@ -35,6 +35,7 @@ import { downloadPostsMedia, filterCompletedMedia, formatSize } from "./media.ts
 import { downloadSocialLists } from "./social.ts";
 import { writeJsonFile } from "./state.ts";
 import { syncContextThreads } from "./context.ts";
+import { openConversationFetcher, type ConversationFetcherSession } from "./conversation-browser.ts";
 import { seedFromHelium } from "./seed.ts";
 import { createProgressReporter, type ProgressReporter } from "../../lib/progress.ts";
 
@@ -401,17 +402,22 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
       status.say("collecting", "Skipping thread context fetch (--no-context).");
     } else {
       status.say("collecting", "Fetching thread context — ancestors of archived replies (text only, no media)…");
+      let fetcher: ConversationFetcherSession | null = null;
       try {
+        fetcher = await openConversationFetcher(options.cdpUrl);
         const context = await syncContextThreads({
           store,
           targetUserId,
           signal: runSignal(options),
           report: (text) => status.report(text),
+          fetchConversation: (focalId, signal) => fetcher!.fetchConversation(focalId, signal),
         });
         contextGaps = { failed: context.failed, unreachable: context.unreachable };
         status.say("collecting", "Context: " + context.stored + " posts stored (" + context.fetched + " pages fetched, " + context.failed + " failed, " + context.unreachable + " unreachable).");
       } catch (error) {
         status.say("collecting", "Context backfill failed: " + (error instanceof Error ? error.message : String(error)) + ". Re-running `x download " + screenName + "` resumes it; the archive exports with what it has.");
+      } finally {
+        await fetcher?.close();
       }
     }
     if (options.action === "collect") {

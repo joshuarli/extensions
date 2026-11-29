@@ -1,15 +1,10 @@
-import { extractConversationTweets, parseContextTweet } from "../../x-archive-core/src/conversation.ts";
+import { parseContextTweet, type ConversationPage } from "../../x-archive-core/src/conversation.ts";
 import type { Bookmark } from "../../x-archive-core/src/parser.ts";
 import type { SqliteProfileStore } from "./profile-db.ts";
 
-const USER_AGENT = (
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
-  + " (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
-);
 const PAGE_DELAY_MS = 900;
 const MAX_ATTEMPTS = 6;
 const MAX_CONSECUTIVE_FAILURES = 10;
-const FETCH_TIMEOUT_MS = 45_000;
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(new Error("Context backfill stopped."));
@@ -26,23 +21,14 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function fetchConversation(focalId: string, signal: AbortSignal): Promise<string> {
-  const response = await fetch("https://x.com/i/web/status/" + focalId, {
-    headers: { "User-Agent": USER_AGENT, Accept: "text/html" },
-    cache: "no-store",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
-    redirect: "follow",
-  });
-  if (response.status !== 200) throw new Error("HTTP " + response.status);
-  return response.text();
-}
+export type ConversationFetcher = (focalId: string, signal: AbortSignal) => Promise<ConversationPage>;
 
 export interface ContextSyncOptions {
   store: SqliteProfileStore;
   targetUserId: string;
   signal: AbortSignal;
   report: (message: string) => void;
-  fetchHtml?: (focalId: string, signal: AbortSignal) => Promise<string>;
+  fetchConversation: ConversationFetcher;
   pageDelayMs?: number;
   backoffMs?: (consecutiveFailures: number) => number;
 }
@@ -81,8 +67,7 @@ function conversationIdOf(value: unknown): string | null {
 }
 
 export async function syncContextThreads(options: ContextSyncOptions): Promise<ContextSyncResult> {
-  const { store, targetUserId, signal, report } = options;
-  const fetchHtml = options.fetchHtml ?? fetchConversation;
+  const { store, targetUserId, signal, report, fetchConversation } = options;
   const pageDelayMs = options.pageDelayMs ?? PAGE_DELAY_MS;
 
   const own = (await store.allRecords() as Array<Record<string, unknown>>);
@@ -138,8 +123,7 @@ export async function syncContextThreads(options: ContextSyncOptions): Promise<C
 
     let tweetsById: Map<string, Record<string, unknown>>;
     try {
-      const html = await fetchHtml(focalId, signal);
-      const page = extractConversationTweets(html);
+      const page = await fetchConversation(focalId, signal);
       tweetsById = new Map(page.tweets.map((tweet) => [String(tweet["rest_id"]), tweet]));
       consecutiveFailures = 0;
     } catch (error) {

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   extractConversationTweets,
+  extractConversationTweetsFromGraphql,
   parseContextTweet,
 } from "../../x-archive-core/src/conversation.ts";
 
@@ -11,6 +12,26 @@ const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixture
 const observedAt = "2026-11-17T00:00:00.000Z";
 
 describe("conversation page extraction", () => {
+  it("collects timeline tweets from an authenticated TweetDetail GraphQL response", () => {
+    const body = {
+      data: {
+        threaded_conversation_with_injections_v2: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { content: { itemContent: { tweet_results: { result: { __typename: "Tweet", rest_id: "100", core: {} } } } } },
+              { content: { itemContent: { tweet_results: { result: { __typename: "Tweet", rest_id: "200", core: {} } } } } },
+              { content: { cursorType: "Bottom" } },
+            ],
+          }],
+        },
+      },
+    };
+    const page = extractConversationTweetsFromGraphql(body);
+    expect(page.tweets.map((tweet) => tweet["rest_id"]).sort()).toEqual(["100", "200"]);
+    expect(() => extractConversationTweetsFromGraphql({ data: {} })).toThrow("did not serve a conversation payload");
+  });
+
   it("collects timeline tweets from plain entries and conversation modules", () => {
     const page = extractConversationTweets(html);
     expect(page.tweets.map((tweet) => tweet["rest_id"]).sort()).toEqual([
