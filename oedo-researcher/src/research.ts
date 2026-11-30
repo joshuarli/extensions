@@ -4,11 +4,14 @@ import {
   InstagramRequestFailure,
   type InstagramClient,
 } from "../../instagram-client-core/src/index.ts";
+import { parseTimelineNode } from "../../instagram-archive-core/src/index.ts";
 import { downloadPostImages } from "./media.ts";
 import {
   KEYWORD_INITIAL_QUERY,
   KEYWORD_PAGINATION_QUERY,
   PROFILE_PAGE_QUERY,
+  extractHashtags,
+  extractMentions,
   parseProfileData,
   parseSearchData,
   profileUrl,
@@ -16,9 +19,24 @@ import {
 } from "./parse.ts";
 import { writeAtomic, type ResearchStore } from "./store.ts";
 import type { CapturedQuery, ProfileDetails, ResearchPost, ResearchState, Vendor } from "./types.ts";
-import { rankVendors, withDetails } from "./vendors.ts";
+import { mentionCandidates, mentionVendor, rankVendors, withDetails } from "./vendors.ts";
 
 export const DEFAULT_QUERIES = [
+  "#大江戸骨董市",
+  "#oedoantiquemarket",
+  "#oedo_antique_market",
+  "#骨董市",
+  "#古道具",
+  "#古美術",
+  "#蚤の市",
+  "#アンティーク",
+  "#antiquemarket",
+  "#japaneseantiques",
+  "#tokyoantiques",
+  "#骨董",
+  "#古物",
+  "#tokyofleamarket",
+  "#antiquejapan",
   "oedo antique market",
   "大江戸骨董市",
   "oedo antique market tokyo",
@@ -29,8 +47,36 @@ export const DEFAULT_QUERIES = [
   "tokyo antique market",
   "oedo antiques",
   "大江戸骨董市 古道具",
-  "antique market japan dealer",
+  "oedo antique market 2026",
   "oedo antique market 2025",
+  "oedo antique market sunday",
+  "oedo antique market tokyo international forum",
+  "tokyo international forum antique market",
+  "oedo antique market dealer",
+  "oedo antique market ceramics",
+  "oedo antique market textiles",
+  "japanese antique dealer",
+  "japanese antiques tokyo",
+  "antique dealer tokyo",
+  "antique market japan",
+  "tokyo flea market antiques",
+  "大江戸骨董市 東京",
+  "大江戸骨董市 有楽町",
+  "大江戸骨董市 東京国際フォーラム",
+  "大江戸骨董市 蚤の市",
+  "大江戸骨董市 アンティーク",
+  "大江戸骨董市 古美術",
+  "大江戸骨董市 古物",
+  "大江戸骨董市 骨董",
+  "骨董市 東京",
+  "骨董市 有楽町",
+  "古道具 市",
+  "蚤の市 東京",
+  "アンティーク 市 東京",
+  "古美術 市",
+  "東京国際フォーラム 骨董",
+  "有楽町 骨董市",
+  "骨董 古道具 東京",
 ] as const;
 
 export interface ResearchOptions {
@@ -44,6 +90,9 @@ export interface ResearchOptions {
   readonly pauseMs: number;
   readonly maxBytes: number;
   readonly resume: boolean;
+  readonly extend: boolean;
+  readonly vendorPosts: number;
+  readonly vendorLimit: number;
 }
 
 export interface ResearchDeps {
@@ -141,9 +190,100 @@ function pageVariables(session: CapturedQuery, cursor: string | null, first: boo
   return variables;
 }
 
+async function scanVendorProfiles(
+  options: ResearchOptions,
+  deps: ResearchDeps,
+  vendors: readonly Vendor[],
+): Promise<{ readonly added: number; readonly images: number; readonly scanned: number }> {
+  const { client, store, signal, report, onImage } = deps;
+  const known = new Set(store.loadPosts().map((post) => post.shortcode));
+  const pause = (): Promise<void> => abortableSleep(options.pauseMs, signal);
+  let added = 0;
+  let images = 0;
+  const targets = vendors.slice(0, options.vendorLimit);
+
+  for (const vendor of targets) {
+    if (signal.aborted) break;
+    report("vendor feed: @" + vendor.username);
+    let session;
+    try {
+      session = await client.openProfile(vendor.username, signal);
+    } catch (error) {
+      if (error instanceof InstagramRequestFailure && error.kind !== "unrecognized" && error.kind !== "shape") throw error;
+      report("could not open @" + vendor.username + ": " + String(error));
+      continue;
+    }
+    let cursor: string | null = null;
+    let fetched = 0;
+    while (fetched < options.vendorPosts) {
+      if (signal.aborted) break;
+      const page = await client.profilePage(session, cursor, signal);
+      if (page.posts.length === 0) break;
+      for (const raw of page.posts) {
+        if (fetched >= options.vendorPosts || signal.aborted) break;
+        const parsed = parseTimelineNode(raw, vendor.username, { allowMissingMedia: true });
+        if (parsed === null) continue;
+        fetched++;
+        if (known.has(parsed.shortcode)) continue;
+        const refs = parsed.media
+          .filter((media) => media.kind === "image")
+          .map((media) => ({ url: media.url, width: media.width, height: media.height }));
+        if (refs.length === 0) continue;
+        const node = raw as Record<string, unknown>;
+        const post: ResearchPost = {
+          shortcode: parsed.shortcode,
+          mediaId: typeof node["pk"] === "string" ? node["pk"] : null,
+          author: {
+            id: vendor.id,
+            username: vendor.username,
+            fullName: vendor.fullName,
+            isVerified: vendor.details?.isVerified ?? false,
+          },
+          caption: parsed.caption,
+          hashtags: extractHashtags(parsed.caption),
+          mentions: extractMentions(parsed.caption),
+          takenAt: typeof node["taken_at"] === "number" ? node["taken_at"] : null,
+          likeCount: typeof node["like_count"] === "number" ? node["like_count"] : 0,
+          commentCount: typeof node["comment_count"] === "number" ? node["comment_count"] : 0,
+          postType: refs.length > 1 ? "carousel" : "photo",
+          images: refs,
+          sourceQuery: "vendor:" + vendor.username,
+        };
+        const result = await downloadPostImages(post, {
+          client,
+          store,
+          signal,
+          maxBytes: options.maxBytes,
+          maxImagesPerPost: options.maxImagesPerPost,
+          onImage,
+        });
+        images += result.downloaded;
+        store.appendPost(post);
+        known.add(post.shortcode);
+        added++;
+        await pause();
+      }
+      if (!page.hasNext || page.cursor === null) break;
+      cursor = page.cursor;
+      await pause();
+    }
+  }
+  return { added, images, scanned: targets.length };
+}
+
 export async function runResearch(options: ResearchOptions, deps: ResearchDeps): Promise<ResearchReport> {
   const { client, store, signal, report, onImage } = deps;
-  const state: ResearchState = store.loadState();
+  let state: ResearchState = store.loadState();
+  if (options.extend) {
+    state = {
+      ...state,
+      queries: Object.fromEntries(Object.entries(state.queries).map(([query, prior]) => [
+        query,
+        prior.done && prior.cursor !== null ? { ...prior, done: false } : prior,
+      ])),
+    };
+    store.saveState(state);
+  }
   const known = new Set(store.loadPosts().map((post) => post.shortcode));
   const pause = (): Promise<void> => abortableSleep(options.pauseMs, signal);
   let images = state.images;
@@ -202,22 +342,22 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
         if (posts >= options.limitPosts) break;
       }
       pageNumber++;
-      const done = !page.hasNext || page.cursor === null || cursor === page.cursor
-        || posts >= options.limitPosts || pageNumber >= options.pagesPerQuery;
-      state.queries[query] = { cursor: page.cursor, pages: pageNumber, done };
+      const exhausted = !page.hasNext || page.cursor === null || cursor === page.cursor;
+      const capped = pageNumber >= options.pagesPerQuery;
+      state.queries[query] = { cursor: page.cursor, pages: pageNumber, done: exhausted };
       state.posts = posts;
       state.images = images;
       state.skippedVideos = skippedVideos;
       store.saveState(state);
       report(`${query}: page ${pageNumber} +${fresh} posts, ${posts} total, ${images} images`);
-      if (done) break;
+      if (exhausted || capped || posts >= options.limitPosts) break;
       cursor = page.cursor;
       await pause();
     }
     if (posts >= options.limitPosts) break;
   }
 
-  const allPosts: ResearchPost[] = store.loadPosts();
+  let allPosts: ResearchPost[] = store.loadPosts();
   if (signal.aborted) {
     return {
       posts: allPosts.length,
@@ -227,13 +367,16 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
       statePath: store.statePath,
     };
   }
+
   let vendors: Vendor[] = rankVendors(allPosts, options.limitVendors);
+  const mentioned = mentionCandidates(allPosts)
+    .filter((candidate) => !vendors.some((vendor) => vendor.username === candidate.username))
+    .slice(0, Math.max(10, Math.ceil(options.limitVendors / 2)))
+    .map(mentionVendor);
+  vendors = [...vendors, ...mentioned].sort((left, right) => right.score - left.score).slice(0, options.limitVendors);
+
   if (vendors.length > 0 && !signal.aborted) {
     let template = state.profileQuery;
-    if (template === null) {
-      template = await captureProfileSession(client, vendors[0]!.username, signal);
-      state.profileQuery = template;
-    }
     const enriched: Vendor[] = [];
     for (const vendor of vendors) {
       if (signal.aborted) {
@@ -241,8 +384,15 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
         continue;
       }
       try {
-        const variables = { ...template.variables, id: vendor.id };
-        const data = await client.query(template.docId, variables, template.friendly, "profile.details", signal);
+        const session = vendor.id === "" || template === null
+          ? await captureProfileSession(client, vendor.username, signal)
+          : template;
+        if (template === null) {
+          template = session;
+          state.profileQuery = session;
+        }
+        const variables = vendor.id === "" ? session.variables : { ...session.variables, id: vendor.id };
+        const data = await client.query(session.docId, variables, session.friendly, "profile.details", signal);
         const detail: ProfileDetails | null = parseProfileData(data);
         enriched.push(detail === null ? vendor : withDetails(vendor, detail, allPosts));
       } catch (error) {
@@ -256,10 +406,20 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
       }
       await pause();
     }
-    vendors = enriched.sort((left, right) => right.score - left.score);
+    vendors = enriched.sort((left, right) => right.score - left.score).slice(0, options.limitVendors);
   }
+
+  if (options.vendorPosts > 0 && vendors.length > 0 && !signal.aborted) {
+    const scan = await scanVendorProfiles(options, deps, vendors);
+    images += scan.images;
+    report("vendor feeds: " + scan.added + " new posts from " + scan.scanned + " vendors");
+    allPosts = store.loadPosts();
+  }
+
   store.writeVendors(vendors);
   state.vendors = vendors.length;
+  state.posts = allPosts.length;
+  state.images = images;
   store.saveState(state);
   if (existsSync(store.jobPath)) unlinkSync(store.jobPath);
 

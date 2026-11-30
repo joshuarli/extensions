@@ -39,7 +39,10 @@ const OPTIONS: readonly OptionSpec[] = [
   { name: "max-images", valueName: "N", fallback: "12", description: "maximum photos per carousel post" },
   { name: "pause-ms", valueName: "N", fallback: "1200", description: "wait N ms between requests" },
   { name: "max-media-size", valueName: "SIZE", fallback: "0 = unlimited", description: "skip media over SIZE, e.g. 20MB" },
+  { name: "vendor-posts", valueName: "N", fallback: "0", description: "recent posts to scan per vendor (0 disables)" },
+  { name: "vendor-limit", valueName: "N", fallback: "100", description: "vendor profiles to scan when --vendor-posts is set" },
   { name: "resume", description: "continue a parked job" },
+  { name: "extend", description: "continue previously capped queries from their cursors" },
   { name: "cdp-url", valueName: "URL", fallback: "http://127.0.0.1:9222", description: "CDP endpoint" },
   { name: "backend", valueName: "NAME", fallback: "helium", description: "helium or bctl" },
   { name: "session", valueName: "NAME", description: "bctl session name" },
@@ -199,6 +202,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       pauseMs: nonNegative(parsed, "pause-ms"),
       maxBytes: parseSize(parsed),
       resume: parsed.flags.has("resume"),
+      extend: parsed.flags.has("extend"),
+      vendorPosts: nonNegative(parsed, "vendor-posts"),
+      vendorLimit: positive(parsed, "vendor-limit"),
     };
 
     const reporter = createProgressReporter();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ResearchPost } from "../src/types.ts";
-import { collectEvidence, rankVendors, withDetails } from "../src/vendors.ts";
+import { collectEvidence, mentionCandidates, mentionVendor, rankVendors, withDetails } from "../src/vendors.ts";
 
 function post(username: string, fullName: string, caption: string, likes: number, code: string): ResearchPost {
   return {
@@ -8,8 +8,8 @@ function post(username: string, fullName: string, caption: string, likes: number
     mediaId: code,
     author: { id: code, username, fullName, isVerified: false },
     caption,
-    hashtags: [],
-    mentions: [],
+    hashtags: [...caption.matchAll(/#([A-Za-z0-9_\u3000-\u9fff]+)/gu)].map((match) => match[1]!),
+    mentions: [...caption.matchAll(/@([A-Za-z0-9_.]+)/gu)].map((match) => match[1]!),
     takenAt: null,
     likeCount: likes,
     commentCount: 0,
@@ -34,6 +34,18 @@ describe("vendor ranking", () => {
     expect(vendors[0]!.postCount).toBe(2);
     expect(vendors[0]!.booths).toContain("B2-7");
     expect(vendors[0]!.reasons.join(" ")).toContain("antique shop");
+  });
+
+  it("surfaces shops mentioned repeatedly in captions", () => {
+    const tagged: ResearchPost[] = [
+      post("fan1", "Fan", "Great stall from @shop_c at the Oedo Antique Market", 10, "m1"),
+      post("fan2", "Fan", "Loved @shop_c antiques 大江戸骨董市", 10, "m2"),
+      post("fan3", "Fan", "met @shop_c again", 10, "m3"),
+      post("fan4", "Fan", "one mention @other", 10, "m4"),
+    ];
+    const candidates = mentionCandidates(tagged, 2);
+    expect(candidates.map((candidate) => candidate.username)).toEqual(["shop_c"]);
+    expect(mentionVendor(candidates[0]!).reasons[0]).toContain("3 market caption");
   });
 
   it("raises the score when a profile has a business website", () => {

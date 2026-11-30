@@ -101,6 +101,14 @@ function tags(text: string, pattern: RegExp): string[] {
   return [...found];
 }
 
+export function extractHashtags(caption: string | null): string[] {
+  return caption === null ? [] : tags(caption, /#([A-Za-z0-9_\u3000-\u9fff]+)/gu);
+}
+
+export function extractMentions(caption: string | null): string[] {
+  return caption === null ? [] : tags(caption, /@([A-Za-z0-9_.]+)/gu);
+}
+
 function isVideoPost(item: Item): boolean {
   if (item.media_type === 2) return true;
   if (item.product_type === "clips" || item.product_type === "igtv" || item.product_type === "reel") return true;
@@ -157,8 +165,8 @@ export function parseSearchData(data: Record<string, unknown>, query: string): S
         mediaId: typeof raw === "object" && raw !== null && "pk" in raw && typeof raw.pk === "string" ? raw.pk : null,
         author,
         caption,
-        hashtags: caption === null ? [] : tags(caption, /#([A-Za-z0-9_\u3000-\u9fff]+)/gu),
-        mentions: caption === null ? [] : tags(caption, /@([A-Za-z0-9_.]+)/gu),
+        hashtags: extractHashtags(caption),
+        mentions: extractMentions(caption),
         takenAt: value.taken_at ?? null,
         likeCount: value.like_count ?? 0,
         commentCount: value.comment_count ?? 0,

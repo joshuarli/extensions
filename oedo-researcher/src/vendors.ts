@@ -115,8 +115,48 @@ export function withDetails(vendor: Vendor, details: ProfileDetails, posts: read
   return {
     ...vendor,
     fullName: details.fullName ?? vendor.fullName,
-    score: scoreEvidence(evidence, details),
+    score: Math.max(vendor.score, scoreEvidence(evidence, details)),
     reasons: unique(reasons),
     details,
+  };
+}
+
+export interface MentionCandidate {
+  readonly username: string;
+  readonly count: number;
+  readonly captions: readonly string[];
+}
+
+export function mentionCandidates(posts: readonly ResearchPost[], minimum = 2): MentionCandidate[] {
+  const counts = new Map<string, { count: number; captions: string[] }>();
+  for (const post of posts) {
+    if (post.caption === null) continue;
+    for (const username of post.mentions) {
+      if (username === post.author.username) continue;
+      const entry = counts.get(username) ?? { count: 0, captions: [] };
+      entry.count++;
+      if (entry.captions.length < 3) entry.captions.push(post.caption.replace(/\s+/gu, " ").slice(0, 200));
+      counts.set(username, entry);
+    }
+  }
+  return [...counts.entries()]
+    .filter(([, entry]) => entry.count >= minimum)
+    .map(([username, entry]) => ({ username, count: entry.count, captions: entry.captions }))
+    .sort((left, right) => right.count - left.count);
+}
+
+export function mentionVendor(candidate: MentionCandidate): Vendor {
+  return {
+    username: candidate.username,
+    id: "",
+    fullName: null,
+    score: Math.min(candidate.count * 9, 90),
+    reasons: ["mentioned in " + candidate.count + " market caption(s)"],
+    postCount: 0,
+    totalLikes: 0,
+    sampleCaptions: candidate.captions,
+    booths: [],
+    hashtags: [],
+    details: null,
   };
 }
