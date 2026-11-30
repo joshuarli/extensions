@@ -121,7 +121,11 @@ function isVideoPost(item: Item): boolean {
 }
 
 export function parseSearchData(data: Record<string, unknown>, query: string): SearchPage {
-  const decoded = Schema.decodeUnknownOption(SerpSchema)(data[SEARCH_CONNECTION_KEY]);
+  const raw = data[SEARCH_CONNECTION_KEY];
+  if (raw === null) {
+    return { posts: [], cursor: null, hasNext: false, skippedVideos: 0, unrecognized: 0, recognized: true };
+  }
+  const decoded = Schema.decodeUnknownOption(SerpSchema)(raw);
   if (decoded._tag === "None") {
     return { posts: [], cursor: null, hasNext: false, skippedVideos: 0, unrecognized: 1, recognized: false };
   }

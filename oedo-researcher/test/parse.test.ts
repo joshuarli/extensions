@@ -34,6 +34,13 @@ describe("keyword search parsing", () => {
     expect(reparsed.posts[0]!.mentions).toContain("dealer");
   });
 
+  it("treats an explicit null result as an empty page", () => {
+    const page = parseSearchData({ xdt_fbsearch__top_serp_graphql: null }, "no results");
+    expect(page.recognized).toBe(true);
+    expect(page.posts).toHaveLength(0);
+    expect(page.hasNext).toBe(false);
+  });
+
   it("flags a changed search response instead of silently finishing", () => {
     const page = parseSearchData({ unexpected: true }, "oedo antique market");
     expect(page.recognized).toBe(false);
