@@ -51,7 +51,7 @@ describe("media repair", () => {
     } as unknown as InstagramClient;
 
     const result = await repairMedia(
-      { maxBytes: 0, maxImagesPerPost: 12, limit: 0, pauseMs: 0 },
+      { maxBytes: 0, maxImagesPerPost: 12, limit: 0 },
       { client, store, signal: new AbortController().signal, report: () => {}, pause: async () => {} },
     );
 
@@ -59,6 +59,7 @@ describe("media repair", () => {
     expect(result.downloaded).toBe(2);
     expect(result.refreshed).toBe(1);
     expect(result.remaining).toBe(0);
+    expect(result.failures).toHaveLength(0);
     expect(store.isDownloaded(store.imagePath("ABC123", 0))).toBe(true);
     expect(store.isDownloaded(store.imagePath("ABC123", 1))).toBe(true);
     expect(readFileSync(store.postsPath, "utf8")).toContain("fresh.jpg");

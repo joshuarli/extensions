@@ -42,7 +42,7 @@ const OPTIONS: readonly OptionSpec[] = [
   { name: "pause-ms", valueName: "N", fallback: "1200", description: "wait N ms between requests" },
   { name: "max-media-size", valueName: "SIZE", fallback: "0 = unlimited", description: "skip media over SIZE, e.g. 20MB" },
   { name: "rate-limit-retries", valueName: "N", fallback: "3", description: "retries after a 429 before parking" },
-  { name: "repair-limit", valueName: "N", fallback: "0 = all", description: "posts to check when repairing media" },
+  { name: "repair-limit", valueName: "N", fallback: "0", description: "posts to check when repairing media (0 = all)" },
   { name: "vendor-posts", valueName: "N", fallback: "0", description: "recent posts to scan per vendor (0 disables)" },
   { name: "vendor-limit", valueName: "N", fallback: "100", description: "vendor profiles to scan when --vendor-posts is set" },
   { name: "resume", description: "continue a parked job" },
@@ -191,7 +191,6 @@ export async function main(argv: readonly string[]): Promise<number> {
           maxBytes: parseSize(parsed),
           maxImagesPerPost: positive(parsed, "max-images"),
           limit: nonNegative(parsed, "repair-limit"),
-          pauseMs,
         }, {
           client,
           store,
@@ -200,6 +199,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           pause: (signal) => abortableSleep(pauseMs, signal),
         });
         process.stdout.write(`repair: checked ${result.checked}, downloaded ${result.downloaded}, refreshed ${result.refreshed}, failed ${result.failed}, posts still missing photos ${result.remaining}\n`);
+        for (const failure of result.failures) process.stderr.write(`repair failure ${failure.shortcode}: ${failure.message}\n`);
         return 0;
       } finally {
         await client.close();

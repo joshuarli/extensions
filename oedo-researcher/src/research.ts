@@ -193,10 +193,12 @@ function pageVariables(session: CapturedQuery, cursor: string | null, first: boo
 }
 
 class AdaptivePacer {
+  private readonly base: number;
   private current: number;
   private successes = 0;
 
-  constructor(private readonly base: number) {
+  constructor(base: number) {
+    this.base = base;
     this.current = base;
   }
 
