@@ -25,9 +25,10 @@ describe("keyword search parsing", () => {
     expect(photo!.images[0]!.width).toBeGreaterThan(0);
     expect(photo!.author.username).not.toBe("");
 
-    type TaggedFixture = { data: { xdt_fbsearch__top_serp_graphql: { edges: { node: { items: { caption: { text: string } }[] } }[] } } };
+    type TaggedFixture = { data: { xdt_fbsearch__top_serp_graphql: { edges: { node: { items?: { caption: { text: string } }[] } }[] } } };
     const tagged = JSON.parse(JSON.stringify(data)) as TaggedFixture;
-    tagged.data.xdt_fbsearch__top_serp_graphql.edges[0]!.node.items[0]!.caption.text += " #骨董市 @dealer";
+    const mediaEdge = tagged.data.xdt_fbsearch__top_serp_graphql.edges.find((edge) => (edge.node.items?.length ?? 0) > 0)!;
+    mediaEdge.node.items![0]!.caption.text += " #骨董市 @dealer";
     const reparsed = parseSearchData(tagged.data as unknown as Record<string, unknown>, "oedo antique market");
     expect(reparsed.posts[0]!.hashtags).toContain("骨董市");
     expect(reparsed.posts[0]!.mentions).toContain("dealer");

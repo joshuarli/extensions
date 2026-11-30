@@ -43,12 +43,12 @@ const ItemSchema = Schema.Struct({
 
 const SerpSchema = Schema.Struct({
   edges: Schema.Array(Schema.Struct({
-    node: Schema.Struct({ items: Schema.Array(Schema.Unknown) }),
+    node: Schema.Struct({ items: Schema.optional(Schema.Array(Schema.Unknown)) }),
   })),
-  page_info: Schema.Struct({
+  page_info: Schema.optional(Schema.Struct({
     has_next_page: Schema.Boolean,
     end_cursor: Schema.NullOr(Schema.String),
-  }),
+  })),
 });
 
 type Candidate = Schema.Schema.Type<typeof CandidateSchema>;
@@ -133,7 +133,7 @@ export function parseSearchData(data: Record<string, unknown>, query: string): S
   let unrecognized = 0;
 
   for (const edge of serp.edges) {
-    for (const raw of edge.node.items) {
+    for (const raw of edge.node.items ?? []) {
       const item = Schema.decodeUnknownOption(ItemSchema)(raw);
       if (item._tag === "None") {
         unrecognized++;
@@ -179,10 +179,11 @@ export function parseSearchData(data: Record<string, unknown>, query: string): S
       });
     }
   }
+  const pageInfo = serp.page_info ?? { has_next_page: false, end_cursor: null };
   return {
     posts,
-    cursor: serp.page_info.end_cursor,
-    hasNext: serp.page_info.has_next_page && serp.page_info.end_cursor !== null,
+    cursor: pageInfo.end_cursor,
+    hasNext: pageInfo.has_next_page && pageInfo.end_cursor !== null,
     skippedVideos,
     unrecognized,
     recognized: true,

@@ -4,6 +4,12 @@
       "edges": [
         {
           "node": {
+            "__typename": "XDTTopSerpHeaderUnit"
+          },
+          "cursor": null
+        },
+        {
+          "node": {
             "items": [
               {
                 "pk": "4040180749823026431",
