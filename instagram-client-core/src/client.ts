@@ -1,7 +1,9 @@
 import { Schema } from "effect";
+import type { Page } from "playwright";
 import { resolveBackend } from "../../instagram-archive-cli/src/backend.ts";
 import {
   connectInstagramPage,
+  isDetachedError,
   pageFetch,
   type FetchOutcome,
   type InstagramPageConnection,
@@ -229,13 +231,24 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     }
     return connection;
   }
+  async function onPage<T>(operation: (page: Page) => Promise<T>, requestSignal: AbortSignal): Promise<T> {
+    const run = (): Promise<T> => abortable(operation(requirePage().page), requestSignal);
+    try {
+      return await run();
+    } catch (error) {
+      if (requestSignal.aborted || connection === undefined || !isDetachedError(error)) throw error;
+      await connection.reattach();
+      return run();
+    }
+  }
   let session: InstagramSession;
   const deps: InstagramClientDeps = {
     cookies: options.dependencies?.cookies ?? (() => requirePage().cookies()),
-    navigate: options.dependencies?.navigate ?? (async (url) => {
-      await requirePage().page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    navigate: options.dependencies?.navigate ?? (async (url, requestSignal = signal) => {
+      await onPage((page) => page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 }).then(() => undefined), requestSignal);
     }),
-    pageText: options.dependencies?.pageText ?? (() => requirePage().page.evaluate(() => document.body.innerText)),
+    pageText: options.dependencies?.pageText ?? ((requestSignal = signal) =>
+      onPage((page) => page.evaluate(() => document.body.innerText), requestSignal)),
     onRequest: options.dependencies?.onRequest ?? ((listener) => {
       const forward = (request: { url(): string; method(): string; postData(): string | null }): void => {
         listener({
@@ -274,27 +287,27 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
         for (const code of codes) seen.add(code);
         stale = seen.size === before ? stale + 1 : 0;
         if (stale >= 8) break;
-        await requirePage().page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        await onPage((page) => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).then(() => undefined), requestSignal);
         await deps.sleep(500, requestSignal);
       }
       return [...seen];
     }),
-    postPage: options.dependencies?.postPage ?? (async (shortcode) => {
-      await deps.navigate("https://www.instagram.com/p/" + encodeURIComponent(shortcode) + "/");
-      const scripts = await requirePage().page.evaluate(() =>
-        Array.from(document.querySelectorAll("script[data-sjs]")).map((script) => script.textContent ?? ""));
+    postPage: options.dependencies?.postPage ?? (async (shortcode, requestSignal = signal) => {
+      await deps.navigate("https://www.instagram.com/p/" + encodeURIComponent(shortcode) + "/", requestSignal);
+      const scripts = await onPage((page) => page.evaluate(() =>
+        Array.from(document.querySelectorAll("script[data-sjs]")).map((script) => script.textContent ?? "")), requestSignal);
       const media = parsePostMedia(scripts, shortcode);
       if (media.length === 0) throw new PostMediaUnavailable(shortcode);
       return media;
     }),
-    runQuery: options.dependencies?.runQuery ?? (async (docId, variables, friendly) => {
-      const result = await requirePage().page.evaluate(
+    runQuery: options.dependencies?.runQuery ?? (async (docId, variables, friendly, requestSignal = signal) => {
+      const result = await onPage((page) => page.evaluate(
         ({ script, docId: id, variables: values, friendly: name }) => {
           const fn = new Function("return " + script)() as (d: string, v: unknown, f: string) => Promise<unknown>;
           return fn(id, values, name);
         },
         { script: QUERY_SCRIPT, docId, variables, friendly },
-      );
+      ), requestSignal);
       return result === undefined || result === null ? undefined : result as FetchOutcome;
     }),
     fetchBytes: options.dependencies?.fetchBytes ?? (async (url, maxBytes = 0, requestSignal = signal) => {
@@ -513,8 +526,8 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     session,
     operations: INSTAGRAM_OPERATIONS,
     navigate: (url, requestSignal = signal) => abortable(deps.navigate(url, requestSignal), requestSignal),
-    scrollToBottom: (requestSignal = signal) => abortable(
-      requirePage().page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).then(() => undefined),
+    scrollToBottom: (requestSignal = signal) => onPage(
+      (page) => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).then(() => undefined),
       requestSignal,
     ),
     observeRequests: deps.onRequest,

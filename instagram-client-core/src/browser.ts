@@ -4,6 +4,10 @@ import type { CookieInput } from "./session.ts";
 const INSTAGRAM_ORIGIN = "https://www.instagram.com/";
 const DETACHED = /Target page, context or browser has been closed|Execution context was destroyed|Navigation|Frame was detached/iu;
 
+export function isDetachedError(error: unknown): boolean {
+  return DETACHED.test(String(error));
+}
+
 export interface FetchOutcome {
   readonly status: number;
   readonly text: string;
