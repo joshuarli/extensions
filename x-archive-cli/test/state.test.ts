@@ -12,17 +12,18 @@ afterEach(() => keys.forEach((key, i) => { const value = original[i]; if (value 
 
 it("resolves explicit and default state and download locations", () => {
   for (const key of keys) delete process.env[key];
-  process.env["DL_ROOT"] = "/shared";
   expect(stateRoot()).toBe(join(homedir(), ".local", "state", "x-archive"));
-  expect(downloadsRoot()).toBe(join(homedir(), ".local", "share", "x", "downloads"));
+  expect(downloadsRoot()).toBe(join(homedir(), ".local", "share", "dl", "x"));
+  process.env["DL_ROOT"] = "/shared";
+  expect(downloadsRoot()).toBe("/shared/x");
   process.env["XDG_STATE_HOME"] = "/state-xdg";
   process.env["XDG_DATA_HOME"] = "/data-xdg";
   expect(stateRoot()).toBe("/state-xdg/x-archive");
-  expect(downloadsRoot()).toBe("/data-xdg/x/downloads");
+  expect(downloadsRoot()).toBe("/shared/x");
   process.env["X_ARCHIVE_STATE"] = "";
   process.env["X_ARCHIVE_DOWNLOADS"] = "";
   expect(stateRoot()).toBe("x-archive");
-  expect(downloadsRoot()).toBe("/data-xdg/x/downloads");
+  expect(downloadsRoot()).toBe("/shared/x");
   process.env["X_ARCHIVE_STATE"] = "/state-override";
   process.env["X_ARCHIVE_DOWNLOADS"] = "/downloads-override";
   expect(storeDir("123")).toBe("/state-override/x-archive/stores/123");

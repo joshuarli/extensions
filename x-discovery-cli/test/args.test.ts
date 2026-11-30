@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseArgs, UsageError } from "../src/args.ts";
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("parseArgs", () => {
   it("defaults collect to Helium, home-for-you, 20 pages and the data directory", () => {
@@ -10,6 +12,15 @@ describe("parseArgs", () => {
     expect(command.args.feed).toBe("home-for-you");
     expect(command.args.maxPages).toBe(20);
     expect(command.args.outDir.endsWith("/x/discovery/movies")).toBe(true);
+  });
+
+  it("prefers an explicit output over the discovery override and shared root", () => {
+    vi.stubEnv("X_DISCOVERY_OUT", undefined);
+    vi.stubEnv("DL_ROOT", "/shared");
+    expect(parseArgs(["collect"])).toMatchObject({ args: { outDir: "/shared/x/discovery/movies" } });
+    vi.stubEnv("X_DISCOVERY_OUT", "/discovery");
+    expect(parseArgs(["collect", "--project", "other"])).toMatchObject({ args: { outDir: "/discovery" } });
+    expect(parseArgs(["collect", "--out", "/explicit"])).toMatchObject({ args: { outDir: "/explicit" } });
   });
 
   it("accepts explicit options and the link check flag", () => {

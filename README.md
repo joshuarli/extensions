@@ -25,21 +25,22 @@ ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
 | [`dl chatgpt`](chatgpt-archive-cli/README.md) | Archive ChatGPT conversations | `$DL_ROOT/chatgpt` |
 | [`dl ig`](instagram-archive-cli/README.md) | Archive Instagram posts, reels, and saved collections | `$DL_ROOT/ig` |
 | [`dl onefile`](onefile-cli/README.md) | Save pages as self-extracting HTML archives | `$DL_ROOT/onefile` |
-| [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and profiles | `~/.local/share/x/downloads` |
-| [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `~/.local/share/x/discovery/<project>` |
+| [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and profiles | `$DL_ROOT/x` |
+| [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `$DL_ROOT/x/discovery/<project>` |
 | [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
 | [`dl youtube`](youtube-transcript-cli/README.md) | Fetch YouTube transcripts or subtitles | stdout |
 
 Set `DL_ROOT` to change the default `~/.local/share/dl`. An explicit `--out`
 takes precedence over command-specific environment overrides, which take
-precedence over the shared root. X archive and discovery keep their existing
-paths and overrides while active downloads finish.
+precedence over the shared root.
 
 To move an existing archive, stop its writers and ensure the destination is
-absent. Move the old `chatgpt-archive/downloads` directory to `dl/chatgpt` and
-the old `instagram-archive` directory to `dl/ig` under `~/.local/share`.
-Move an existing `onefile` directory to `dl/onefile`. Use the configured
-root as the destination if you set `DL_ROOT`.
+absent. Under `~/.local/share`, move the old `chatgpt-archive/downloads`
+directory to `dl/chatgpt`, `instagram-archive` to `dl/ig`, `x/downloads` to
+`dl/x`, and `x/discovery` to `dl/x/discovery`. Move an existing `onefile`
+directory to `dl/onefile`. Use the configured root as the destination if you
+set `DL_ROOT`. X's state under `~/.local/state/x-archive` stays put.
+`XDG_DATA_HOME` no longer selects either X output path; set `DL_ROOT` instead.
 
 ## Install
 

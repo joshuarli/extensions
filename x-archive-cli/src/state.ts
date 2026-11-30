@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
+import { downloadRoot } from "../../lib/download-root.ts";
 
 export function stateRoot(): string {
   const base = process.env["X_ARCHIVE_STATE"] ?? process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state");
@@ -22,8 +23,7 @@ export function credentialsCachePath(): string {
 
 export function downloadsRoot(): string {
   if (process.env["X_ARCHIVE_DOWNLOADS"]) return process.env["X_ARCHIVE_DOWNLOADS"];
-  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
-  return join(base, "x", "downloads");
+  return join(downloadRoot(), "x");
 }
 
 function hasErrorCode(error: unknown, code: string): boolean {

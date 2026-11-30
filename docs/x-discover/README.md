@@ -2,7 +2,7 @@
 
 Each discovery category is an isolated project. The checked-in project files live in `x-discovery-core/projects/<id>.json` and define the topic terms, negative patterns, resource hosts, ledger path, and cache version for that category. The `movies` project finds arthouse and rare-film posts; add another JSON file to discover a different category without changing the SDK.
 
-Outputs are isolated too: `~/.local/share/x/discovery/<project>/` holds the SQLite store, `topics.json`, `links.json`, `accounts.json`, and `candidates.json` for that project. Caches are keyed by the project version and an algorithm version, so changing one project's terms does not invalidate another's work, and a corrected post or a changed author attribution invalidates a stale derivation.
+Outputs are isolated too: `$DL_ROOT/x/discovery/<project>/` (`~/.local/share/dl/x/discovery/<project>/` by default) holds the SQLite store, `topics.json`, `links.json`, `accounts.json`, and `candidates.json` for that project. Caches are keyed by the project version and an algorithm version, so changing one project's terms does not invalidate another's work, and a corrected post or a changed author attribution invalidates a stale derivation.
 
 ## What is finished and what is not
 

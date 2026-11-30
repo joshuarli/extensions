@@ -25,4 +25,4 @@ The parser accounts for every timeline entry. Posts, cursors, promoted items, un
 
 Press Ctrl-C to stop after the current page. The exit code is 130; a second Ctrl-C forces exit. Saved pages, appearances, and checkpoints are kept. A new scheduled run starts at the head of the feed rather than treating an all-known page as proof the feed is exhausted.
 
-`--out DIR` selects the output directory (default `~/.local/share/x/discovery`, or `X_DISCOVERY_OUT`). `--cdp-url`, `--backend`, and `--session` select the browser session.
+`--out DIR` selects the output directory (default `$DL_ROOT/x/discovery/<project>`, or `X_DISCOVERY_OUT`). `--cdp-url`, `--backend`, and `--session` select the browser session.

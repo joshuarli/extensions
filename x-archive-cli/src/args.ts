@@ -26,10 +26,9 @@ Options:
   --export-only   skip collection; rebuild JSON/media/render from saved data
   --collect-only  collect only; do not export
   --no-context    skip fetching strangers' ancestor posts for threads (saves time on large backfills)
-  --out DIR       downloads root (default: ~/.local/share/x/downloads,
-                  or X_ARCHIVE_DOWNLOADS / XDG_DATA_HOME). Bookmarks, likes
-                  and social export under DIR/<your-handle>/; a profile
-                  exports to DIR/<handle> and is updated in place
+  --out DIR       downloads root (default: $DL_ROOT/x, or X_ARCHIVE_DOWNLOADS).
+                  Bookmarks, likes and social export under DIR/<your-handle>/;
+                  a profile exports to DIR/<handle> and is updated in place
   --no-render     skip rendering archive.html
   --offline       render from saved files only; --export-only is always offline
   --max-media-size SIZE

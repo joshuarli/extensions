@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MAX_MEDIA_BYTES, parseArgs, parseMaxMediaSize, USAGE } from "../src/args.ts";
 import { downloadsRoot } from "../src/state.ts";
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("x arguments", () => {
   it("returns help and version commands", () => {
@@ -52,6 +54,15 @@ describe("x arguments", () => {
       maxMediaBytes: 16 * 1024 * 1024,
     } } });
     expect(DEFAULT_MAX_MEDIA_BYTES).toBe(16 * 1024 * 1024);
+  });
+
+  it("prefers an explicit output over the archive override and shared root", () => {
+    vi.stubEnv("X_ARCHIVE_DOWNLOADS", undefined);
+    vi.stubEnv("DL_ROOT", "/shared");
+    expect(parseArgs(["download", "self"])).toMatchObject({ args: { options: { outRoot: "/shared/x" } } });
+    vi.stubEnv("X_ARCHIVE_DOWNLOADS", "/archive");
+    expect(parseArgs(["download", "self"])).toMatchObject({ args: { options: { outRoot: "/archive" } } });
+    expect(parseArgs(["download", "self", "--out", "/explicit"])).toMatchObject({ args: { options: { outRoot: "/explicit" } } });
   });
 
   it("parses media size units and zero", () => {

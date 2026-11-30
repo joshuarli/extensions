@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
+import { downloadRoot } from "../../lib/download-root.ts";
 
 export { UsageError };
 
@@ -28,7 +28,7 @@ Options:
   --backend NAME  helium or bctl
   --session NAME  bctl session name
   --max-pages N   page budget per run (default 20)
-  --out DIR       output directory (default ~/.local/share/x/discovery, or X_DISCOVERY_OUT)
+  --out DIR       output directory (default $DL_ROOT/x/discovery/<project>, or X_DISCOVERY_OUT)
   --check-links   probe up to three resource links per derivation
   --dry-run       report follow decisions without following
   --handles a,b   comma-separated account handles for enrich and follow
@@ -66,8 +66,7 @@ export type Command =
 
 function defaultOutDir(project: string): string {
   if (process.env["X_DISCOVERY_OUT"]) return process.env["X_DISCOVERY_OUT"];
-  const base = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
-  return join(base, "x", "discovery", project);
+  return join(downloadRoot(), "x", "discovery", project);
 }
 
 export function parseArgs(argv: readonly string[]): Command {

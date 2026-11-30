@@ -25,23 +25,23 @@ pnpm dl x download self --no-render     # skip archive.html
 pnpm dl x download self --offline       # render from saved files only
 pnpm dl x download self --collect-only  # collect only
 pnpm dl x download cleanjpg --max-media-size=0   # no media size limit
-pnpm dl x download token___garden --out=/path   # downloads root (default ~/.local/share/x/downloads)
+pnpm dl x download token___garden --out=/path   # downloads root (default $DL_ROOT/x)
 ```
 
 Targets are processed serially in the order given; a failure stops the run, and
 re-running resumes each target from its saved checkpoint.
 
 `x download self` also writes your following and followers lists to
-`~/.local/share/x/downloads/<your-handle>/social-<date>/following.json` and `followers.json`.
+`$DL_ROOT/x/<your-handle>/social-<date>/following.json` and `followers.json`.
 Each file records the account id, capture time and the observed user ids,
 handles and names. The lists are re-observed from x.com when their query IDs
 are missing or rejected, so a rotated GraphQL operation does not silently
 produce an empty file. `x lists` saves only the two lists without re-running
 bookmarks or likes.
 
-`x` writes exports to a well-known root, `~/.local/share/x/downloads`
-(`X_ARCHIVE_DOWNLOADS` or `XDG_DATA_HOME` override it; `--out=DIR` sets it
-per run). A self export writes `<root>/<your-handle>/bookmarks-<date>/` and
+`x` writes exports to a well-known root, `$DL_ROOT/x`
+(`~/.local/share/dl/x` by default; `X_ARCHIVE_DOWNLOADS` or `--out=DIR`
+overrides it). A self export writes `<root>/<your-handle>/bookmarks-<date>/` and
 `<root>/<your-handle>/likes-<date>/`; existing flat self folders are moved
 under the handle on the first run. A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts
@@ -82,7 +82,7 @@ retained either way.
   reachable CDP browser is required; cached credentials are used only when
   the browser cannot be reached.
 - **Store**: a profile archive is a SQLite database,
-  `~/.local/share/x/downloads/<handle>/archive.db`, holding every observed
+  `$DL_ROOT/x/<handle>/archive.db`, holding every observed
   post (merged by tweet id), the per-timeline scan state, and the learned
   profile — the resumability state travels with the folder. Bookmarks and
   likes keep a cumulative filesystem store under

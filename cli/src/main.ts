@@ -23,7 +23,7 @@ Commands:
 ${Object.entries(COMMANDS).map(([name, command]) => `  ${name.padEnd(8)} ${command.description}`).join("\n")}
   help     show this help
 
-DL_ROOT sets the download root for chatgpt, ig, and onefile (default ~/.local/share/dl).
+DL_ROOT sets the download root for chatgpt, ig, onefile, and x (default ~/.local/share/dl).
 
 Run \`dl <command> --help\` for a command's options.
 `;
