@@ -1,6 +1,7 @@
 import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
 import { main as hnMain } from "../../hackernews-archive-cli/src/main.ts";
 import { main as instagramMain } from "../../instagram-archive-cli/src/main.ts";
+import { main as oedoMain } from "../../oedo-researcher/src/cli.ts";
 import { main as onefileMain } from "../../onefile-cli/src/main.ts";
 import { main as xMain } from "../../x-archive-cli/src/main.ts";
 import { main as youtubeMain } from "../../youtube-transcript-cli/src/main.ts";
@@ -11,6 +12,7 @@ const COMMANDS: Record<string, { description: string; run: (argv: readonly strin
   youtube: { description: "fetch a YouTube transcript or SRT", run: youtubeMain },
   chatgpt: { description: "archive ChatGPT conversations", run: chatgptMain },
   ig: { description: "archive Instagram posts, reels and saved collections", run: instagramMain },
+  oedo: { description: "research Oedo Antique Market photos and vendors", run: oedoMain },
   hn: { description: "archive a Hacker News discussion", run: hnMain },
 };
 
