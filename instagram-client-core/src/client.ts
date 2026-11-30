@@ -372,8 +372,9 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
         continue;
       }
       if (outcome.status === 429) {
+        const retryAfterMs = Math.round(retryAfterSeconds(outcome.retryAfter) * 1000);
         throw new InstagramRequestFailure("rate_limit",
-          "Instagram rate limited " + operation + ". Retry after " + retryAfterSeconds(outcome.retryAfter) + "s.", operation);
+          "Instagram rate limited " + operation + ". Retry after " + Math.round(retryAfterMs / 1000) + "s.", operation, retryAfterMs);
       }
       if (outcome.status === 401 || outcome.status === 403) {
         throw new InstagramRequestFailure("auth", "Instagram rejected the session for " + operation + ".", operation);
@@ -448,7 +449,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
 
   function connectionPage(outcome: FetchOutcome, operation: string, connectionKey: string): ProfilePostsPage {
     if (outcome.status === 429) {
-      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
+      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation, 60_000);
     }
     let value: unknown;
     try {
@@ -463,7 +464,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
       throw new InstagramRequestFailure("shape", "Instagram " + operation + " returned an unrecognized response.", operation);
     }
     if (payload.status === 429) {
-      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation);
+      throw new InstagramRequestFailure("rate_limit", "Instagram rate limited " + operation + ".", operation, 60_000);
     }
     if (payload.status !== 200) {
       const detail = (payload.errors ?? []).map(errorMessage)

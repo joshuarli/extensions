@@ -33,6 +33,13 @@ describe("keyword search parsing", () => {
     expect(reparsed.posts[0]!.mentions).toContain("dealer");
   });
 
+  it("flags a changed search response instead of silently finishing", () => {
+    const page = parseSearchData({ unexpected: true }, "oedo antique market");
+    expect(page.recognized).toBe(false);
+    expect(page.posts).toHaveLength(0);
+    expect(page.hasNext).toBe(false);
+  });
+
   it("decodes the vendor profile query", () => {
     const data = fixture("profile.json") as Record<string, unknown>;
     const profile = parseProfileData(data["data"] as Record<string, unknown>);

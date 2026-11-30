@@ -10,6 +10,7 @@ import {
   KEYWORD_INITIAL_QUERY,
   KEYWORD_PAGINATION_QUERY,
   PROFILE_PAGE_QUERY,
+  SEARCH_CONNECTION_KEY,
   extractHashtags,
   extractMentions,
   parseProfileData,
@@ -89,6 +90,7 @@ export interface ResearchOptions {
   readonly maxImagesPerPost: number;
   readonly pauseMs: number;
   readonly maxBytes: number;
+  readonly rateLimitRetries: number;
   readonly resume: boolean;
   readonly extend: boolean;
   readonly vendorPosts: number;
@@ -190,14 +192,65 @@ function pageVariables(session: CapturedQuery, cursor: string | null, first: boo
   return variables;
 }
 
+class AdaptivePacer {
+  private current: number;
+  private successes = 0;
+
+  constructor(private readonly base: number) {
+    this.current = base;
+  }
+
+  get delay(): number {
+    return this.current;
+  }
+
+  onRateLimit(retryAfterMs?: number): void {
+    this.successes = 0;
+    this.current = Math.min(300_000, Math.max(this.current * 2, retryAfterMs ?? 0));
+  }
+
+  onSuccess(): void {
+    this.successes++;
+    if (this.successes >= 20) {
+      this.successes = 0;
+      this.current = Math.max(this.base, Math.floor(this.current * 0.8));
+    }
+  }
+}
+
+async function retryRateLimit<T>(
+  operation: () => Promise<T>,
+  pacer: AdaptivePacer,
+  retries: number,
+  signal: AbortSignal,
+  report: (message: string) => void,
+): Promise<T> {
+  for (let attempt = 0;; attempt++) {
+    try {
+      const value = await operation();
+      pacer.onSuccess();
+      return value;
+    } catch (error) {
+      if (error instanceof InstagramRequestFailure && error.kind === "rate_limit" && attempt < retries) {
+        pacer.onRateLimit(error.retryAfterMs);
+        report("rate limited; waiting " + Math.round(pacer.delay / 1000) + "s");
+        await abortableSleep(pacer.delay, signal);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 async function scanVendorProfiles(
   options: ResearchOptions,
   deps: ResearchDeps,
   vendors: readonly Vendor[],
+  pacer: AdaptivePacer,
 ): Promise<{ readonly added: number; readonly images: number; readonly scanned: number }> {
   const { client, store, signal, report, onImage } = deps;
   const known = new Set(store.loadPosts().map((post) => post.shortcode));
-  const pause = (): Promise<void> => abortableSleep(options.pauseMs, signal);
+  const pause = (): Promise<void> => abortableSleep(pacer.delay, signal);
   let added = 0;
   let images = 0;
   const targets = vendors.slice(0, options.vendorLimit);
@@ -207,7 +260,7 @@ async function scanVendorProfiles(
     report("vendor feed: @" + vendor.username);
     let session;
     try {
-      session = await client.openProfile(vendor.username, signal);
+      session = await retryRateLimit(() => client.openProfile(vendor.username, signal), pacer, options.rateLimitRetries, signal, report);
     } catch (error) {
       if (error instanceof InstagramRequestFailure && error.kind !== "unrecognized" && error.kind !== "shape") throw error;
       report("could not open @" + vendor.username + ": " + String(error));
@@ -217,7 +270,7 @@ async function scanVendorProfiles(
     let fetched = 0;
     while (fetched < options.vendorPosts) {
       if (signal.aborted) break;
-      const page = await client.profilePage(session, cursor, signal);
+      const page = await retryRateLimit(() => client.profilePage(session, cursor, signal), pacer, options.rateLimitRetries, signal, report);
       if (page.posts.length === 0) break;
       for (const raw of page.posts) {
         if (fetched >= options.vendorPosts || signal.aborted) break;
@@ -285,7 +338,8 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
     store.saveState(state);
   }
   const known = new Set(store.loadPosts().map((post) => post.shortcode));
-  const pause = (): Promise<void> => abortableSleep(options.pauseMs, signal);
+  const pacer = new AdaptivePacer(options.pauseMs);
+  const pause = (): Promise<void> => abortableSleep(pacer.delay, signal);
   let images = state.images;
   let skippedVideos = state.skippedVideos;
   let posts = known.size;
@@ -298,29 +352,51 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
       continue;
     }
     report("searching: " + query);
-    const session = await captureKeywordSession(client, query, signal, report);
-    const pagination = session.pagination;
+    let session = await captureKeywordSession(client, query, signal, report);
     let cursor = prior?.cursor ?? null;
     let pageNumber = prior?.pages ?? 0;
 
     for (;;) {
       if (signal.aborted) break;
       const first = cursor === null;
-      const active = first ? session.initial : pagination;
+      let active = first ? session.initial : session.pagination;
       if (active === undefined) {
         report("no pagination query for " + query + "; stopping this query");
         state.queries[query] = { cursor, pages: pageNumber, done: true };
         store.saveState(state);
         break;
       }
-      const data = await client.query(
-        active.docId,
-        pageVariables(active, cursor, first),
-        active.friendly,
-        "keyword.search",
-        signal,
-      );
+      let data: Record<string, unknown>;
+      try {
+        data = await retryRateLimit(
+          () => client.query(active!.docId, pageVariables(active!, cursor, first), active!.friendly, "keyword.search", signal),
+          pacer,
+          options.rateLimitRetries,
+          signal,
+          report,
+        );
+      } catch (error) {
+        if (first || !(error instanceof InstagramRequestFailure) || error.kind === "stopped" || error.kind === "rate_limit") throw error;
+        report("re-capturing search session for " + query + " after: " + error.message);
+        session = await captureKeywordSession(client, query, signal, report);
+        active = first ? session.initial : session.pagination;
+        if (active === undefined) throw error;
+        data = await retryRateLimit(
+          () => client.query(active!.docId, pageVariables(active!, cursor, first), active!.friendly, "keyword.search", signal),
+          pacer,
+          options.rateLimitRetries,
+          signal,
+          report,
+        );
+      }
       const page = parseSearchData(data, query);
+      if (!page.recognized) {
+        throw new InstagramRequestFailure(
+          "shape",
+          "Instagram keyword search returned no " + SEARCH_CONNECTION_KEY + "; the response shape may have changed. Progress is saved.",
+          "keyword.search",
+        );
+      }
       skippedVideos += page.skippedVideos;
       let fresh = 0;
       for (const post of page.posts) {
@@ -410,7 +486,7 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
   }
 
   if (options.vendorPosts > 0 && vendors.length > 0 && !signal.aborted) {
-    const scan = await scanVendorProfiles(options, deps, vendors);
+    const scan = await scanVendorProfiles(options, deps, vendors, pacer);
     images += scan.images;
     report("vendor feeds: " + scan.added + " new posts from " + scan.scanned + " vendors");
     allPosts = store.loadPosts();

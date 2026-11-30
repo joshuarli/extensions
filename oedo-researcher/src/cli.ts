@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { UsageError, createInterruptController, dieBySignal, parseCliArgs, type ArgSchema } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import { downloadRoot } from "../../lib/download-root.ts";
-import { connectInstagram, InstagramRequestFailure } from "../../instagram-client-core/src/index.ts";
+import { abortableSleep, connectInstagram, InstagramRequestFailure } from "../../instagram-client-core/src/index.ts";
 import { renderSite } from "./render.ts";
+import { repairMedia } from "./repair.ts";
 import { DEFAULT_QUERIES, parkJob, runResearch, type ResearchOptions } from "./research.ts";
 import { decodeJob } from "./schema.ts";
 import { writeAtomic, ResearchStore } from "./store.ts";
@@ -26,6 +27,7 @@ interface CommandSpec {
 const COMMANDS: readonly CommandSpec[] = [
   { name: "research", description: "search Instagram for market photos and rank vendors", example: "dl oedo research --limit-posts 3000 --limit-vendors 50" },
   { name: "build", description: "regenerate the gallery and vendor pages from stored data", example: "dl oedo build --out ./oedo-researcher" },
+  { name: "repair", description: "re-download missing photos and refresh expired media URLs", example: "dl oedo repair --out ./oedo-researcher" },
   { name: "stats", description: "print counts and output paths", example: "dl oedo stats --out ./oedo-researcher" },
 ];
 
@@ -39,6 +41,8 @@ const OPTIONS: readonly OptionSpec[] = [
   { name: "max-images", valueName: "N", fallback: "12", description: "maximum photos per carousel post" },
   { name: "pause-ms", valueName: "N", fallback: "1200", description: "wait N ms between requests" },
   { name: "max-media-size", valueName: "SIZE", fallback: "0 = unlimited", description: "skip media over SIZE, e.g. 20MB" },
+  { name: "rate-limit-retries", valueName: "N", fallback: "3", description: "retries after a 429 before parking" },
+  { name: "repair-limit", valueName: "N", fallback: "0 = all", description: "posts to check when repairing media" },
   { name: "vendor-posts", valueName: "N", fallback: "0", description: "recent posts to scan per vendor (0 disables)" },
   { name: "vendor-limit", valueName: "N", fallback: "100", description: "vendor profiles to scan when --vendor-posts is set" },
   { name: "resume", description: "continue a parked job" },
@@ -171,6 +175,37 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
 
+    if (command.name === "repair") {
+      store.init();
+      releaseLock = store.acquireLock();
+      const pauseMs = nonNegative(parsed, "pause-ms");
+      const client = await connectInstagram({
+        backend: value("backend", parsed),
+        session: value("session", parsed),
+        cdpUrl: value("cdp-url", parsed),
+        signal: interrupt.signal,
+        onStatus: (message) => process.stderr.write(message + "\n"),
+      });
+      try {
+        const result = await repairMedia({
+          maxBytes: parseSize(parsed),
+          maxImagesPerPost: positive(parsed, "max-images"),
+          limit: nonNegative(parsed, "repair-limit"),
+          pauseMs,
+        }, {
+          client,
+          store,
+          signal: interrupt.signal,
+          report: (message) => process.stderr.write(message + "\n"),
+          pause: (signal) => abortableSleep(pauseMs, signal),
+        });
+        process.stdout.write(`repair: checked ${result.checked}, downloaded ${result.downloaded}, refreshed ${result.refreshed}, failed ${result.failed}, posts still missing photos ${result.remaining}\n`);
+        return 0;
+      } finally {
+        await client.close();
+      }
+    }
+
     let job: JobRecord | undefined;
     if (statSyncSafe(store.jobPath) !== null) {
       let value: unknown;
@@ -201,6 +236,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       maxImagesPerPost: positive(parsed, "max-images"),
       pauseMs: nonNegative(parsed, "pause-ms"),
       maxBytes: parseSize(parsed),
+      rateLimitRetries: nonNegative(parsed, "rate-limit-retries"),
       resume: parsed.flags.has("resume"),
       extend: parsed.flags.has("extend"),
       vendorPosts: nonNegative(parsed, "vendor-posts"),

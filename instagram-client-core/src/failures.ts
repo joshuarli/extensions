@@ -17,9 +17,12 @@ export class InstagramRequestFailure extends Schema.TaggedError<InstagramRequest
   kind: FailureKindSchema,
   message: Schema.String,
   operation: Schema.String,
+  retryAfterMs: Schema.optional(Schema.Number),
 }) {
-  constructor(kind: InstagramFailureKind, message: string, operation: string) {
-    super({ kind, message, operation });
+  constructor(kind: InstagramFailureKind, message: string, operation: string, retryAfterMs?: number) {
+    super(retryAfterMs === undefined
+      ? { kind, message, operation }
+      : { kind, message, operation, retryAfterMs });
   }
 }
 

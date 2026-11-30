@@ -9,6 +9,7 @@ or market dealers.
 
 ```
 DL_ROOT=/Volumes/Sync/dl-oedo-campaign pnpm dl oedo research [options]
+pnpm dl oedo repair [options]
 pnpm dl oedo stats --out DIR
 pnpm dl oedo build --out DIR
 ```
@@ -29,6 +30,8 @@ Useful options:
 | `--max-images N` | Photos per carousel post (default 12). |
 | `--pause-ms N` | Delay between posts and pages (default 1200). |
 | `--max-media-size SIZE` | Skip individual files above SIZE (default unlimited). |
+| `--rate-limit-retries N` | Retry a 429 after its `Retry-After` hint before parking (default 3). |
+| `--repair-limit N` | Posts to check with `repair` (default all). |
 | `--vendor-posts N` | Scan N recent posts from each vendor's profile (0 disables). |
 | `--vendor-limit N` | How many vendor profiles to scan (default 100). |
 | `--resume` | Continue a parked job after a rate limit or checkpoint. |
@@ -57,6 +60,19 @@ checkpoint, or account warning parks the job in `job.json`; re-run with
 - `vendors.html` — ranked vendor/shop table with category and follower counts.
 - `vendors.md` — the same vendor directory as Markdown.
 - `state.json` — per-query cursors and counters for resume.
+
+## Resilience
+
+- Pacing adapts: the delay doubles after a rate limit, honors the server's
+  `Retry-After` hint, and decays back toward `--pause-ms` after sustained
+  success. A 429 is retried up to `--rate-limit-retries` before parking.
+- A failed page re-captures the search session once and retries from the same
+  cursor; a changed search response shape parks the job with a clear message
+  instead of silently finishing a query.
+- `repair` walks stored posts, re-downloads missing photos, and refreshes
+  expired media URLs by re-reading the post page, so transient download
+  failures are recoverable without re-scraping.
+- `run.lock` stops two research runs from clobbering the same archive.
 
 ## How it works
 

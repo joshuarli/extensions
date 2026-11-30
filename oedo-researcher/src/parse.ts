@@ -60,6 +60,7 @@ export interface SearchPage {
   readonly hasNext: boolean;
   readonly skippedVideos: number;
   readonly unrecognized: number;
+  readonly recognized: boolean;
 }
 
 function best(candidates: readonly Candidate[]): ImageRef | null {
@@ -121,7 +122,9 @@ function isVideoPost(item: Item): boolean {
 
 export function parseSearchData(data: Record<string, unknown>, query: string): SearchPage {
   const decoded = Schema.decodeUnknownOption(SerpSchema)(data[SEARCH_CONNECTION_KEY]);
-  if (decoded._tag === "None") return { posts: [], cursor: null, hasNext: false, skippedVideos: 0, unrecognized: 1 };
+  if (decoded._tag === "None") {
+    return { posts: [], cursor: null, hasNext: false, skippedVideos: 0, unrecognized: 1, recognized: false };
+  }
 
   const serp = decoded.value;
   const posts: ResearchPost[] = [];
@@ -182,6 +185,7 @@ export function parseSearchData(data: Record<string, unknown>, query: string): S
     hasNext: serp.page_info.has_next_page && serp.page_info.end_cursor !== null,
     skippedVideos,
     unrecognized,
+    recognized: true,
   };
 }
 
