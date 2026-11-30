@@ -54,7 +54,8 @@ checkpoint, or account warning parks the job in `job.json`; re-run with
 - `vendors.jsonl` — ranked accounts with a score, evidence, profile biography,
   website, business status and follower count.
 - `index.html` — browsable, filterable photo gallery.
-- `vendors.html` — ranked vendor/shop table.
+- `vendors.html` — ranked vendor/shop table with category and follower counts.
+- `vendors.md` — the same vendor directory as Markdown.
 - `state.json` — per-query cursors and counters for resume.
 
 ## How it works

@@ -63,7 +63,9 @@ export function renderSite(store: ResearchStore, posts: readonly ResearchPost[],
       ? ""
       : `<a href="${escapeHtml(website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(website)}</a>`;
     const bio = escapeHtml((details?.biography ?? "").replace(/\s+/gu, " ").slice(0, 260));
-    return `<tr><td>${index + 1}</td><td><a href="https://www.instagram.com/${encodeURIComponent(vendor.username)}/" target="_blank" rel="noopener">@${escapeHtml(vendor.username)}</a><div class="bio">${escapeHtml(vendor.fullName ?? "")}</div></td><td>${vendor.score}</td><td>${vendor.postCount}</td><td>${escapeHtml(vendor.booths.join(", "))}</td><td>${site}<div class="bio">${bio}</div></td></tr>`;
+    const category = escapeHtml(details?.category ?? "");
+    const followers = details === null || details.followerCount === 0 ? "" : details.followerCount.toLocaleString("en-US");
+    return `<tr><td>${index + 1}</td><td><a href="https://www.instagram.com/${encodeURIComponent(vendor.username)}/" target="_blank" rel="noopener">@${escapeHtml(vendor.username)}</a><div class="bio">${escapeHtml(vendor.fullName ?? "")}</div></td><td>${vendor.score}</td><td>${vendor.postCount}</td><td>${escapeHtml(vendor.booths.join(", "))}</td><td>${category}</td><td>${followers}</td><td>${site}<div class="bio">${bio}</div></td></tr>`;
   }).join("\n");
 
   const indexHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Oedo Antique Market — photo research</title><style>${STYLE}</style></head><body>
@@ -81,12 +83,27 @@ filter.addEventListener('input', () => {
 
   const vendorsHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Oedo Antique Market — vendors</title><style>${STYLE}</style></head><body>
 <header><h1>Oedo Antique Market — vendors &amp; antique shops</h1><p class="meta"><a href="index.html">Photo gallery</a> · ${vendors.length} ranked accounts</p></header>
-<table><thead><tr><th>#</th><th>Account</th><th>Score</th><th>Posts</th><th>Stall</th><th>Business details</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>#</th><th>Account</th><th>Score</th><th>Posts</th><th>Stall</th><th>Category</th><th>Followers</th><th>Business details</th></tr></thead><tbody>${rows}</tbody></table>
 </body></html>\n`;
+
+  const markdown = [
+    "# Oedo Antique Market vendors",
+    "",
+    "| # | Account | Name | Score | Posts | Stall | Category | Followers | Website |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...vendors.map((vendor, index) => {
+      const details = vendor.details;
+      const website = safeHttpUrl(details?.externalUrl) ?? "";
+      return `| ${index + 1} | @${vendor.username} | ${(vendor.fullName ?? "").replace(/\|/gu, "\\|")} | ${vendor.score} | ${vendor.postCount} | ${vendor.booths.join(", ")} | ${details?.category ?? ""} | ${details?.followerCount ?? ""} | ${website} |`;
+    }),
+    "",
+  ].join("\n");
 
   const indexPath = join(store.root, "index.html");
   const vendorsPath = join(store.root, "vendors.html");
+  const vendorsMarkdownPath = join(store.root, "vendors.md");
   writeFileSync(indexPath, indexHtml);
   writeFileSync(vendorsPath, vendorsHtml);
+  writeFileSync(vendorsMarkdownPath, markdown);
   return { indexPath, vendorsPath };
 }
