@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { explodeArchive } from "../../onefile-core/src/explode.ts";
 import { extractStoredEntry, readStoredArchive } from "../../onefile-core/src/zip.ts";
 import { help, outputDirectory, parseArgs } from "../src/args.ts";
 import { explode, explodedName } from "../src/explode.ts";
 import { main } from "../src/main.ts";
+import { repack, repackedFilename } from "../src/repack.ts";
 import { assembleCapture } from "../src/save.ts";
 
 describe("onefile arguments", () => {
@@ -35,6 +37,16 @@ describe("onefile arguments", () => {
       options: { out: "/exports" },
     });
     expect(() => parseArgs(["explode"], {})).toThrow();
+  });
+  it("parses the repack command and its portable flag", () => {
+    expect(parseArgs(["repack", "saved/Example.u.zip.html"], {})).toEqual({
+      kind: "repack",
+      options: { archive: resolve("saved/Example.u.zip.html"), out: resolve("saved"), portable: false },
+    });
+    expect(parseArgs(["repack", "Example.u.zip.html", "--portable", "--out", "/exports"], {})).toMatchObject({
+      options: { portable: true, out: "/exports" },
+    });
+    expect(() => parseArgs(["repack"], {})).toThrow();
   });
 });
 
@@ -85,6 +97,32 @@ describe("archive assembly", () => {
       expect(html).not.toContain("onefile-loader");
       const image = await readFile(join(workspace, explodedName(archivePath), "resources/0.png"));
       expect(new Uint8Array(image)).toEqual(new Uint8Array([1, 2, 3]));
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("repacks between layouts without changing the page, files, or metadata", async () => {
+    const workspace = await mkdtemp(join(tmpdir(), "onefile-repack-"));
+    try {
+      const payload = { pageUrl: "https://example.com/", title: "Example", capturedAtMs: 1700000000000, pageHtml: '<html><head></head><body><img src="onefile-resource-0"></body></html>', resources: [{ url: "https://example.com/a.png", kind: "image" }], unresolved: [] };
+      const original = await assembleCapture(payload, "/*loader*/", async () => ({ data: new Uint8Array([1, 2, 3]), mime: "image/png" }));
+      const originalPath = join(workspace, original.filename);
+      await writeFile(originalPath, original.bytes);
+      const portablePath = await repack({ archive: originalPath, out: workspace, portable: true });
+      expect(portablePath.endsWith(".portable.html")).toBe(true);
+      const portable = new Uint8Array(await readFile(portablePath));
+      expect(new TextDecoder().decode(portable)).toContain('id="onefile-payload"');
+      const before = explodeArchive(original.bytes),
+        after = explodeArchive(portable);
+      expect(new TextDecoder().decode(after.html)).toBe(new TextDecoder().decode(before.html));
+      expect(after.files).toEqual(before.files);
+      expect(after.metadata).toEqual(before.metadata);
+      const appendedPath = await repack({ archive: portablePath, out: workspace, portable: false });
+      expect(appendedPath).toBe(join(workspace, repackedFilename(originalPath, false)));
+      const roundTrip = explodeArchive(new Uint8Array(await readFile(appendedPath)));
+      expect(roundTrip.files).toEqual(before.files);
+      expect(roundTrip.metadata).toEqual(before.metadata);
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

@@ -60,6 +60,10 @@ onefile explode "Page Title (2026-10-27 15-30-00).u.zip.html" --out ./exported
 # ./exported/Page Title (2026-10-27 15-30-00)/resources/0.webp
 ```
 
+## Repack
+
+`onefile repack <archive> [--out DIR] [--portable]` rewrites an archive in the layout you choose. It explodes the input in memory and rebuilds it, preserving the page markup, every entry's bytes and MIME type, and the metadata (`sourceUrl`, `capturedAtMs`, `unresolved`). Without `--portable` it writes an appended archive; with it, an inline one. The output keeps the input's base name and swaps the suffix, so `Page (…).html` becomes `Page (…).portable.html`.
+
 ## Scripts
 
 The archive always runs JavaScript — the loader is a script — so capture keeps the page's scripts, unlike the no-JavaScript world it replaces. Same-origin `<script src>` elements are archived at their origin paths, and the capture walks their module graph (static imports, dynamic `import()`, and `new URL(...)` specifiers up to 256 modules), archiving each same-origin module at its origin path too. The page's own boot code then re-runs at open, which is what reproduces animation, scripted layout, and canvas scenes rather than freezing the capture-time frame. Canvases are kept as canvases, not replaced with image snapshots. Fragment-only CSS references such as `url(#material-0)` stay verbatim; absolute same-document fragment references are normalized to the same form, and foreign-file fragment references keep their fragment.

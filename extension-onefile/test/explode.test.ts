@@ -32,8 +32,14 @@ describe("explodeArchive", () => {
       expect(html).not.toContain(marker);
     }
     expect(exploded.files.map((file) => file.name)).toEqual(["resources/0.png", "resources/1.png"]);
+    expect(exploded.files.map((file) => file.mime)).toEqual(["image/png", "image/png"]);
     expect(exploded.files[0]?.data).toEqual(imageBytes);
     expect(exploded.files[1]?.data).toEqual(secondBytes);
+    expect(exploded.metadata).toEqual({
+      sourceUrl: "https://example.com/",
+      capturedAtMs: 1_700_000_000_000,
+      unresolved: [],
+    });
   });
 
   it("rejects bytes that are neither format", () => {

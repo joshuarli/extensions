@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { createInterruptController } from "../../lib/cli.ts";
 import { help, parseArgs, UsageError } from "./args.ts";
 import { explode } from "./explode.ts";
+import { repack } from "./repack.ts";
 import { save } from "./save.ts";
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -18,6 +19,11 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     if (command.kind === "explode") {
       const path = await explode(command.options);
+      process.stdout.write(`${path}\n`);
+      return 0;
+    }
+    if (command.kind === "repack") {
+      const path = await repack(command.options);
       process.stdout.write(`${path}\n`);
       return 0;
     }

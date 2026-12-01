@@ -22,7 +22,8 @@ const valueOptions = [
     flags: flagOptions.map((option) => option.name),
     maxPositionals: 1,
   },
-  explodeSchema: ArgSchema = { values: ["out"], flags: [], maxPositionals: 1 };
+  explodeSchema: ArgSchema = { values: ["out"], flags: [], maxPositionals: 1 },
+  repackSchema: ArgSchema = { values: ["out"], flags: ["portable"], maxPositionals: 1 };
 
 export interface SaveOptions {
   url: string;
@@ -33,12 +34,14 @@ export interface SaveOptions {
   portable: boolean;
 }
 export interface ExplodeOptions { archive: string; out: string }
+export interface RepackOptions { archive: string; out: string; portable: boolean }
 export type Command =
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "save"; options: SaveOptions }
-  | { kind: "explode"; options: ExplodeOptions };
-export const help = `onefile — save a web page as a self-extracting archive\n\nUsage:\n  dl onefile save <url> [options]\n  dl onefile explode <archive> [--out DIR]\n\nSave options:\n${valueOptions.map((o) => `  --${o.name} ${o.value}  ${o.description}`).join("\n")}\n${flagOptions.map((o) => `  --${o.name}  ${o.description}`).join("\n")}\n  --help, -h  show help\n  --version, -v  show version\n\nExplode options:\n  --out DIR  directory for the exported folder (default: the archive's directory)\n\nExamples:\n  pnpm dl onefile save https://example.com/ --out ./saved\n  pnpm dl onefile save https://example.com/ --portable\n  pnpm dl onefile explode "./saved/Example.u.zip.html"\n`;
+  | { kind: "explode"; options: ExplodeOptions }
+  | { kind: "repack"; options: RepackOptions };
+export const help = `onefile — save a web page as a self-extracting archive\n\nUsage:\n  dl onefile save <url> [options]\n  dl onefile explode <archive> [--out DIR]\n  dl onefile repack <archive> [--out DIR] [--portable]\n\nSave options:\n${valueOptions.map((o) => `  --${o.name} ${o.value}  ${o.description}`).join("\n")}\n${flagOptions.map((o) => `  --${o.name}  ${o.description}`).join("\n")}\n  --help, -h  show help\n  --version, -v  show version\n\nExplode options:\n  --out DIR  directory for the exported folder (default: the archive's directory)\n\nRepack options:\n  --out DIR  output directory (default: the archive's directory)\n  --portable  write the inline single-file layout instead of the appended one\n\nExamples:\n  pnpm dl onefile save https://example.com/ --out ./saved\n  pnpm dl onefile save https://example.com/ --portable\n  pnpm dl onefile explode "./saved/Example.u.zip.html"\n  pnpm dl onefile repack "./saved/Example.u.zip.html" --portable\n`;
 export function outputDirectory(out: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
   return resolve(out ?? (env["ONEFILE_OUT"] || join(downloadRoot(env), "onefile")));
 }
@@ -55,6 +58,20 @@ export function parseArgs(argv: readonly string[], env: NodeJS.ProcessEnv = proc
       options: {
         archive: archivePath,
         out: resolve(parsed.values.get("out") ?? dirname(archivePath)),
+      },
+    };
+  }
+  if (argv[0] === "repack") {
+    const parsed = parseCliArgs(argv.slice(1), repackSchema),
+      archive = parsed.positional[0];
+    if (!archive) throw new UsageError("Missing archive path for repack");
+    const archivePath = resolve(archive);
+    return {
+      kind: "repack",
+      options: {
+        archive: archivePath,
+        out: resolve(parsed.values.get("out") ?? dirname(archivePath)),
+        portable: parsed.flags.has("portable"),
       },
     };
   }

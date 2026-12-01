@@ -10,6 +10,7 @@ pnpm dl onefile save https://example.com/ --backend=bctl --session onefile
 pnpm dl onefile save https://example.com/ --cdp-url http://127.0.0.1:9222
 pnpm dl onefile explode "./saved/Example.u.zip.html"
 pnpm dl onefile explode "./saved/Example.u.zip.html" --out ./exported
+pnpm dl onefile repack "./saved/Example.u.zip.html" --portable
 ```
 
 The command opens a new tab, waits for load, captures the page, writes the archive, prints its path, and closes that tab. An existing file is never overwritten. Missing resources are recorded in the archive banner and `metadata.json` and reported on stderr. See [the format](../extension-onefile/FORMAT.md) for viewing and extraction details.
@@ -17,6 +18,8 @@ The command opens a new tab, waits for load, captures the page, writes the archi
 `--portable` writes `Title (timestamp).portable.html` instead: the same page and ZIP, with the ZIP embedded as base64 so images render from `file://` in any browser without a local server. It costs about a third more bytes for the payload and is not itself a ZIP.
 
 `explode` writes a folder containing the page with the viewer removed and every archive entry at its path (`resources/<index>.<ext>`, origin-path scripts), so it renders from `file://` with no JavaScript. The default output directory is the archive's own directory; the folder is named after the archive.
+
+`repack` converts an existing archive between layouts: it explodes the input in memory and rebuilds it, preserving the page, entry bytes and MIME types, and metadata. `--portable` writes the inline layout; omit it for the appended layout. The output keeps the input's base name and swaps the suffix.
 
 The save workflow and archive format come from [onefile-core](../onefile-core/README.md), shared with the Onefile feature in the suite. Capture and loader scripts are embedded at build time, so saving needs neither a checkout nor Vite at runtime.
 
