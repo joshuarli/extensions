@@ -4,13 +4,15 @@ A `.u.zip.html` file renders as a page and extracts as a ZIP. This document desc
 
 ## Layout
 
-The file holds three parts in order:
+The default **appended** layout holds three parts in order:
 
 1. The saved page (HTML). It ends with the banner slot, the loader script, the archive index script, and the opening of one wrapper tag.
 2. The ZIP bytes (stored entries, no compression).
 3. The wrapper close tag.
 
 The ZIP starts at byte `prefixLength` and uses file-absolute offsets, so `unzip -t` passes directly.
+
+The opt-in **inline** layout holds the same page and the same ZIP, but the ZIP is base64-encoded inside `<script id="onefile-payload" type="application/base64">` after `</html>`. It opens with images in any browser under `file://`, at the cost of a third more bytes for the payload and no direct `unzip` support (decode the payload first; see [Portable archive](#portable-archive)).
 
 ## ZIP entries
 
@@ -23,9 +25,10 @@ The ZIP starts at byte `prefixLength` and uses file-absolute offsets, so `unzip 
 ## metadata.json
 
 - `generator`: always `extension-onefile`.
+- `layout`: `appended` or `inline`.
 - `sourceUrl`: the saved tab URL.
 - `capturedAtMs`: save time in milliseconds.
-- `prefixLength`: byte offset where the ZIP starts.
+- `prefixLength`: byte offset where the payload starts. Present in appended archives; absent from inline archives.
 - `entries`: one object per resource entry with `name`, `mime`, `size`, and `crc32`.
 - `unresolved`: resources the capture could not reach, each with `url` and `reason`.
 
@@ -35,7 +38,27 @@ The prefix carries `<script id="onefile-metadata" type="application/json">` with
 
 ## Loader behavior
 
-When the archive URL serves its own bytes over `http(s)`, the loader extracts each entry, mints a blob URL per MIME type, and swaps the `resources/` references in place. When byte access is blocked (clean `file://`), it shows the banner with source, timestamp, and missing-file count, and swaps images for placeholders. The banner element is `<div id="onefile-banner">`.
+The loader reads its own bytes from the inline `<script id="onefile-payload">` element when present. Otherwise it requests the archive URL over `http(s)`; with those bytes it extracts each entry, mints a blob URL per MIME type, and swaps the `resources/` references in place. When byte access is blocked (clean `file://` on an appended archive), it shows the banner with source, timestamp, and missing-file count, and swaps images for placeholders. The banner element is `<div id="onefile-banner">`.
+
+## Portable archive
+
+`onefile save --portable` writes `Title (YYYY-MM-DD HH-MM-SS).portable.html` with the inline layout: one file that renders images from `file://` in every current browser without a local server. The payload is still the same stored ZIP, so it decodes to an archive whose entries are byte-identical. Expect roughly a third more bytes for the payload than the appended layout, and no `unzip`-and-go recovery:
+
+```sh
+perl -0777 -ne 'print $1 if m{<script id="onefile-payload"[^>]*>(.*?)</script>}s' \
+  "Page Title (2026-10-27 15-30-00).portable.html" | base64 -d > archive.zip
+unzip -t archive.zip
+```
+
+## Exploded export
+
+`onefile explode <archive> [--out DIR]` writes a folder instead of a file: the page HTML with the loader, metadata, banner, and payload removed, plus every archive entry at its path (`resources/<index>.<ext>`, origin-path scripts). `resources/` references resolve natively, so the export renders in any browser from `file://` with no JavaScript dependency. Bytes are identical to the archive's entries.
+
+```sh
+onefile explode "Page Title (2026-10-27 15-30-00).u.zip.html" --out ./exported
+# ./exported/Page Title (2026-10-27 15-30-00)/Page Title (2026-10-27 15-30-00).html
+# ./exported/Page Title (2026-10-27 15-30-00)/resources/0.webp
+```
 
 ## Scripts
 

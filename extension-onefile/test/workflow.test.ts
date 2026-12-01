@@ -62,6 +62,17 @@ describe("saveTab", () => {
     expect(deps.states.at(-1)).toMatchObject({ tabId: 3, badge: "" });
   });
 
+  it("writes a portable archive when the save asks for one", async () => {
+    const deps = stubDeps({ archiveKind: "portable" }),
+      outcome = await Effect.runPromise(saveTab({ id: 12, url: "https://example.com/page", title: "Hello" }, deps, new Map()));
+    expect(outcome.filename.endsWith(".portable.html")).toBe(true);
+    const download = deps.downloads[0];
+    if (!download) throw new Error("expected one download");
+    const text = new TextDecoder().decode(new Uint8Array(await download.blob.arrayBuffer()));
+    expect(text).toContain('id="onefile-payload"');
+    expect(text).toContain("resources/0.png");
+  });
+
   it("fails loudly with an action state on restricted pages", async () => {
     const deps = stubDeps({
       executeCapture: async () => {

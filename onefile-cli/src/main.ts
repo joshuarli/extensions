@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { createInterruptController } from "../../lib/cli.ts";
 import { help, parseArgs, UsageError } from "./args.ts";
+import { explode } from "./explode.ts";
 import { save } from "./save.ts";
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -13,6 +14,11 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     if (command.kind === "version") {
       process.stdout.write("onefile 0.1.0\n");
+      return 0;
+    }
+    if (command.kind === "explode") {
+      const path = await explode(command.options);
+      process.stdout.write(`${path}\n`);
       return 0;
     }
     const path = await Effect.runPromise(Effect.tryPromise({

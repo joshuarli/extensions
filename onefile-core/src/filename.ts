@@ -13,8 +13,11 @@ function formatSaveTimestamp(now: Date): string {
   return `${now.getFullYear()}-${part(now.getMonth() + 1, 2)}-${part(now.getDate(), 2)} ${part(now.getHours(), 2)}-${part(now.getMinutes(), 2)}-${part(now.getSeconds(), 2)}`;
 }
 
-export function buildArchiveFilename(title: string, now: Date): string {
-  return `${sanitizeTitleForFilename(title)} (${formatSaveTimestamp(now)}).u.zip.html`;
+export type ArchiveKind = "appended" | "portable";
+
+export function buildArchiveFilename(title: string, now: Date, kind: ArchiveKind = "appended"): string {
+  const suffix = kind === "portable" ? ".portable.html" : ".u.zip.html";
+  return `${sanitizeTitleForFilename(title)} (${formatSaveTimestamp(now)})${suffix}`;
 }
 
 const mimeExtensions: Record<string, string> = {

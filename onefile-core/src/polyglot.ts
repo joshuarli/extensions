@@ -1,5 +1,6 @@
 import { buildStoredZip } from "./zip.ts";
 import { crc32 } from "./crc32.ts";
+import { encodeBase64 } from "./base64.ts";
 
 export interface PolyglotResource {
   name: string;
@@ -21,11 +22,14 @@ export interface PolyglotRequest {
   unresolved: PolyglotUnresolved[];
 }
 
+export type ArchiveLayout = "appended" | "inline";
+
 interface PolyglotMetadata {
   generator: string;
   sourceUrl: string;
   capturedAtMs: number;
-  prefixLength: number;
+  layout: ArchiveLayout;
+  prefixLength?: number;
   entries: { name: string; mime: string; size: number; crc32: number }[];
   unresolved: PolyglotUnresolved[];
 }
@@ -118,32 +122,50 @@ export function selectZipWrapper(zipBytes: Uint8Array): ZipWrapper | null {
   return null;
 }
 
+export const inlinePayloadElementId = "onefile-payload";
+
+function resourceEntries(request: PolyglotRequest): { name: string; mime: string; size: number; crc32: number }[] {
+  return request.resources.map((resource) => ({
+    name: resource.name,
+    mime: resource.mime,
+    size: resource.data.length,
+    crc32: crc32(resource.data),
+  }));
+}
+
+function embeddedIndex(request: PolyglotRequest): EmbeddedArchiveIndex {
+  return {
+    sourceUrl: request.sourceUrl,
+    capturedAtMs: request.capturedAtMs,
+    unresolvedTotal: request.unresolved.length,
+    unresolvedSample: request.unresolved.slice(0, 25),
+    entries: request.resources.map((resource) => ({ name: resource.name, mime: resource.mime })),
+  };
+}
+
+function archiveMetadata(
+  request: PolyglotRequest,
+  layout: ArchiveLayout,
+): Omit<PolyglotMetadata, "prefixLength"> {
+  return {
+    generator: "extension-onefile",
+    sourceUrl: request.sourceUrl,
+    capturedAtMs: request.capturedAtMs,
+    layout,
+    entries: resourceEntries(request),
+    unresolved: request.unresolved,
+  };
+}
+
 export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
-  const baseMetadata: Omit<PolyglotMetadata, "prefixLength"> = {
-      generator: "extension-onefile",
-      sourceUrl: request.sourceUrl,
-      capturedAtMs: request.capturedAtMs,
-      entries: request.resources.map((resource) => ({
-        name: resource.name,
-        mime: resource.mime,
-        size: resource.data.length,
-        crc32: crc32(resource.data),
-      })),
-      unresolved: request.unresolved,
-    },
+  const baseMetadata = archiveMetadata(request, "appended"),
     resourceFiles = request.resources.map((resource) => ({
       name: resource.name,
       data: resource.data,
       modifiedMs: request.capturedAtMs,
     })),
     pageWithSlots = fillLoaderSlot(
-      injectMetadataSlot(injectLoaderSlot(request.pageHtml), {
-        sourceUrl: request.sourceUrl,
-        capturedAtMs: request.capturedAtMs,
-        unresolvedTotal: request.unresolved.length,
-        unresolvedSample: request.unresolved.slice(0, 25),
-        entries: request.resources.map((resource) => ({ name: resource.name, mime: resource.mime })),
-      }),
+      injectMetadataSlot(injectLoaderSlot(request.pageHtml), embeddedIndex(request)),
       request.loaderSource,
     );
   let archiveStartOffset = 0,
@@ -174,4 +196,41 @@ export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
     prefixLengthGuess = prefixBytes.length;
   }
   throw new Error("Archive offsets did not converge on a parse-safe wrapper.");
+}
+
+const payloadLineWidth = 76;
+
+function wrapPayload(text: string): string {
+  const lines: string[] = [];
+  for (let offset = 0; offset < text.length; offset += payloadLineWidth) {
+    lines.push(text.slice(offset, offset + payloadLineWidth));
+  }
+  return lines.join("\n");
+}
+
+export function buildInlinePolyglot(request: PolyglotRequest): PolyglotArchive {
+  const metadata = archiveMetadata(request, "inline"),
+    zipBytes = buildStoredZip({
+      files: [
+        ...request.resources.map((resource) => ({
+          name: resource.name,
+          data: resource.data,
+          modifiedMs: request.capturedAtMs,
+        })),
+        { name: "metadata.json", data: textEncoder.encode(JSON.stringify(metadata)), modifiedMs: request.capturedAtMs },
+      ],
+      archiveStartOffset: 0,
+    }),
+    pageWithSlots = fillLoaderSlot(
+      injectMetadataSlot(injectLoaderSlot(request.pageHtml), embeddedIndex(request)),
+      request.loaderSource,
+    ),
+    prefixBytes = textEncoder.encode(pageWithSlots),
+    payloadBytes = textEncoder.encode(
+      `<script id="${inlinePayloadElementId}" type="application/base64">\n${wrapPayload(encodeBase64(zipBytes))}\n</script>`,
+    ),
+    fileBytes = new Uint8Array(prefixBytes.length + payloadBytes.length);
+  fileBytes.set(prefixBytes, 0);
+  fileBytes.set(payloadBytes, prefixBytes.length);
+  return { fileBytes, prefixLength: prefixBytes.length, metadata };
 }

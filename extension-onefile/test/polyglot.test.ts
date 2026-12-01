@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildInlinePolyglot,
   buildPolyglot,
   containsAsciiInsensitive,
   fillLoaderSlot,
@@ -8,6 +9,7 @@ import {
   selectZipWrapper,
   type PolyglotUnresolved,
 } from "../../onefile-core/src/polyglot.ts";
+import { decodeBase64, encodeBase64 } from "../../onefile-core/src/base64.ts";
 import { extractStoredEntry, readStoredArchive } from "../../onefile-core/src/zip.ts";
 
 const textDecoder = new TextDecoder();
@@ -60,6 +62,7 @@ describe("polyglot archive", () => {
     expect(extractStoredEntry(directory, "resources/0.png")).toEqual(imageBytes);
     const expected = {
       generator: "extension-onefile",
+      layout: "appended",
       prefixLength: archive.prefixLength,
       sourceUrl: "https://example.com/",
       capturedAtMs: 1_700_000_000_000,
@@ -162,5 +165,55 @@ describe("polyglot archive", () => {
     expect(prefixText).toContain('id="onefile-metadata"');
     const base64Image = Buffer.from(imageBytes).toString("base64");
     expect(prefixText).not.toContain(base64Image);
+  });
+});
+
+describe("inline archive", () => {
+  const imageBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+
+  function buildInline() {
+    return buildInlinePolyglot({
+      pageHtml: samplePage,
+      loaderSource: "globalThis.onefileProbe = true;",
+      resources: [{ name: "resources/0.png", mime: "image/png", data: imageBytes }],
+      sourceUrl: "https://example.com/",
+      capturedAtMs: 1_700_000_000_000,
+      unresolved: [],
+    });
+  }
+
+  it("embeds a base64 payload that decodes to the same stored zip", () => {
+    const archive = buildInline(),
+      text = textDecoder.decode(archive.fileBytes),
+      match = /<script id="onefile-payload" type="application\/base64">([\s\S]*?)<\/script>/.exec(text);
+    expect(match).not.toBeNull();
+    const directory = readStoredArchive(decodeBase64(match?.[1] ?? ""));
+    expect(directory.entries.map((entry) => entry.name)).toEqual(["resources/0.png", "metadata.json"]);
+    expect(extractStoredEntry(directory, "resources/0.png")).toEqual(imageBytes);
+    expect(JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")))).toEqual({
+      generator: "extension-onefile",
+      layout: "inline",
+      sourceUrl: "https://example.com/",
+      capturedAtMs: 1_700_000_000_000,
+      entries: [{ name: "resources/0.png", mime: "image/png", size: 7, crc32: 3348211467 }],
+      unresolved: [],
+    });
+  });
+
+  it("keeps the payload out of the renderable prefix", () => {
+    const archive = buildInline(),
+      prefixText = textDecoder.decode(archive.fileBytes.subarray(0, archive.prefixLength));
+    expect(prefixText.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(prefixText.endsWith("</html>")).toBe(true);
+    expect(prefixText).toContain("globalThis.onefileProbe = true;");
+    expect(prefixText).not.toContain("onefile-payload");
+    expect(archive.fileBytes.length).toBeGreaterThan(archive.prefixLength);
+  });
+
+  it("round-trips base64 across chunk boundaries", () => {
+    for (const length of [0, 1, 2, 3, 4, 5, 1000, 24_577]) {
+      const bytes = Uint8Array.from({ length }, (_, index) => (index * 37) % 256);
+      expect(decodeBase64(encodeBase64(bytes))).toEqual(bytes);
+    }
   });
 });

@@ -8,7 +8,7 @@ import { saveTab, type SaveDependencies } from "../../onefile-core/src/workflow.
 import type { SaveOptions } from "./args.ts";
 import { resolveBackend } from "./backend.ts";
 
-export async function assembleCapture(payload: unknown, loaderSource: string, fetchResource: SaveDependencies["fetchResource"] = fetchResourceBytes): Promise<{ filename: string; bytes: Uint8Array; missingCount: number }> {
+export async function assembleCapture(payload: unknown, loaderSource: string, fetchResource: SaveDependencies["fetchResource"] = fetchResourceBytes, archiveKind: "appended" | "portable" = "appended"): Promise<{ filename: string; bytes: Uint8Array; missingCount: number }> {
   let saved: { filename: string; bytes: Uint8Array } | undefined;
   const outcome = await Effect.runPromise(saveTab({ id: 1 }, {
     executeCapture: async () => payload,
@@ -18,6 +18,7 @@ export async function assembleCapture(payload: unknown, loaderSource: string, fe
     setActionState: async () => {},
     log: () => {},
     nowMs: Date.now,
+    archiveKind,
   }, new Map()));
   if (!saved) throw new Error("Archive was not assembled");
   return { ...saved, missingCount: outcome.missingCount };
@@ -48,7 +49,7 @@ export async function save(options: SaveOptions, signal?: AbortSignal): Promise<
     await page.goto(options.url, { waitUntil: "load" });
     await page.evaluate(captureScript);
     const payload: unknown = await page.evaluate(() => globalThis.onefileCapture!("onefile-cli", Date.now()));
-    const archive = await assembleCapture(payload, loaderScript);
+    const archive = await assembleCapture(payload, loaderScript, undefined, options.portable ? "portable" : "appended");
     await mkdir(options.out, { recursive: true });
     const path = join(options.out, archive.filename);
     await writeFile(path, archive.bytes, { flag: "wx" });

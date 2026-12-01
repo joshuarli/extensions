@@ -2,6 +2,7 @@ import { extractStoredEntry, readStoredArchive } from "../../../onefile-core/src
 
 const metadataElementId = "onefile-metadata",
   bannerElementId = "onefile-banner",
+  payloadElementId = "onefile-payload",
   metadataName = "metadata.json",
   resourcePrefix = "resources/",
   missingToken = "onefile-missing",
@@ -70,6 +71,22 @@ function readOwnBytes(): Promise<Uint8Array | null> {
   });
 }
 
+function readInlinePayload(): Uint8Array | null {
+  const element = document.getElementById(payloadElementId),
+    text = element?.textContent?.replace(/\s+/g, "");
+  if (!text) return null;
+  try {
+    const binary = atob(text),
+      bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 function rewriteReference(value: string, byPath: Map<string, string>): string | null {
   if (value === missingToken) return placeholderImage;
   if (!value.startsWith(resourcePrefix)) return null;
@@ -127,7 +144,7 @@ async function main(): Promise<void> {
     showBanner(["Onefile archive index is unreadable."]);
     return;
   }
-  const ownBytes = await readOwnBytes();
+  const ownBytes = readInlinePayload() ?? (await readOwnBytes());
   if (!ownBytes) {
     degradeDocument(index, "This browser would not hand the archive its own bytes, so images stay placeholders.");
     return;

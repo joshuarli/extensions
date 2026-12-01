@@ -11,7 +11,7 @@ import {
   type CaptureFailureKind,
 } from "./errors.ts";
 import { buildArchiveFilename, originPathName, resourceEntryName } from "./filename.ts";
-import { buildPolyglot, type PolyglotResource } from "./polyglot.ts";
+import { buildPolyglot, buildInlinePolyglot, type PolyglotResource } from "./polyglot.ts";
 import { collectModuleSpecifiers, missingResourceToken, resourceTokenPrefix } from "./inject/capture.ts";
 import { capturePolicy } from "./policy.ts";
 import { downloadArchive } from "./downloads.ts";
@@ -30,6 +30,7 @@ export interface SaveDependencies {
   setActionState: (tabId: number, title: string, badge: string) => Promise<void>;
   log: (...args: readonly unknown[]) => void;
   nowMs: () => number;
+  archiveKind?: "appended" | "portable" | undefined;
 }
 
 export interface SaveOutcome {
@@ -209,18 +210,24 @@ export function saveTab(
         }
       }
       const archive = yield* Effect.try({
-        try: () =>
-          buildPolyglot({
+        try: () => {
+          const request = {
             pageHtml,
             loaderSource,
             resources: zipResources,
             sourceUrl: payload.pageUrl,
             capturedAtMs: payload.capturedAtMs,
             unresolved,
-          }),
+          };
+          return deps.archiveKind === "portable" ? buildInlinePolyglot(request) : buildPolyglot(request);
+        },
         catch: (error) => new ArchiveBuildError("Could not assemble the archive bytes.", error),
       });
-      const filename = buildArchiveFilename(payload.title || tab.title || "", new Date(payload.capturedAtMs)),
+      const filename = buildArchiveFilename(
+        payload.title || tab.title || "",
+        new Date(payload.capturedAtMs),
+        deps.archiveKind === "portable" ? "portable" : "appended",
+      ),
         downloadId = yield* downloadArchive(
           { downloadBlob: (blob, name) => deps.downloadBlob(blob, name) },
           { filename, bytes: archive.fileBytes },

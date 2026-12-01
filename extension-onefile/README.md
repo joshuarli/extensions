@@ -12,6 +12,8 @@ Open the toolbar popup and choose **Save page**. The extension captures the tab,
 
 Open the file over `http(s)` served by a server that serves the archive's entries at their paths (such as `laputa-systems/srv`) for full fidelity — scripts re-run, CSS-referenced resources resolve at their archive paths, and the page's own boot sequence replays. A plain static server 404s the archived module graph and the page falls back to its own failure path; via `file://` you get text and layout with image placeholders. `unzip -t` validates the embedded archive. See [FORMAT.md](FORMAT.md) for the layout and [PERFORMANCE.md](PERFORMANCE.md) for budgets.
 
+Two export shapes avoid the server. `onefile save --portable` writes a single `.portable.html` that inlines the payload as base64 and opens with images from `file://` in any browser, at roughly a third more bytes for the payload. `onefile explode <archive>` writes the page plus a `resources/` folder, which renders natively from `file://` with no JavaScript and no size increase. See [FORMAT.md](FORMAT.md#portable-archive) and [FORMAT.md](FORMAT.md#exploded-export).
+
 Page scripts are part of the archive: same-origin `<script src>` and the ES-module graph they pull in are stored at their origin paths, so the page re-runs its own boot code on open (animations, canvas scenes, scripted layout) instead of freezing the capture-time frame. Cross-origin scripts are kept as hotlinks, and `<noscript>` fallbacks are dropped because archives always run JavaScript. Save whenever; the intro replays on open.
 
 ## Permissions
