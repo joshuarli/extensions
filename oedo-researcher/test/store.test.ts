@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,5 +38,47 @@ describe("research store", () => {
     expect(job.state).toBe("parked");
     expect(job.reason).toBe("rate_limit");
     expect(job.posts).toBe(7);
+  });
+
+  it("ignores a torn final record left by a killed run", () => {
+    const target = store();
+    const post = {
+      shortcode: "AAA111",
+      mediaId: null,
+      author: { id: "1", username: "dealer", fullName: null, isVerified: false },
+      caption: null,
+      hashtags: [],
+      mentions: [],
+      takenAt: null,
+      likeCount: 0,
+      commentCount: 0,
+      postType: "photo" as const,
+      images: [{ url: "https://example.test/a.jpg", width: 1, height: 1 }],
+      sourceQuery: "oedo antique market",
+    };
+    writeFileSync(target.postsPath, JSON.stringify(post) + "\n" + JSON.stringify(post).slice(0, 40));
+    expect(target.loadPosts().map((entry) => entry.shortcode)).toEqual(["AAA111"]);
+  });
+
+  it("collapses a replayed post to one record", () => {
+    const target = store();
+    const post = {
+      shortcode: "BBB222",
+      mediaId: null,
+      author: { id: "1", username: "dealer", fullName: null, isVerified: false },
+      caption: "first",
+      hashtags: [],
+      mentions: [],
+      takenAt: null,
+      likeCount: 0,
+      commentCount: 0,
+      postType: "photo" as const,
+      images: [{ url: "https://example.test/b.jpg", width: 1, height: 1 }],
+      sourceQuery: "oedo antique market",
+    };
+    writeFileSync(target.postsPath, JSON.stringify(post) + "\n" + JSON.stringify({ ...post, caption: "second" }) + "\n");
+    const posts = target.loadPosts();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.caption).toBe("second");
   });
 });

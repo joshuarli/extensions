@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, unlinkSync } from "node:fs";
+import { existsSync, unlinkSync } from "node:fs";
 import {
   abortableSleep,
   InstagramRequestFailure,
@@ -513,8 +513,4 @@ export function parkJob(store: ResearchStore, error: InstagramRequestFailure, po
     posts: postCount,
     parkedAt: new Date().toISOString(),
   }, null, 2) + "\n");
-}
-
-export function appendBacklog(store: ResearchStore, line: string): void {
-  appendFileSync(store.root + "/failures.jsonl", line + "\n");
 }

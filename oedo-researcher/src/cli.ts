@@ -155,6 +155,7 @@ export async function main(argv: readonly string[]): Promise<number> {
 
   const interrupt = createInterruptController("Stopping after the current request. Progress is kept; re-run with --resume.");
   let releaseLock: (() => void) | undefined;
+  let parked = false;
   try {
     const parsed = parseCommandArgs(rest);
     const outRoot = value("out", parsed) ?? join(downloadRoot(), "oedo-researcher");
@@ -278,6 +279,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     } catch (error) {
       if (error instanceof InstagramRequestFailure && error.kind !== "stopped") {
         parkJob(store, error, store.loadPosts().length);
+        parked = true;
       }
       throw error;
     } finally {
@@ -292,7 +294,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stderr.write("Interrupted. Progress is kept; re-run with --resume.\n");
       return await dieBySignal(interrupt);
     }
-    if (error instanceof InstagramRequestFailure && error.kind !== "stopped") {
+    if (error instanceof InstagramRequestFailure && error.kind !== "stopped" && parked) {
       process.stderr.write("Instagram job parked: " + error.message + " Use --resume after resolving it.\n");
       return 3;
     }

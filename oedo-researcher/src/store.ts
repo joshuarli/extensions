@@ -8,8 +8,10 @@ export const DEFAULT_MEDIA_DIRECTORY = "photos";
 
 function readJsonl<T>(path: string, schema: Schema.Schema<T>): T[] {
   if (!existsSync(path)) return [];
+  const lines = readFileSync(path, "utf8").split("\n");
+  if (lines[lines.length - 1] !== "") lines.pop();
   const records: T[] = [];
-  for (const line of readFileSync(path, "utf8").split("\n")) {
+  for (const line of lines) {
     if (line.trim() === "") continue;
     let value: unknown;
     try {
@@ -104,7 +106,9 @@ export class ResearchStore {
   }
 
   loadPosts(): ResearchPost[] {
-    return readJsonl(this.postsPath, ResearchPostSchema);
+    const byShortcode = new Map<string, ResearchPost>();
+    for (const post of readJsonl(this.postsPath, ResearchPostSchema)) byShortcode.set(post.shortcode, post);
+    return [...byShortcode.values()];
   }
 
   appendPost(post: ResearchPost): void {
