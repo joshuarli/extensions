@@ -26,7 +26,7 @@ Useful options:
 | `--limit-posts N` | Stop after N unique photo posts (default 3000). |
 | `--limit-vendors N` | Number of ranked vendors to profile (default 50). |
 | `--pages N` | Maximum search pages per query (default 40). |
-| `--queries FILE` | Newline-delimited queries instead of the built-in list. |
+| `--queries FILE` | Newline-delimited queries instead of the built-in list; a line starting with `# ` is a comment. |
 | `--max-images N` | Photos per carousel post (default 12). |
 | `--pause-ms N` | Delay between posts and pages (default 1200). |
 | `--max-media-size SIZE` | Skip individual files above SIZE (default unlimited). |
@@ -72,6 +72,9 @@ checkpoint, or account warning parks the job in `job.json`; re-run with
 - `repair` walks stored posts, re-downloads missing photos, and refreshes
   expired media URLs by re-reading the post page, so transient download
   failures are recoverable without re-scraping.
+- A killed run leaves at most one torn line at the end of `posts.jsonl`; it is
+  ignored on load and the post is re-discovered on resume, so the archive stays
+  readable without manual repair.
 - `run.lock` stops two research runs from clobbering the same archive.
 
 ## How it works
