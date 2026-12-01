@@ -41,19 +41,16 @@ export function encodeBase64(bytes: Uint8Array): string {
 }
 
 export function decodeBase64(text: string): Uint8Array {
-  const values: number[] = [];
+  const bytes = new Uint8Array(Math.floor((text.length * 3) / 4));
+  let buffer = 0,
+    bits = 0,
+    offset = 0;
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
     if (code === 61) break;
     if (code > 127) continue;
     const value = reverseAlphabet[code] ?? -1;
-    if (value >= 0) values.push(value);
-  }
-  const bytes = new Uint8Array(Math.floor((values.length * 6) / 8));
-  let buffer = 0,
-    bits = 0,
-    offset = 0;
-  for (const value of values) {
+    if (value < 0) continue;
     buffer = (buffer << 6) | value;
     bits += 6;
     if (bits >= 8) {
@@ -62,5 +59,5 @@ export function decodeBase64(text: string): Uint8Array {
       offset += 1;
     }
   }
-  return bytes;
+  return bytes.subarray(0, offset);
 }

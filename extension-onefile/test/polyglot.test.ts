@@ -211,7 +211,7 @@ describe("inline archive", () => {
   });
 
   it("round-trips base64 across chunk boundaries", () => {
-    for (const length of [0, 1, 2, 3, 4, 5, 1000, 24_577]) {
+    for (const length of [0, 1, 2, 3, 4, 5, 1000, 24_577, 1_000_003]) {
       const bytes = Uint8Array.from({ length }, (_, index) => (index * 37) % 256);
       expect(decodeBase64(encodeBase64(bytes))).toEqual(bytes);
     }
