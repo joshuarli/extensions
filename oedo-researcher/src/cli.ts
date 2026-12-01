@@ -34,7 +34,7 @@ const COMMANDS: readonly CommandSpec[] = [
 const OPTIONS: readonly OptionSpec[] = [
   { name: "out", valueName: "DIR", fallback: "$DL_ROOT/oedo-researcher", description: "output root" },
   { name: "media-dir", valueName: "DIR", fallback: "photos", description: "photo directory inside the output root" },
-  { name: "queries", valueName: "FILE", description: "newline-delimited search queries (overrides defaults)" },
+  { name: "queries", valueName: "FILE", description: "newline-delimited search queries (overrides defaults; a line starting with \"# \" is a comment)" },
   { name: "limit-posts", valueName: "N", fallback: "3000", description: "stop after N unique posts" },
   { name: "limit-vendors", valueName: "N", fallback: "50", description: "rank and enrich N vendors" },
   { name: "pages", valueName: "N", fallback: "40", description: "maximum search pages per query" },
@@ -137,6 +137,13 @@ function parseCommandArgs(argv: readonly string[]): ReturnType<typeof parseCliAr
   }
 }
 
+export function parseQueryFile(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("# "));
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   const [first, ...rest] = argv;
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
@@ -225,7 +232,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     const queriesFile = value("queries", parsed);
     const queries = queriesFile === undefined
       ? [...DEFAULT_QUERIES]
-      : readFileSync(queriesFile, "utf8").split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#"));
+      : parseQueryFile(readFileSync(queriesFile, "utf8"));
+    if (queries.length === 0) {
+      throw new UsageError(`oedo: no search queries found in ${queriesFile}. Try 'dl oedo -h'.`);
+    }
 
     const options: ResearchOptions = {
       outRoot,
