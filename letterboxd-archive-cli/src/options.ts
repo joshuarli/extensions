@@ -35,11 +35,14 @@ Options:
 ${OPTIONS.map((option) => `  ${(`--${option.name} ${option.value}`).padEnd(18)} ${option.description}`).join("\n")}
 ${HELP_OPTIONS.map((option) => `  ${(`--${option.name}, -${option.short}`).padEnd(18)} ${option.description}`).join("\n")}
 
-The archive stores titles, release dates, descriptions, genres, directors,
-cast, poster URLs, and backdrop URLs. It does not download images or save
-reviews, comments, ratings, or member activity. Public pages need no login.
-If Letterboxd requires sign-in or presents a Cloudflare challenge, the run
-stops with that reason.
+The archive stores film identifiers, titles, release tables, descriptions,
+genres, themes, studios, countries, languages, cast and crew, artwork URLs,
+aggregate ratings, public statistics, and the twelve popular review cards
+embedded on each film page. Long truncated review bodies are expanded through
+Letterboxd's public full-text endpoint. It does not download images, comments,
+recent reviews, lists, watch availability, or member activity. Public pages
+need no login. If Letterboxd requires sign-in or presents a Cloudflare
+challenge, the run stops with that reason.
 
 SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Saved
 metadata is kept and re-running resumes. A second stop signal forces exit by

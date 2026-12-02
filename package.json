@@ -32,7 +32,8 @@
     "dl": "node cli/src/cli.ts"
   },
   "dependencies": {
-    "effect": "4.0.0"
+    "effect": "4.0.0",
+    "linkedom": "0.18.15"
   },
   "devDependencies": {
     "@types/chrome": "0.2.2",

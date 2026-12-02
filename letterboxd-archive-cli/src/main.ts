@@ -1,15 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { Schema } from "effect";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import { UsageError } from "../../lib/cli.ts";
-import {
-  ArchiveSchema,
-  upsertFilm,
-  type Archive,
-} from "../../letterboxd-archive-core/src/model.ts";
+import { upsertFilm } from "../../letterboxd-archive-core/src/model.ts";
 import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
+import { archivePath, readArchiveFile, writeArchiveFile } from "./archive-file.ts";
 import { parseArgs, USAGE, type Options } from "./options.ts";
 
 type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP" | "SIGQUIT";
@@ -59,32 +54,6 @@ function dieBySignal(interrupt: InterruptController): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-function archivePath(root: string, year: number, month: number): string {
-  return join(root, "films-" + year + "-" + String(month).padStart(2, "0") + ".json");
-}
-
-function readArchive(path: string, year: number, month: number): Archive {
-  if (!existsSync(path)) {
-    return { schemaVersion: 1, year, month, films: [], updatedAt: new Date().toISOString() };
-  }
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const archive = Schema.decodeUnknownSync(ArchiveSchema)(parsed);
-  if (archive.year !== year || archive.month !== month) {
-    throw new Error("Archive range does not match its file name: " + path);
-  }
-  return archive;
-}
-
-function writeArchive(path: string, archive: Archive): void {
-  const temporary = path + "." + randomUUID() + ".tmp";
-  try {
-    writeFileSync(temporary, JSON.stringify(Schema.encodeSync(ArchiveSchema)(archive), null, 2) + "\n", { flag: "wx" });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
-}
-
 async function run(options: Options, signal: AbortSignal): Promise<void> {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   const root = resolve(options.outRoot);
@@ -99,7 +68,7 @@ async function run(options: Options, signal: AbortSignal): Promise<void> {
 }
 
 async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<void> {
-  let archive = readArchive(path, options.year, options.month);
+  let archive = readArchiveFile(path, options.year, options.month);
   const client = await connectLetterboxd({
     cdpUrl: options.cdpUrl,
     signal,
@@ -117,7 +86,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
         films: upsertFilm(archive.films, film),
         updatedAt: new Date().toISOString(),
       };
-      writeArchive(path, archive);
+      writeArchiveFile(path, archive);
       added++;
     }
   } catch (error) {
