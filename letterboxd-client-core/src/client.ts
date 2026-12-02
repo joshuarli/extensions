@@ -16,6 +16,7 @@ export interface LetterboxdClientOptions {
 
 export interface LetterboxdClient {
   filmsForMonth(year: number, month: number): AsyncGenerator<FilmMetadata>;
+  filmsForYear(year: number): AsyncGenerator<FilmMetadata>;
   close(): Promise<void>;
 }
 
@@ -240,10 +241,25 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
   }
   return {
     async *filmsForMonth(year, month) {
-      await navigate(page, filmsByEarliestReleaseUrl(year), signal, options.onStatus);
-      const visitedFilms = new Set<string>();
       const monthStart = year + "-" + String(month).padStart(2, "0") + "-01";
       const afterMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+      yield* scanYear(year, monthStart, afterMonth);
+    },
+    async *filmsForYear(year) {
+      yield* scanYear(year, null, null);
+    },
+    async close() {
+      try {
+        await page.close();
+      } finally {
+        await browser.close();
+      }
+    },
+  };
+
+  async function* scanYear(year: number, monthStart: string | null, afterMonth: string | null): AsyncGenerator<FilmMetadata> {
+      await navigate(page, filmsByEarliestReleaseUrl(year), signal, options.onStatus);
+      const visitedFilms = new Set<string>();
       let matched = 0;
       let finishedMonth = false;
       let pageNumber = 1;
@@ -253,7 +269,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
         const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
         const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
         const listing = parseReleaseIndexPage(indexResponse.text);
-        if (listing.entries.length === 0 && pageNumber > 1) break;
+        if (listing.entries.length === 0) break;
         assertCompleteReleaseIndexPage(listing, pageNumber);
         const unseen: { href: string; knownReleaseDate: string | undefined }[] = [];
         for (const entry of listing.entries) {
@@ -271,13 +287,13 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
           }));
           for (const { item, film } of fetched) {
             const releaseDate = item.knownReleaseDate ?? film?.releaseDate ?? null;
-            if (releaseDate !== null && releaseDate >= afterMonth) {
+            if (afterMonth !== null && releaseDate !== null && releaseDate >= afterMonth) {
               finishedMonth = true;
               break;
             }
-            if (releaseDate !== null && releaseDate >= monthStart) {
+            if (monthStart === null || (releaseDate !== null && releaseDate >= monthStart)) {
               matched++;
-              if (film !== null) yield film;
+              if (film !== null && item.knownReleaseDate === undefined) yield film;
             }
           }
           if (!finishedMonth && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
@@ -285,15 +301,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
         if (!listing.hasNext) break;
         pageNumber++;
       }
-      if (visitedFilms.size === 0) throw new Error("Letterboxd's release-date page returned no films for " + year + ".");
-      if (matched === 0) throw new Error("Letterboxd returned no films with earliest release dates in " + monthStart.slice(0, 7) + ".");
-    },
-    async close() {
-      try {
-        await page.close();
-      } finally {
-        await browser.close();
-      }
-    },
-  };
+      if (monthStart !== null && visitedFilms.size === 0) throw new Error("Letterboxd's release-date page returned no films for " + year + ".");
+      if (monthStart !== null && matched === 0) throw new Error("Letterboxd returned no films with earliest release dates in " + monthStart + ".");
+    }
 }

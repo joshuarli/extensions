@@ -88,12 +88,26 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       store.saveFilms(pending);
       pending = [];
     };
-    try {
-      for await (const film of client.filmsForMonth(options.year, options.month)) {
+    const crawl = async (films: AsyncIterable<FilmMetadata>): Promise<void> => {
+      for await (const film of films) {
         if (signal.aborted) break;
         pending.push(film);
         added++;
         if (added % WRITE_BATCH_SIZE === 0) flush();
+      }
+    };
+    try {
+      if (options.all) {
+        const done = store.completedYears();
+        const currentYear = new Date().getFullYear();
+        for (let year = currentYear; year >= 1870 && !signal.aborted; year--) {
+          if (done.has(year)) continue;
+          process.stderr.write("Crawling release year " + year + "\n");
+          await crawl(client.filmsForYear(year));
+          if (!signal.aborted) store.recordScan(year, 0, store.filmCount());
+        }
+      } else {
+        await crawl(client.filmsForMonth(options.year, options.month));
       }
     } catch (error) {
       failed = true;
@@ -114,7 +128,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
           + (error instanceof Error ? error.message : String(error)) + "\n");
       }
     }
-    if (!signal.aborted) store.recordScan(options.year, options.month, store.filmCount());
+    if (!signal.aborted && !options.all) store.recordScan(options.year, options.month, store.filmCount());
     process.stdout.write(`Saved ${added} film metadata record(s); archive has ${store.filmCount()} at ${path}\n`);
   } finally {
     store.close();

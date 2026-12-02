@@ -13,6 +13,10 @@ const OPTIONS = [
   { name: "cdp-url", value: "URL", description: "browser CDP endpoint (default http://127.0.0.1:9222; or LETTERBOXD_CDP_URL)" },
 ] as const;
 
+const FLAGS = [
+  { name: "all", description: "crawl every release year, newest first" },
+] as const;
+
 const HELP_OPTIONS = [
   { name: "help", short: "h", description: "show this help" },
   { name: "version", short: "v", description: "print the version and source revision (or unbuilt)" },
@@ -53,6 +57,7 @@ the original signal.
 export interface Options {
   readonly year: number;
   readonly month: number;
+  readonly all: boolean;
   readonly outRoot: string;
   readonly pauseMs: number;
   readonly concurrency: number;
@@ -66,7 +71,7 @@ export type ParsedCommand =
 
 const schema: ArgSchema = {
   values: OPTIONS.map((option) => option.name),
-  flags: [],
+  flags: FLAGS.map((flag) => flag.name),
   maxPositionals: 1,
 };
 
@@ -90,6 +95,8 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   if (rest.some(isVersion)) return { kind: "version" };
   const parsed = parseCliArgs(rest, schema);
   if (parsed.positional.length > 0) throw new UsageError("Unexpected argument: " + parsed.positional[0] + "\n\n" + USAGE);
+  const all = parsed.flags.has("all");
+  if (all && (parsed.values.has("year") || parsed.values.has("month"))) throw new UsageError("--all cannot be combined with --year or --month.\n\n" + USAGE);
   const year = numberOption(parsed.values.get("year"), "year", 2025);
   const month = numberOption(parsed.values.get("month"), "month", 1);
   const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 250);
@@ -103,6 +110,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
     options: {
       year,
       month,
+      all,
       outRoot: parsed.values.get("out") ?? join(downloadRoot(), "letterboxd"),
       pauseMs,
       concurrency,

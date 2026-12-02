@@ -186,6 +186,7 @@ export interface ArchiveStore {
   saveFilms(films: readonly FilmMetadata[]): void;
   knownReleaseDates(): Map<string, string>;
   filmCount(): number;
+  completedYears(): Set<number>;
   recordScan(year: number, month: number, filmCount: number): void;
   close(): void;
 }
@@ -402,6 +403,10 @@ export function openArchiveStore(path: string): ArchiveStore {
     filmCount() {
       const row = database.prepare("SELECT count(*) AS count FROM films").get() as { count: number };
       return row.count;
+    },
+    completedYears() {
+      const rows = database.prepare("SELECT year FROM scans WHERE month = 0").all() as { year: number }[];
+      return new Set(rows.map((row) => row.year));
     },
     recordScan(year, month, filmCount) {
       database.prepare("INSERT OR REPLACE INTO scans (year, month, finished_at, film_count) VALUES (?, ?, ?, ?)")
