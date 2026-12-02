@@ -265,7 +265,6 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       let scanEnded = false;
       let nextPageNumber = 1;
       const scanToken = randomUUID();
-      const indexConcurrency = filmConcurrency * 2;
       while (!finishedMonth && !scanEnded) {
         assertRunning(signal);
         const batchNumbers = Array.from({ length: indexConcurrency }, (_unused, offset) => nextPageNumber + offset);
