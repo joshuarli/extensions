@@ -2,6 +2,7 @@ import { closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
+import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import {
   decodeCollection,
   MediaRefSchema,
@@ -56,14 +57,11 @@ function openPrivateDatabase(path: string): DatabaseSync {
 
 export function lockArchive(root: string): () => void {
   mkdirSync(root, { recursive: true, mode: 0o700 });
-  const lock = openPrivateDatabase(join(root, ".archive-lock"));
   try {
-    lock.exec("BEGIN IMMEDIATE");
+    return lockArchiveFile(join(root, ".archive-lock"));
   } catch (cause) {
-    lock.close();
     throw new Error("Cannot lock the Instagram archive at " + root, { cause });
   }
-  return () => lock.close();
 }
 
 export class ArchiveDb {

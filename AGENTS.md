@@ -46,6 +46,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - ChatGPT browser client and operation recipes: [chatgpt-client-core/README.md](chatgpt-client-core/README.md)
 - Instagram browser client and operation recipes: [instagram-client-core/README.md](instagram-client-core/README.md)
 - Instagram archive domain and CLI: [instagram-archive-core/README.md](instagram-archive-core/README.md), [instagram-archive-cli/README.md](instagram-archive-cli/README.md)
+- Letterboxd metadata client and archive: [letterboxd-client-core/README.md](letterboxd-client-core/README.md), [letterboxd-archive-core/README.md](letterboxd-archive-core/README.md), [letterboxd-archive-cli/README.md](letterboxd-archive-cli/README.md)
 - Oedo Antique Market photo and vendor researcher: [oedo-researcher/README.md](oedo-researcher/README.md)
 - X home-feed discovery SDK: [x-discovery-core](x-discovery-core/src/index.ts), [x-discovery-cli/README.md](x-discovery-cli/README.md)
 - Site-specific client boundary and operation recipes: [x-client-core](x-client-core/src/index.ts), [recipes](x-client-core/recipes)

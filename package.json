@@ -28,6 +28,7 @@
     "perf:onefile": "playwright test --config extension-onefile/playwright.perf.config.ts",
     "x": "node x-archive-cli/src/cli.ts",
     "x:discover": "node x-discovery-cli/src/cli.ts",
+    "letterboxd": "node letterboxd-archive-cli/src/cli.ts",
     "dl": "node cli/src/cli.ts"
   },
   "dependencies": {

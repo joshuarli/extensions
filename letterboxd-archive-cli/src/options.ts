@@ -1,0 +1,104 @@
+import { join } from "node:path";
+import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
+import { downloadRoot } from "../../lib/download-root.ts";
+
+export { UsageError };
+
+const OPTIONS = [
+  { name: "year", value: "N", description: "release year (default 2025)" },
+  { name: "month", value: "N", description: "release month, 1 to 12 (default 1)" },
+  { name: "out", value: "DIR", description: "archive root (default: $DL_ROOT/letterboxd)" },
+  { name: "pause-ms", value: "N", description: "wait between film requests (default 800)" },
+  { name: "cdp-url", value: "URL", description: "browser CDP endpoint (default http://127.0.0.1:9222; or LETTERBOXD_CDP_URL)" },
+] as const;
+
+const HELP_OPTIONS = [
+  { name: "help", short: "h", description: "show this help" },
+  { name: "version", short: "v", description: "print the version and source revision (or unbuilt)" },
+] as const;
+
+const COMMAND = {
+  name: "films",
+  description: "save metadata for films released in a month",
+  example: "pnpm dl letterboxd films --year 2025 --month 1",
+} as const;
+
+export const USAGE = `dl letterboxd — save public Letterboxd film metadata
+
+Usage:
+  dl letterboxd ${COMMAND.name} [options]
+
+${COMMAND.description}:
+  ${COMMAND.example}
+
+Options:
+${OPTIONS.map((option) => `  ${(`--${option.name} ${option.value}`).padEnd(18)} ${option.description}`).join("\n")}
+${HELP_OPTIONS.map((option) => `  ${(`--${option.name}, -${option.short}`).padEnd(18)} ${option.description}`).join("\n")}
+
+The archive stores titles, release dates, descriptions, genres, directors,
+cast, poster URLs, and backdrop URLs. It does not download images or save
+reviews, comments, ratings, or member activity. Public pages need no login.
+If Letterboxd requires sign-in or presents a Cloudflare challenge, the run
+stops with that reason.
+
+SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Saved
+metadata is kept and re-running resumes. A second stop signal forces exit by
+the original signal.
+`;
+
+export interface Options {
+  readonly year: number;
+  readonly month: number;
+  readonly outRoot: string;
+  readonly pauseMs: number;
+  readonly cdpUrl: string | undefined;
+}
+
+export type ParsedCommand =
+  | { readonly kind: "help" }
+  | { readonly kind: "version" }
+  | { readonly kind: "run"; readonly options: Options };
+
+const schema: ArgSchema = {
+  values: OPTIONS.map((option) => option.name),
+  flags: [],
+  maxPositionals: 1,
+};
+
+function numberOption(value: string | undefined, name: string, fallback: number): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) throw new UsageError("--" + name + " must be an integer.\n\n" + USAGE);
+  return parsed;
+}
+
+export function parseArgs(argv: readonly string[]): ParsedCommand {
+  const [command, ...rest] = argv;
+  const helpOption = HELP_OPTIONS[0];
+  const versionOption = HELP_OPTIONS[1];
+  const isHelp = (argument: string): boolean => argument === "--" + helpOption.name || argument === "-" + helpOption.short;
+  const isVersion = (argument: string): boolean => argument === "--" + versionOption.name || argument === "-" + versionOption.short;
+  if (command === undefined || command === "help" || command !== undefined && isHelp(command)) return { kind: "help" };
+  if (command !== undefined && isVersion(command)) return { kind: "version" };
+  if (command !== "films") throw new UsageError('Unknown command "' + command + '".\n\n' + USAGE);
+  if (rest.some(isHelp)) return { kind: "help" };
+  if (rest.some(isVersion)) return { kind: "version" };
+  const parsed = parseCliArgs(rest, schema);
+  if (parsed.positional.length > 0) throw new UsageError("Unexpected argument: " + parsed.positional[0] + "\n\n" + USAGE);
+  const year = numberOption(parsed.values.get("year"), "year", 2025);
+  const month = numberOption(parsed.values.get("month"), "month", 1);
+  const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 800);
+  if (year < 1870 || year > 3000) throw new UsageError("--year must be between 1870 and 3000.\n\n" + USAGE);
+  if (month < 1 || month > 12) throw new UsageError("--month must be between 1 and 12.\n\n" + USAGE);
+  if (pauseMs < 0 || pauseMs > 60_000) throw new UsageError("--pause-ms must be between 0 and 60000.\n\n" + USAGE);
+  return {
+    kind: "run",
+    options: {
+      year,
+      month,
+      outRoot: parsed.values.get("out") ?? join(downloadRoot(), "letterboxd"),
+      pauseMs,
+      cdpUrl: parsed.values.get("cdp-url"),
+    },
+  };
+}
