@@ -387,7 +387,7 @@ export function parseFilmPage(input: FilmPageInput): ParsedFilmPage {
       slug,
       imdb,
       tmdb: tmdbMatch === null ? null : Number(tmdbMatch[2]),
-      tmdbType: tmdbMatch === null ? null : tmdbMatch[1] as "movie" | "tv",
+      tmdbType: tmdbMatch === null ? null : tmdbMatch[1] === "tv" ? "tv" : "movie",
     },
     title,
     originalTitle: stringProperty(json, "originalName"),
@@ -441,7 +441,7 @@ export function assertCompleteReleaseIndexPage(page: ReleaseIndexPage, pageNumbe
 
 export function parseReleaseIndexPage(html: string): ReleaseIndexPage {
   const document = documentFromHtml(html);
-  const entries = Array.from(document.querySelectorAll("[data-item-link^='/film/'], [data-item-link^=\"/film/\"]")).flatMap((element, index) => {
+  const entries = Array.from(document.querySelectorAll('[data-item-link^="/film/"]')).flatMap((element, index) => {
     const href = element.getAttribute("data-item-link");
     if (href === null) return [];
     const url = absoluteLetterboxdUrl(href);

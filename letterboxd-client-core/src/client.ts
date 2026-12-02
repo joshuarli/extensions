@@ -26,6 +26,7 @@ interface FetchedText {
 
 const ORIGIN = "https://letterboxd.com";
 const DEFAULT_CDP_URL = "http://127.0.0.1:9222";
+const FETCH_TIMEOUT_MS = 30_000;
 
 function assertRunning(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
@@ -50,25 +51,63 @@ function letterboxdUrl(url: string): string {
   return target.toString();
 }
 
-async function fetchTexts(page: Page, urls: readonly string[], signal: AbortSignal): Promise<readonly FetchedText[]> {
+async function fetchTexts(
+  page: Page,
+  urls: readonly string[],
+  signal: AbortSignal,
+  onStatus: LetterboxdClientOptions["onStatus"],
+): Promise<readonly FetchedText[]> {
   assertRunning(signal);
   const targets = urls.map(letterboxdUrl);
-  const responses = await page.evaluate(async (targets) => Promise.all(targets.map(async (target) => {
-    const response = await fetch(target, { credentials: "include" });
-    return {
-      status: response.status,
-      url: response.url,
-      cfMitigated: response.headers.get("cf-mitigated"),
-      text: await response.text(),
+  const evaluation = page.evaluate(async ({ targets, timeoutMs }) => {
+    const controllers = targets.map(() => new AbortController());
+    const tasks = targets.map(async (target, index) => {
+      const controller = controllers[index];
+      if (controller === undefined) throw new Error("Missing fetch controller.");
+      const timer = setTimeout(() => controller.abort(new DOMException("Letterboxd fetch timed out.", "TimeoutError")), timeoutMs);
+      try {
+        const response = await fetch(target, { credentials: "include", signal: controller.signal });
+        return {
+          status: response.status,
+          url: response.url,
+          cfMitigated: response.headers.get("cf-mitigated"),
+          text: await response.text(),
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+    try {
+      return await Promise.all(tasks);
+    } catch (error) {
+      for (const controller of controllers) controller.abort(error);
+      await Promise.allSettled(tasks);
+      throw error;
+    }
+  }, { targets, timeoutMs: FETCH_TIMEOUT_MS });
+  let stopFetch: (() => void) | null = null;
+  const stopped = new Promise<never>((_resolve, reject) => {
+    stopFetch = () => {
+      void page.close().then(undefined, (error: unknown) => {
+        onStatus?.("Could not close the Letterboxd fetch page after interruption: " + String(error));
+      });
+      reject(new DOMException("Stopped", "AbortError"));
     };
-  })), targets);
+    signal.addEventListener("abort", stopFetch, { once: true });
+  });
+  let responses: readonly FetchedText[];
+  try {
+    responses = await Promise.race([evaluation, stopped]);
+  } finally {
+    if (stopFetch !== null) signal.removeEventListener("abort", stopFetch);
+  }
   assertRunning(signal);
   for (const response of responses) checkFetched(response);
   return responses;
 }
 
-async function fetchText(page: Page, url: string, signal: AbortSignal): Promise<FetchedText> {
-  const responses = await fetchTexts(page, [url], signal);
+async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FetchedText> {
+  const responses = await fetchTexts(page, [url], signal, onStatus);
   const response = responses[0];
   if (response === undefined) throw new Error("Letterboxd fetch returned no response for " + url);
   return response;
@@ -104,7 +143,7 @@ async function navigate(
   }
 }
 
-async function readFilm(page: Page, url: string, signal: AbortSignal): Promise<FilmMetadata> {
+async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FilmMetadata> {
   assertRunning(signal);
   const filmUrl = letterboxdUrl(url);
   const match = /^https:\/\/letterboxd\.com\/film\/([^/]+)\/$/u.exec(filmUrl);
@@ -116,7 +155,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal): Promise<F
     ORIGIN + "/film/" + slug + "/json/",
     ORIGIN + "/csi/film/" + slug + "/stats/",
     ORIGIN + "/csi/film/" + slug + "/rating-histogram/",
-  ], signal);
+  ], signal, onStatus);
   if (filmPage === undefined || filmJson === undefined || statistics === undefined || histogram === undefined) {
     throw new Error("Letterboxd returned an incomplete film response set for " + filmUrl);
   }
@@ -132,6 +171,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal): Promise<F
     page,
     parsed.truncatedReviews.map((review) => review.fullTextUrl),
     signal,
+    onStatus,
   );
   const byViewingId = new Map(parsed.truncatedReviews.map((review, index) => {
     const response = fullTexts[index];
@@ -204,7 +244,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       while (!finishedMonth) {
         assertRunning(signal);
         const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber);
-        const indexResponse = await fetchText(page, indexUrl, signal);
+        const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
         const listing = parseReleaseIndexPage(indexResponse.text);
         if (listing.entries.length === 0 && pageNumber > 1) break;
         assertCompleteReleaseIndexPage(listing, pageNumber);
@@ -222,7 +262,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
             continue;
           }
           options.onStatus?.("Reading " + href);
-          const film = await readFilm(page, href, signal);
+          const film = await readFilm(page, href, signal, options.onStatus);
           if (film.releaseDate !== null && film.releaseDate >= afterMonth) {
             finishedMonth = true;
             break;
