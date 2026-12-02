@@ -51,7 +51,7 @@ function letterboxdUrl(url: string): string {
   return target.toString();
 }
 
-async function fetchTexts(
+export async function fetchLetterboxdTexts(
   page: Page,
   urls: readonly string[],
   signal: AbortSignal,
@@ -107,7 +107,7 @@ async function fetchTexts(
 }
 
 async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FetchedText> {
-  const responses = await fetchTexts(page, [url], signal, onStatus);
+  const responses = await fetchLetterboxdTexts(page, [url], signal, onStatus);
   const response = responses[0];
   if (response === undefined) throw new Error("Letterboxd fetch returned no response for " + url);
   return response;
@@ -150,7 +150,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: 
   if (match === null) throw new Error("Unrecognized Letterboxd film URL: " + filmUrl);
   const slug = match[1]!;
   const capturedAt = new Date().toISOString();
-  const [filmPage, filmJson, statistics, histogram] = await fetchTexts(page, [
+  const [filmPage, filmJson, statistics, histogram] = await fetchLetterboxdTexts(page, [
     filmUrl,
     ORIGIN + "/film/" + slug + "/json/",
     ORIGIN + "/csi/film/" + slug + "/stats/",
@@ -167,7 +167,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: 
     capturedAt,
   });
   if (parsed.truncatedReviews.length === 0) return parsed.film;
-  const fullTexts = await fetchTexts(
+  const fullTexts = await fetchLetterboxdTexts(
     page,
     parsed.truncatedReviews.map((review) => review.fullTextUrl),
     signal,
