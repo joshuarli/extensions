@@ -15,8 +15,8 @@ fetches for release-index fragments and film data. Letterboxd challenged a
 fresh headless Helium session during live verification. Use a regular browser
 endpoint if headless is blocked.
 
-The CLI writes schema-version-2 `films-2025-01.json` and updates it after
-each film. A schema-version-1 archive is treated as incomplete and every film
+The CLI writes schema-version-2 `films-2025-01.json` and updates it
+incrementally in batches, flushing pending records before exit. A schema-version-1 archive is treated as incomplete and every film
 is refetched because version 1 lacks identifiers, crew, release, rating, and
 review data. Re-running an interrupted version-2 command skips previously
 saved film pages and adds missing records.

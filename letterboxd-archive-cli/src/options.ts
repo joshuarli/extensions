@@ -44,8 +44,8 @@ recent reviews, lists, watch availability, or member activity. Public pages
 need no login. If Letterboxd requires sign-in or presents a Cloudflare
 challenge, the run stops with that reason.
 
-SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Saved
-metadata is kept and re-running resumes. A second stop signal forces exit by
+SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Pending
+metadata is flushed and re-running resumes. A second stop signal forces exit by
 the original signal.
 `;
 

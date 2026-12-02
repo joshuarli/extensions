@@ -7,6 +7,8 @@ import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
 import { archivePath, readArchiveFile, writeArchiveFile } from "./archive-file.ts";
 import { parseArgs, USAGE, type Options } from "./options.ts";
 
+const WRITE_BATCH_SIZE = 25;
+
 type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP" | "SIGQUIT";
 
 interface InterruptController {
@@ -77,6 +79,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
     onStatus: (message) => process.stderr.write(message + "\n"),
   });
   let added = 0;
+  let writePending = false;
   let failed = false;
   try {
     for await (const film of client.filmsForMonth(options.year, options.month)) {
@@ -86,13 +89,26 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
         films: upsertFilm(archive.films, film),
         updatedAt: new Date().toISOString(),
       };
-      writeArchiveFile(path, archive);
+      writePending = true;
       added++;
+      if (added % WRITE_BATCH_SIZE === 0) {
+        writeArchiveFile(path, archive);
+        writePending = false;
+      }
     }
   } catch (error) {
     failed = true;
     throw error;
   } finally {
+    if (writePending) {
+      try {
+        writeArchiveFile(path, archive);
+      } catch (error) {
+        if (!failed) throw error;
+        process.stderr.write("Could not flush the Letterboxd archive after failure: "
+          + (error instanceof Error ? error.message : String(error)) + "\n");
+      }
+    }
     try {
       await client.close();
     } catch (error) {
