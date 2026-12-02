@@ -1,14 +1,5 @@
 Prefix: EXT
-Next: 47
-
-### EXT-46 · P3 · buildPolyglot wrapper choice oscillates on resource-heavy pages
-
-- **Area:** Onefile / archive build
-- **Where:** onefile-core/src/polyglot.ts (buildPolyglot, selectZipWrapper)
-- **Problem:** Building a Onefile archive from `Sentry/Kubernetes： Aligning memory requests and limits in SAAS ｜ Vanguard (2_9_2026 2：01：31 PM).html` with 1,825 embedded images failed with stock `buildPolyglot` because wrapper selection and `archiveStartOffset` did not converge. The 2026-11-29 roundtrip pass succeeded only with a padded-prefix forced-wrapper fallback.
-- **Recommendation:** Reproduce from that source, choose a wrapper that cannot occur in the ZIP bytes before iterating on prefix length, and add a regression test covering a resource-heavy page.
-- **Fix with:** none
-- **Effort:** M
+Next: 48
 
 ### EXT-1 · P1 · Run the X archive CLI inside a bctl appliance instead of everyday Helium
 
@@ -56,6 +47,24 @@ Next: 47
 - **Recommendation:** Require a full enumeration before marking or keeping complete, and clear complete on partial or stopped runs; prove the ordering case with a fixture.
 - **Fix with:** durable-state
 - **Effort:** M
+
+### EXT-46 · P3 · buildPolyglot wrapper choice oscillates on resource-heavy pages
+
+- **Area:** Onefile / archive build
+- **Where:** onefile-core/src/polyglot.ts (buildPolyglot, selectZipWrapper)
+- **Problem:** Building a Onefile archive from `Sentry/Kubernetes： Aligning memory requests and limits in SAAS ｜ Vanguard (2_9_2026 2：01：31 PM).html` with 1,825 embedded images failed with stock `buildPolyglot` because wrapper selection and `archiveStartOffset` did not converge. The 2026-11-29 roundtrip pass succeeded only with a padded-prefix forced-wrapper fallback.
+- **Recommendation:** Reproduce from that source, choose a wrapper that cannot occur in the ZIP bytes before iterating on prefix length, and add a regression test covering a resource-heavy page.
+- **Fix with:** none
+- **Effort:** M
+
+### EXT-47 · P3 · Finish and verify the January 2025 Letterboxd metadata capture
+
+- **Area:** Letterboxd / archive operations
+- **Where:** letterboxd-archive-cli/README.md, letterboxd-client-core/src/client.ts, and `$DL_ROOT/letterboxd/films-2025-01.json`
+- **Problem:** The Letterboxd implementation shipped in e8465b2. The full January follow-up was still running at handoff, with 2,323 unique film records saved and the release-index scan at January 20. The run uses regular Helium on CDP port 9222 and does not require Letterboxd sign-in. Cloudflare challenged the release index in a fresh headless Helium profile. The regular CDP run navigates release-list pages and reads film details without opening their pages.
+- **Recommendation:** First check whether `pnpm dl letterboxd films --year 2025 --month 1` is still running and let it finish if so. If the run stopped or its exit result is unavailable, run `DL_ROOT=/Volumes/Sync/letterboxd pnpm dl letterboxd films --year 2025 --month 1` from this checkout while regular Helium exposes port 9222. The command resumes from canonical URLs in `/Volumes/Sync/letterboxd/letterboxd/films-2025-01.json` and takes a per-file writer lock. Record the successful exit and final unique count, and verify the JSON has schema version 1, unique canonical URLs, earliest indexed release dates only in January 2025, and poster and backdrop URL fields. Image downloads and member activity stay out of scope. Close this ticket once verified.
+- **Fix with:** none
+- **Effort:** S
 
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
 
