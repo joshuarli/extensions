@@ -12,11 +12,17 @@ export interface LetterboxdClientOptions {
   readonly pageDelayMs?: number | undefined;
   readonly filmConcurrency?: number | undefined;
   readonly knownReleaseDates?: ReadonlyMap<string, string> | undefined;
+  readonly onScanPageComplete?: ((year: number, pageNumber: number, lastEntryHref: string) => void | Promise<void>) | undefined;
+}
+
+export interface ScanResumePosition {
+  readonly pageNumber: number;
+  readonly lastEntryHref: string;
 }
 
 export interface LetterboxdClient {
   filmsForMonth(year: number, month: number): AsyncGenerator<FilmMetadata>;
-  filmsForYear(year: number): AsyncGenerator<FilmMetadata>;
+  filmsForYear(year: number, resume?: ScanResumePosition): AsyncGenerator<FilmMetadata>;
   close(): Promise<void>;
 }
 
@@ -245,8 +251,8 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       const afterMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
       yield* scanYear(year, monthStart, afterMonth);
     },
-    async *filmsForYear(year) {
-      yield* scanYear(year, null, null);
+    async *filmsForYear(year, resume) {
+      yield* scanYear(year, null, null, resume ?? null);
     },
     async close() {
       try {
@@ -257,17 +263,18 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
     },
   };
 
-  async function* scanYear(year: number, monthStart: string | null, afterMonth: string | null): AsyncGenerator<FilmMetadata> {
+  async function* scanYear(year: number, monthStart: string | null, afterMonth: string | null, resume: ScanResumePosition | null = null): AsyncGenerator<FilmMetadata> {
       await navigate(page, filmsByEarliestReleaseUrl(year), signal, options.onStatus);
       const visitedFilms = new Set<string>();
       let matched = 0;
       let finishedMonth = false;
       let scanEnded = false;
-      let nextPageNumber = 1;
+      let nextPageNumber = resume === null ? 1 : resume.pageNumber;
+      let resumeValidated = resume === null;
       const scanToken = randomUUID();
       while (!finishedMonth && !scanEnded) {
         assertRunning(signal);
-        const batchNumbers = Array.from({ length: indexConcurrency }, (_unused, offset) => nextPageNumber + offset);
+        const batchNumbers = Array.from({ length: filmConcurrency }, (_unused, offset) => nextPageNumber + offset);
         const batch = await Promise.allSettled(batchNumbers.map(async (pageNumber) => {
           const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
           const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
@@ -283,6 +290,16 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
             break;
           }
           assertCompleteReleaseIndexPage(listing, pageNumber);
+          if (!resumeValidated) {
+            resumeValidated = true;
+            const lastEntry = listing.entries[listing.entries.length - 1];
+            if (lastEntry === undefined || letterboxdUrl(lastEntry.href) !== resume?.lastEntryHref) {
+              options.onStatus?.("Release index alignment changed since the last scan; restarting page scan from the beginning.");
+              nextPageNumber = 1;
+              scanEnded = false;
+              break;
+            }
+          }
           const unseen: { href: string; knownReleaseDate: string | undefined }[] = [];
           for (const entry of listing.entries) {
             const href = letterboxdUrl(entry.href);
@@ -313,6 +330,10 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
           }
           read = unseen.filter((item) => item.knownReleaseDate === undefined).length;
           options.onStatus?.("Scanned " + year + " release index page " + pageNumber + ": " + read + " new, " + (unseen.length - read) + " known, " + listing.entries.length + " entries");
+          const lastEntry = listing.entries[listing.entries.length - 1];
+          if (lastEntry !== undefined && options.onScanPageComplete !== undefined) {
+            await options.onScanPageComplete(year, pageNumber, letterboxdUrl(lastEntry.href));
+          }
           if (!listing.hasNext) scanEnded = true;
         }
       }

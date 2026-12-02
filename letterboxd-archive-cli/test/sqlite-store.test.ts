@@ -175,6 +175,20 @@ describe("sqlite archive store", () => {
     database.close();
   });
 
+  it("stores and clears scan positions per release year", () => {
+    const root = makeTempDir("letterboxd-sqlite-scanpos-");
+    const store = openArchiveStore(archiveDatabasePath(root));
+    expect(store.scanPosition(2026)).toBeNull();
+    store.saveScanPosition(2026, 41, "https://letterboxd.com/film/example/");
+    expect(store.scanPosition(2026)).toEqual({ lastPage: 41, lastHref: "https://letterboxd.com/film/example/" });
+    expect(store.scanPosition(2025)).toBeNull();
+    store.saveScanPosition(2026, 87, "https://letterboxd.com/film/later/");
+    expect(store.scanPosition(2026)?.lastPage).toBe(87);
+    store.clearScanPosition(2026);
+    expect(store.scanPosition(2026)).toBeNull();
+    store.close();
+  });
+
   it("rejects an archive written by another schema version", () => {
     const root = makeTempDir("letterboxd-sqlite-version-");
     const path = archiveDatabasePath(root);

@@ -167,6 +167,11 @@ CREATE TABLE IF NOT EXISTS scans (
   film_count INTEGER NOT NULL,
   PRIMARY KEY (year, month)
 );
+CREATE TABLE IF NOT EXISTS scan_positions (
+  year INTEGER PRIMARY KEY,
+  last_page INTEGER NOT NULL,
+  last_href TEXT NOT NULL
+);
 `;
 
 const CHILD_TABLES = [
@@ -188,6 +193,9 @@ export interface ArchiveStore {
   filmCount(): number;
   completedYears(): Set<number>;
   recordScan(year: number, month: number, filmCount: number): void;
+  scanPosition(year: number): { lastPage: number; lastHref: string } | null;
+  saveScanPosition(year: number, lastPage: number, lastHref: string): void;
+  clearScanPosition(year: number): void;
   close(): void;
 }
 
@@ -411,6 +419,17 @@ export function openArchiveStore(path: string): ArchiveStore {
     recordScan(year, month, filmCount) {
       database.prepare("INSERT OR REPLACE INTO scans (year, month, finished_at, film_count) VALUES (?, ?, ?, ?)")
         .run(year, month, Math.floor(Date.now() / 1000), filmCount);
+    },
+    scanPosition(year) {
+      const row = database.prepare("SELECT last_page, last_href FROM scan_positions WHERE year = ?").get(year) as { last_page: number; last_href: string } | undefined;
+      return row === undefined ? null : { lastPage: row.last_page, lastHref: row.last_href };
+    },
+    saveScanPosition(year, lastPage, lastHref) {
+      database.prepare("INSERT OR REPLACE INTO scan_positions (year, last_page, last_href) VALUES (?, ?, ?)")
+        .run(year, lastPage, lastHref);
+    },
+    clearScanPosition(year) {
+      database.prepare("DELETE FROM scan_positions WHERE year = ?").run(year);
     },
     close() {
       database.exec("PRAGMA wal_checkpoint(TRUNCATE)");

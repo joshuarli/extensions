@@ -72,14 +72,6 @@ async function run(options: Options, signal: AbortSignal): Promise<void> {
 async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<void> {
   const store = openArchiveStore(path);
   try {
-    const client = await connectLetterboxd({
-      cdpUrl: options.cdpUrl,
-      signal,
-      pageDelayMs: options.pauseMs,
-      filmConcurrency: options.concurrency,
-      knownReleaseDates: store.knownReleaseDates(),
-      onStatus: (message) => process.stderr.write(message + "\n"),
-    });
     let added = 0;
     let pending: FilmMetadata[] = [];
     let failed = false;
@@ -88,6 +80,18 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       store.saveFilms(pending);
       pending = [];
     };
+    const client = await connectLetterboxd({
+      cdpUrl: options.cdpUrl,
+      signal,
+      pageDelayMs: options.pauseMs,
+      filmConcurrency: options.concurrency,
+      knownReleaseDates: store.knownReleaseDates(),
+      onStatus: (message) => process.stderr.write(message + "\n"),
+      onScanPageComplete: (year, pageNumber, lastEntryHref) => {
+        flush();
+        store.saveScanPosition(year, pageNumber, lastEntryHref);
+      },
+    });
     const crawl = async (films: AsyncIterable<FilmMetadata>): Promise<void> => {
       for await (const film of films) {
         if (signal.aborted) break;
@@ -103,8 +107,12 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
         for (let year = currentYear; year >= 1870 && !signal.aborted; year--) {
           if (done.has(year)) continue;
           process.stderr.write("Crawling release year " + year + "\n");
-          await crawl(client.filmsForYear(year));
-          if (!signal.aborted) store.recordScan(year, 0, store.filmCount());
+          const resume = store.scanPosition(year);
+          await crawl(client.filmsForYear(year, resume === null ? undefined : { pageNumber: resume.lastPage, lastEntryHref: resume.lastHref }));
+          if (!signal.aborted) {
+            store.recordScan(year, 0, store.filmCount());
+            store.clearScanPosition(year);
+          }
         }
       } else {
         await crawl(client.filmsForMonth(options.year, options.month));
