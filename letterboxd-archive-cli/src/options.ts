@@ -8,7 +8,8 @@ const OPTIONS = [
   { name: "year", value: "N", description: "release year (default 2025)" },
   { name: "month", value: "N", description: "release month, 1 to 12 (default 1)" },
   { name: "out", value: "DIR", description: "archive root (default: $DL_ROOT/letterboxd)" },
-  { name: "pause-ms", value: "N", description: "wait between film requests (default 800)" },
+  { name: "pause-ms", value: "N", description: "wait between fetch chunks (default 250)" },
+  { name: "concurrency", value: "N", description: "films fetched at once (default 4)" },
   { name: "cdp-url", value: "URL", description: "browser CDP endpoint (default http://127.0.0.1:9222; or LETTERBOXD_CDP_URL)" },
 ] as const;
 
@@ -54,6 +55,7 @@ export interface Options {
   readonly month: number;
   readonly outRoot: string;
   readonly pauseMs: number;
+  readonly concurrency: number;
   readonly cdpUrl: string | undefined;
 }
 
@@ -90,10 +92,12 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   if (parsed.positional.length > 0) throw new UsageError("Unexpected argument: " + parsed.positional[0] + "\n\n" + USAGE);
   const year = numberOption(parsed.values.get("year"), "year", 2025);
   const month = numberOption(parsed.values.get("month"), "month", 1);
-  const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 800);
+  const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 250);
+  const concurrency = numberOption(parsed.values.get("concurrency"), "concurrency", 4);
   if (year < 1870 || year > 3000) throw new UsageError("--year must be between 1870 and 3000.\n\n" + USAGE);
   if (month < 1 || month > 12) throw new UsageError("--month must be between 1 and 12.\n\n" + USAGE);
   if (pauseMs < 0 || pauseMs > 60_000) throw new UsageError("--pause-ms must be between 0 and 60000.\n\n" + USAGE);
+  if (concurrency < 1 || concurrency > 16) throw new UsageError("--concurrency must be between 1 and 16.\n\n" + USAGE);
   return {
     kind: "run",
     options: {
@@ -101,6 +105,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
       month,
       outRoot: parsed.values.get("out") ?? join(downloadRoot(), "letterboxd"),
       pauseMs,
+      concurrency,
       cdpUrl: parsed.values.get("cdp-url"),
     },
   };

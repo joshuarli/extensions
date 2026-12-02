@@ -76,6 +76,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       cdpUrl: options.cdpUrl,
       signal,
       pageDelayMs: options.pauseMs,
+      filmConcurrency: options.concurrency,
       knownReleaseDates: store.knownReleaseDates(),
       onStatus: (message) => process.stderr.write(message + "\n"),
     });

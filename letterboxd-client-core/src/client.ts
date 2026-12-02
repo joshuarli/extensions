@@ -10,6 +10,7 @@ export interface LetterboxdClientOptions {
   readonly signal?: AbortSignal | undefined;
   readonly onStatus?: ((message: string) => void) | undefined;
   readonly pageDelayMs?: number | undefined;
+  readonly filmConcurrency?: number | undefined;
   readonly knownReleaseDates?: ReadonlyMap<string, string> | undefined;
 }
 
@@ -232,7 +233,11 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
     });
     throw error;
   }
-  const delayMs = options.pageDelayMs ?? 800;
+  const delayMs = options.pageDelayMs ?? 250;
+  const filmConcurrency = options.filmConcurrency ?? 4;
+  if (!Number.isInteger(filmConcurrency) || filmConcurrency < 1 || filmConcurrency > 16) {
+    throw new Error("Film concurrency must be an integer between 1 and 16.");
+  }
   return {
     async *filmsForMonth(year, month) {
       await navigate(page, filmsByEarliestReleaseUrl(year), signal, options.onStatus);
@@ -250,30 +255,32 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
         const listing = parseReleaseIndexPage(indexResponse.text);
         if (listing.entries.length === 0 && pageNumber > 1) break;
         assertCompleteReleaseIndexPage(listing, pageNumber);
+        const unseen: { href: string; knownReleaseDate: string | undefined }[] = [];
         for (const entry of listing.entries) {
           const href = letterboxdUrl(entry.href);
           if (visitedFilms.has(href)) continue;
           visitedFilms.add(href);
-          const knownReleaseDate = options.knownReleaseDates?.get(href);
-          if (knownReleaseDate !== undefined) {
-            if (knownReleaseDate >= afterMonth) {
+          unseen.push({ href, knownReleaseDate: options.knownReleaseDates?.get(href) });
+        }
+        for (let chunkStart = 0; chunkStart < unseen.length && !finishedMonth; chunkStart += filmConcurrency) {
+          const chunk = unseen.slice(chunkStart, chunkStart + filmConcurrency);
+          const fetched = await Promise.all(chunk.map(async (item) => {
+            if (item.knownReleaseDate !== undefined) return { item, film: null };
+            options.onStatus?.("Reading " + item.href);
+            return { item, film: await readFilm(page, item.href, signal, options.onStatus) };
+          }));
+          for (const { item, film } of fetched) {
+            const releaseDate = item.knownReleaseDate ?? film?.releaseDate ?? null;
+            if (releaseDate !== null && releaseDate >= afterMonth) {
               finishedMonth = true;
               break;
             }
-            if (knownReleaseDate >= monthStart) matched++;
-            continue;
+            if (releaseDate !== null && releaseDate >= monthStart) {
+              matched++;
+              if (film !== null) yield film;
+            }
           }
-          options.onStatus?.("Reading " + href);
-          const film = await readFilm(page, href, signal, options.onStatus);
-          if (film.releaseDate !== null && film.releaseDate >= afterMonth) {
-            finishedMonth = true;
-            break;
-          }
-          if (film.releaseDate !== null && film.releaseDate >= monthStart) {
-            matched++;
-            yield film;
-          }
-          await pause(delayMs, signal);
+          if (!finishedMonth && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
         }
         if (!listing.hasNext) break;
         pageNumber++;
