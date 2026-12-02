@@ -8,6 +8,8 @@ import { parseArgs, USAGE, type Options } from "./options.ts";
 import { archiveDatabasePath, openArchiveStore } from "./sqlite-store.ts";
 
 const WRITE_BATCH_SIZE = 25;
+const FILM_ROTATION_BUDGET = 15_000;
+export const ROTATION_EXIT_CODE = 42;
 
 type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP" | "SIGQUIT";
 
@@ -56,20 +58,20 @@ function dieBySignal(interrupt: InterruptController): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-async function run(options: Options, signal: AbortSignal): Promise<void> {
+async function run(options: Options, signal: AbortSignal): Promise<boolean> {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   const root = resolve(options.outRoot);
   mkdirSync(root, { recursive: true });
   const path = archiveDatabasePath(root);
   const unlock = lockArchiveFile(path + ".lock");
   try {
-    await runArchive(path, options, signal);
+    return await runArchive(path, options, signal);
   } finally {
     unlock();
   }
 }
 
-async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<void> {
+async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<boolean> {
   const store = openArchiveStore(path);
   try {
     let added = 0;
@@ -92,12 +94,14 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
         store.saveScanPosition(year, pageNumber, lastEntryHref);
       },
     });
+    let rotate = false;
     const crawl = async (films: AsyncIterable<FilmMetadata>): Promise<void> => {
       for await (const film of films) {
-        if (signal.aborted) break;
+        if (signal.aborted || rotate) break;
         pending.push(film);
         added++;
         if (added % WRITE_BATCH_SIZE === 0) flush();
+        if (added >= FILM_ROTATION_BUDGET) rotate = true;
       }
     };
     try {
@@ -109,10 +113,11 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
           process.stderr.write("Crawling release year " + year + "\n");
           const resume = store.scanPosition(year);
           await crawl(client.filmsForYear(year, resume === null ? undefined : { pageNumber: resume.lastPage, lastEntryHref: resume.lastHref }));
-          if (!signal.aborted) {
+          if (!signal.aborted && !rotate) {
             store.recordScan(year, 0, store.filmCount());
             store.clearScanPosition(year);
           }
+          if (rotate) break;
         }
       } else {
         await crawl(client.filmsForMonth(options.year, options.month));
@@ -136,8 +141,9 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
           + (error instanceof Error ? error.message : String(error)) + "\n");
       }
     }
-    if (!signal.aborted && !options.all) store.recordScan(options.year, options.month, store.filmCount());
+    if (!signal.aborted && !rotate && !options.all) store.recordScan(options.year, options.month, store.filmCount());
     process.stdout.write(`Saved ${added} film metadata record(s); archive has ${store.filmCount()} at ${path}\n`);
+    return rotate;
   } finally {
     store.close();
   }
@@ -172,7 +178,11 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   try {
-    await run(command.options, interrupt.signal);
+    const rotated = await run(command.options, interrupt.signal);
+    if (rotated) {
+      process.stderr.write("Rotation budget reached; restarting cleanly to bound memory use.\n");
+      return 42;
+    }
     if (interrupt.stopped()) {
       process.stderr.write("Interrupted. Saved data is kept; re-running resumes.\n");
       return await dieBySignal(interrupt);
