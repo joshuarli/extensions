@@ -262,46 +262,62 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       const visitedFilms = new Set<string>();
       let matched = 0;
       let finishedMonth = false;
-      let pageNumber = 1;
+      let scanEnded = false;
+      let nextPageNumber = 1;
       const scanToken = randomUUID();
-      while (!finishedMonth) {
+      while (!finishedMonth && !scanEnded) {
         assertRunning(signal);
-        const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
-        const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
-        const listing = parseReleaseIndexPage(indexResponse.text);
-        if (listing.entries.length === 0) break;
-        assertCompleteReleaseIndexPage(listing, pageNumber);
-        const unseen: { href: string; knownReleaseDate: string | undefined }[] = [];
-        for (const entry of listing.entries) {
-          const href = letterboxdUrl(entry.href);
-          if (visitedFilms.has(href)) continue;
-          visitedFilms.add(href);
-          unseen.push({ href, knownReleaseDate: options.knownReleaseDates?.get(href) });
-        }
-        for (let chunkStart = 0; chunkStart < unseen.length && !finishedMonth; chunkStart += filmConcurrency) {
-          const chunk = unseen.slice(chunkStart, chunkStart + filmConcurrency);
-          const fetched = await Promise.all(chunk.map(async (item) => {
-            if (item.knownReleaseDate !== undefined) return { item, film: null };
-            options.onStatus?.("Reading " + item.href);
-            return { item, film: await readFilm(page, item.href, signal, options.onStatus) };
-          }));
-          for (const { item, film } of fetched) {
-            const releaseDate = item.knownReleaseDate ?? film?.releaseDate ?? null;
-            if (afterMonth !== null && releaseDate !== null && releaseDate >= afterMonth) {
-              finishedMonth = true;
-              break;
-            }
-            if (monthStart === null || (releaseDate !== null && releaseDate >= monthStart)) {
-              matched++;
-              if (film !== null && item.knownReleaseDate === undefined) yield film;
-            }
+        const batchNumbers = Array.from({ length: filmConcurrency }, (_unused, offset) => nextPageNumber + offset);
+        const batch = await Promise.allSettled(batchNumbers.map(async (pageNumber) => {
+          const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
+          const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
+          return { pageNumber, listing: parseReleaseIndexPage(indexResponse.text) };
+        }));
+        nextPageNumber += batchNumbers.length;
+        for (const result of batch) {
+          if (scanEnded || finishedMonth) break;
+          if (result.status === "rejected") throw result.reason;
+          const { pageNumber, listing } = result.value;
+          if (listing.entries.length === 0) {
+            scanEnded = true;
+            break;
           }
-          if (!finishedMonth && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
+          assertCompleteReleaseIndexPage(listing, pageNumber);
+          const unseen: { href: string; knownReleaseDate: string | undefined }[] = [];
+          for (const entry of listing.entries) {
+            const href = letterboxdUrl(entry.href);
+            if (visitedFilms.has(href)) continue;
+            visitedFilms.add(href);
+            unseen.push({ href, knownReleaseDate: options.knownReleaseDates?.get(href) });
+          }
+          let read = 0;
+          for (let chunkStart = 0; chunkStart < unseen.length && !finishedMonth; chunkStart += filmConcurrency) {
+            const chunk = unseen.slice(chunkStart, chunkStart + filmConcurrency);
+            const fetched = await Promise.all(chunk.map(async (item) => {
+              if (item.knownReleaseDate !== undefined) return { item, film: null };
+              options.onStatus?.("Reading " + item.href);
+              return { item, film: await readFilm(page, item.href, signal, options.onStatus) };
+            }));
+            for (const { item, film } of fetched) {
+              const releaseDate = item.knownReleaseDate ?? film?.releaseDate ?? null;
+              if (afterMonth !== null && releaseDate !== null && releaseDate >= afterMonth) {
+                finishedMonth = true;
+                break;
+              }
+              if (monthStart === null || (releaseDate !== null && releaseDate >= monthStart)) {
+                matched++;
+                if (film !== null && item.knownReleaseDate === undefined) yield film;
+              }
+            }
+            if (!finishedMonth && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
+          }
+          read = unseen.filter((item) => item.knownReleaseDate === undefined).length;
+          options.onStatus?.("Scanned " + year + " release index page " + pageNumber + ": " + read + " new, " + (unseen.length - read) + " known, " + listing.entries.length + " entries");
+          if (!listing.hasNext) scanEnded = true;
         }
-        if (!listing.hasNext) break;
-        pageNumber++;
       }
       if (monthStart !== null && visitedFilms.size === 0) throw new Error("Letterboxd's release-date page returned no films for " + year + ".");
       if (monthStart !== null && matched === 0) throw new Error("Letterboxd returned no films with earliest release dates in " + monthStart + ".");
     }
+
 }

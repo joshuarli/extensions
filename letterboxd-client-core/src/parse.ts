@@ -269,9 +269,8 @@ function parseReviews(document: Document): { readonly reviews: PopularReview[]; 
     const username = article.getAttribute("data-person");
     if (viewingId === null || username === null) throw new Error("Letterboxd popular review is missing its viewing or author identifier.");
     const body = article.querySelector(".js-review-body");
-    if (body === null) throw new Error("Letterboxd popular review is missing its body: " + viewingId);
-    const bodyText = proseText(body);
-    const fullTextUrl = body.getAttribute("data-full-text-url");
+    const bodyText = body === null ? "" : proseText(body);
+    const fullTextUrl = body?.getAttribute("data-full-text-url") ?? null;
     if (bodyText.trimEnd().endsWith("…") && fullTextUrl !== null) {
       truncated.push({ viewingId, fullTextUrl });
     }
@@ -282,8 +281,8 @@ function parseReviews(document: Document): { readonly reviews: PopularReview[]; 
       authorUsername: username,
       authorDisplayName: elementText(article.querySelector(".displayname")) || username,
       rating: parseStarRating(article.querySelector(".inline-rating svg")?.getAttribute("aria-label") ?? null),
-      bodyHtml: body.innerHTML.trim(),
-      language: body.getAttribute("lang"),
+      bodyHtml: body?.innerHTML.trim() ?? "",
+      language: body?.getAttribute("lang") ?? null,
       containsSpoilers: article.querySelector(".js-spoiler-container") !== null,
       likeCount: Number(article.querySelector(".like-link-target")?.getAttribute("data-count") ?? 0),
       commentCount: parseCount(commentText) ?? 0,

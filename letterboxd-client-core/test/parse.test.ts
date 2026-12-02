@@ -109,6 +109,21 @@ describe("parseFilmPage", () => {
     expect(neZha.releaseDate).toBe("2025-01-29");
     expect(truncatedReviews).toEqual([{ viewingId: "810476685", fullTextUrl: "/s/full-text/viewing:810476685/" }]);
   });
+
+  it("treats a popular review without a body element as an empty review", () => {
+    const html = fixture("companion-2025.html").replace("js-review-body", "js-removed-body");
+    const { film: companion } = parseFilmPage({
+      html,
+      jsonText: fixture("companion-2025.json"),
+      statsHtml: fixture("companion-2025.stats.html"),
+      histogramHtml: fixture("companion-2025.histogram.html"),
+      capturedAt: CAPTURED_AT,
+    });
+    expect(companion.popularReviews).toHaveLength(12);
+    expect(companion.popularReviews[0]?.bodyHtml).toBe("");
+    expect(companion.popularReviews[0]?.language).toBeNull();
+    expect(companion.popularReviews[1]?.bodyHtml.length).toBeGreaterThan(0);
+  });
 });
 
 describe("parseFullReviewText", () => {
