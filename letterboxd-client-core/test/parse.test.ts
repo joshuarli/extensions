@@ -75,6 +75,18 @@ describe("parseFilmPage", () => {
     expect(truncatedReviews).toEqual([]);
   });
 
+
+  it("treats empty histogram buckets as zero ratings", () => {
+    const parsed = parseFilmPage({
+      html: fixture("companion-2025.html"),
+      jsonText: fixture("companion-2025.json"),
+      statsHtml: fixture("companion-2025.stats.html"),
+      histogramHtml: fixture("melissa-villasenor-welpwhat-now.histogram.html"),
+      capturedAt: CAPTURED_AT,
+    });
+    expect(parsed.film.ratings?.distribution).toEqual([1, 0, 7, 13, 23, 62, 41, 36, 8, 11]);
+  });
+
   it("uses the earliest release across grouped release tables rather than the first displayed row", () => {
     const { film: companion } = film("companion-2025");
     expect(companion.releases[0]).toMatchObject({

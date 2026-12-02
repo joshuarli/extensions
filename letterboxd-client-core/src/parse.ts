@@ -234,7 +234,9 @@ function parseDistribution(html: string | null): number[] {
   if (html === null) return [];
   const document = documentFromHtml(html);
   const counts = Array.from(document.querySelectorAll(".rating-histogram .barcolumn[title]")).map((bar) => {
-    const count = parseCount(bar.getAttribute("title"));
+    const title = bar.getAttribute("title");
+    if (title !== null && /^No\s+/u.test(title)) return 0;
+    const count = parseCount(title);
     if (count === null) throw new Error("Letterboxd returned an unreadable rating histogram count.");
     return count;
   });
