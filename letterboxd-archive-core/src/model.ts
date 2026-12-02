@@ -40,8 +40,7 @@ export const ReleaseSchema = Schema.Struct({
 export type Release = typeof ReleaseSchema.Type;
 
 export const FilmIdsSchema = Schema.Struct({
-  letterboxd: NullableNumber,
-  letterboxdLid: NullableString,
+  letterboxd: Schema.Number,
   slug: Schema.String,
   imdb: NullableString,
   tmdb: NullableNumber,
@@ -51,14 +50,12 @@ export const FilmIdsSchema = Schema.Struct({
 export const ArtworkSchema = Schema.Struct({
   posterUrl: NullableString,
   backdropUrl: NullableString,
-  backdrop2xUrl: NullableString,
 });
 
 export const RatingsSchema = Schema.Struct({
   value: NullableNumber,
   count: NullableNumber,
   reviewCount: NullableNumber,
-  fansDisplay: NullableString,
   distribution: Schema.Array(Schema.Number),
 });
 
@@ -68,20 +65,12 @@ export const StatisticsSchema = Schema.Struct({
   liked: NullableNumber,
 });
 
-export const ReviewAuthorSchema = Schema.Struct({
-  username: Schema.String,
-  displayName: Schema.String,
-  url: Schema.String,
-  avatarUrl: NullableString,
-});
-
 export const PopularReviewSchema = Schema.Struct({
   rank: Schema.Number,
   viewingId: Schema.String,
-  url: Schema.String,
-  author: ReviewAuthorSchema,
+  authorUsername: Schema.String,
+  authorDisplayName: Schema.String,
   rating: NullableNumber,
-  bodyText: Schema.String,
   bodyHtml: Schema.String,
   language: NullableString,
   containsSpoilers: Schema.Boolean,
@@ -92,7 +81,6 @@ export const PopularReviewSchema = Schema.Struct({
 export type PopularReview = typeof PopularReviewSchema.Type;
 
 export const FilmMetadataSchema = Schema.Struct({
-  url: Schema.String,
   capturedAt: Schema.String,
   ids: FilmIdsSchema,
   title: Schema.String,
@@ -103,13 +91,12 @@ export const FilmMetadataSchema = Schema.Struct({
   runtimeMinutes: NullableNumber,
   releaseDate: NullableString,
   genres: Schema.Array(Schema.String),
-  themes: Schema.Array(LetterboxdLinkSchema),
-  studios: Schema.Array(LetterboxdLinkSchema),
-  countries: Schema.Array(LetterboxdLinkSchema),
-  primaryLanguage: Schema.Union([LetterboxdLinkSchema, Schema.Null]),
-  spokenLanguages: Schema.Array(LetterboxdLinkSchema),
+  themes: Schema.Array(Schema.String),
+  studios: Schema.Array(Schema.String),
+  countries: Schema.Array(Schema.String),
+  primaryLanguage: NullableString,
+  spokenLanguages: Schema.Array(Schema.String),
   alternativeTitles: Schema.Array(Schema.String),
-  directors: Schema.Array(LetterboxdLinkSchema),
   cast: Schema.Array(CastMemberSchema),
   crew: Schema.Array(CrewCreditSchema),
   releases: Schema.Array(ReleaseSchema),
@@ -121,27 +108,10 @@ export const FilmMetadataSchema = Schema.Struct({
 
 export type FilmMetadata = typeof FilmMetadataSchema.Type;
 
-export const ArchiveSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(2),
-  year: Schema.Number,
-  month: Schema.Number,
-  films: Schema.Array(FilmMetadataSchema),
-  updatedAt: Schema.String,
-});
-
-export type Archive = typeof ArchiveSchema.Type;
-
 export function filmKey(url: string): string {
   const parsed = new URL(url);
   if (parsed.hostname !== "letterboxd.com") throw new Error("Film URL is outside letterboxd.com: " + url);
   const parts = parsed.pathname.split("/").filter(Boolean);
   if (parts.length !== 2 || parts[0] !== "film") throw new Error("Unrecognized Letterboxd film URL: " + url);
   return parts[1]!;
-}
-
-export function upsertFilm(films: readonly FilmMetadata[], film: FilmMetadata): readonly FilmMetadata[] {
-  const key = filmKey(film.url);
-  const index = films.findIndex((current) => filmKey(current.url) === key);
-  if (index < 0) return [...films, film];
-  return films.map((current, currentIndex) => currentIndex === index ? film : current);
 }

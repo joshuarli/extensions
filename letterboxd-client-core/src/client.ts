@@ -183,7 +183,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: 
     ...parsed.film,
     popularReviews: parsed.film.popularReviews.map((review) => {
       const fullText = byViewingId.get(review.viewingId);
-      return fullText === undefined ? review : { ...review, bodyText: fullText.bodyText, bodyHtml: fullText.bodyHtml };
+      return fullText === undefined ? review : { ...review, bodyHtml: fullText.bodyHtml };
     }),
   };
   return Schema.decodeUnknownSync(FilmMetadataSchema)(film);

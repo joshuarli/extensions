@@ -23,11 +23,9 @@ function film(slug: string) {
 describe("parseFilmPage", () => {
   it("extracts film identity, details, people, artwork, statistics, and popular reviews", () => {
     const { film: companion, truncatedReviews } = film("companion-2025");
-    expect(companion.url).toBe("https://letterboxd.com/film/companion-2025/");
     expect(companion.capturedAt).toBe(CAPTURED_AT);
     expect(companion.ids).toEqual({
       letterboxd: 977172,
-      letterboxdLid: "F04o",
       slug: "companion-2025",
       imdb: "tt26584495",
       tmdb: 1084199,
@@ -36,14 +34,14 @@ describe("parseFilmPage", () => {
     expect(companion.title).toBe("Companion");
     expect(companion.tagline).toBe("Find someone made just for you.");
     expect(companion.runtimeMinutes).toBe(97);
-    expect(companion.studios.map((studio) => studio.name)).toContain("BoulderLight Pictures");
-    expect(companion.countries).toEqual([{ name: "USA", url: "https://letterboxd.com/films/country/usa/" }]);
-    expect(companion.primaryLanguage?.name).toBe("English");
-    expect(companion.spokenLanguages.map((language) => language.name)).toEqual(["Russian", "German", "Chinese", "English", "Spanish"]);
+    expect(companion.studios).toContain("BoulderLight Pictures");
+    expect(companion.countries).toEqual(["USA"]);
+    expect(companion.primaryLanguage).toBe("English");
+    expect(companion.spokenLanguages).toEqual(["Russian", "German", "Chinese", "English", "Spanish"]);
     expect(companion.alternativeTitles[0]).toBe("Compañera Perfecta");
     expect(companion.genres).toEqual(["Thriller", "Science Fiction", "Horror"]);
-    expect(companion.themes.map((theme) => theme.name)).toContain("Twisted dark psychological thriller");
-    expect(companion.directors).toEqual([{ name: "Drew Hancock", url: "https://letterboxd.com/director/drew-hancock/" }]);
+    expect(companion.themes).toContain("Twisted dark psychological thriller");
+    expect(companion.crew.find((credit) => credit.role === "Director")?.people).toEqual([{ name: "Drew Hancock", url: "https://letterboxd.com/director/drew-hancock/" }]);
     expect(companion.cast[0]).toEqual({
       name: "Sophie Thatcher",
       url: "https://letterboxd.com/actor/sophie-thatcher/",
@@ -51,12 +49,10 @@ describe("parseFilmPage", () => {
     });
     expect(companion.crew.find((credit) => credit.role === "Producers")?.people.map((person) => person.name)).toContain("Zach Cregger");
     expect(companion.artwork.posterUrl).toContain("977172-companion-2025");
-    expect(companion.artwork.backdrop2xUrl).toContain("1920-1920-1080-1080");
     expect(companion.ratings).toMatchObject({
       value: 3.38,
       count: 1753589,
       reviewCount: 617391,
-      fansDisplay: "5.4K fans",
     });
     expect(companion.ratings?.distribution).toHaveLength(10);
     expect(companion.statistics).toEqual({ watched: 2004709, listed: 283959, liked: 551721 });
@@ -70,7 +66,7 @@ describe("parseFilmPage", () => {
       language: "en",
       containsSpoilers: false,
     });
-    expect(companion.popularReviews[0]?.author).toMatchObject({ username: "nolanscheetz", displayName: "nolan" });
+    expect(companion.popularReviews[0]).toMatchObject({ authorUsername: "nolanscheetz", authorDisplayName: "nolan" });
     expect(companion.popularReviews[11]?.containsSpoilers).toBe(true);
     expect(truncatedReviews).toEqual([]);
   });
@@ -109,7 +105,7 @@ describe("parseFilmPage", () => {
   it("extracts original titles and identifies truncated popular reviews", () => {
     const { film: neZha, truncatedReviews } = film("ne-zha-2");
     expect(neZha.originalTitle).toBe("哪吒之魔童闹海");
-    expect(neZha.primaryLanguage?.name).toBe("Chinese");
+    expect(neZha.primaryLanguage).toBe("Chinese");
     expect(neZha.releaseDate).toBe("2025-01-29");
     expect(truncatedReviews).toEqual([{ viewingId: "810476685", fullTextUrl: "/s/full-text/viewing:810476685/" }]);
   });
@@ -118,9 +114,9 @@ describe("parseFilmPage", () => {
 describe("parseFullReviewText", () => {
   it("extracts complete review prose from the full-text fragment", () => {
     const full = parseFullReviewText(fixture("ne-zha-2-review-810476685-full.html"));
-    expect(full.bodyText.length).toBeGreaterThan(1000);
-    expect(full.bodyText).toContain("a pedestal as well");
-    expect(full.bodyText).toContain("{2025 Movies Ranked}");
+    expect(full.bodyHtml.length).toBeGreaterThan(1000);
+    expect(full.bodyHtml).toContain("a pedestal as well");
+    expect(full.bodyHtml).toContain("{2025 Movies Ranked}");
     expect(full.bodyHtml).toContain("<p>This will easily go down");
   });
 });

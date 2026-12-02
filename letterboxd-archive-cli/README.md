@@ -15,18 +15,23 @@ fetches for release-index fragments and film data. Letterboxd challenged a
 fresh headless Helium session during live verification. Use a regular browser
 endpoint if headless is blocked.
 
-The CLI writes schema-version-2 `films-2025-01.json` and updates it
-incrementally in batches, flushing pending records before exit. A schema-version-1 archive is treated as incomplete and every film
-is refetched because version 1 lacks identifiers, crew, release, rating, and
-review data. Re-running an interrupted version-2 command skips previously
-saved film pages and adds missing records.
+The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 3),
+shared by every month crawl so people, taxonomies, and reviews are normalized
+and deduplicated across films. Records flush in batched transactions and
+pending rows flush before exit, so interruption never leaves a partial film.
+Re-running an interrupted command skips previously saved film pages and adds
+missing records. A `scans` table records each completed month.
 
 The archive includes identifiers, titles, runtime, release tables, synopsis,
 genres, themes, studios, countries, languages, cast and crew, artwork URLs,
 aggregate ratings, public statistics, and the twelve popular review cards
-embedded on each film page. Long truncated review bodies are expanded through
-Letterboxd's public full-text endpoint. It does not download images, comments,
-recent reviews, lists, watch availability, or member activity.
+embedded on each film page, with review bodies stored as their original HTML.
+Long truncated review bodies are expanded through Letterboxd's public
+full-text endpoint. Derivative and volatile decoration is deliberately
+omitted: entity filter URLs, author avatars, derived plain-text copies of
+review HTML, the 2x backdrop crop, fan-count display strings, and URLs that
+are deterministic from slugs. It does not download images, comments, recent
+reviews, lists, watch availability, or member activity.
 
 Letterboxd pages are public, so a signed-in account should not be required.
 If Letterboxd returns a Cloudflare challenge, open the public page in the

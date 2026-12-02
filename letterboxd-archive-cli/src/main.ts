@@ -2,10 +2,10 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import { UsageError } from "../../lib/cli.ts";
-import { upsertFilm } from "../../letterboxd-archive-core/src/model.ts";
+import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
-import { archivePath, readArchiveFile, writeArchiveFile } from "./archive-file.ts";
 import { parseArgs, USAGE, type Options } from "./options.ts";
+import { archiveDatabasePath, openArchiveStore } from "./sqlite-store.ts";
 
 const WRITE_BATCH_SIZE = 25;
 
@@ -60,7 +60,7 @@ async function run(options: Options, signal: AbortSignal): Promise<void> {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   const root = resolve(options.outRoot);
   mkdirSync(root, { recursive: true });
-  const path = archivePath(root, options.year, options.month);
+  const path = archiveDatabasePath(root);
   const unlock = lockArchiveFile(path + ".lock");
   try {
     await runArchive(path, options, signal);
@@ -70,54 +70,54 @@ async function run(options: Options, signal: AbortSignal): Promise<void> {
 }
 
 async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<void> {
-  let archive = readArchiveFile(path, options.year, options.month);
-  const client = await connectLetterboxd({
-    cdpUrl: options.cdpUrl,
-    signal,
-    pageDelayMs: options.pauseMs,
-    knownReleaseDates: new Map(archive.films.flatMap((film) => film.releaseDate === null ? [] : [[film.url, film.releaseDate]])),
-    onStatus: (message) => process.stderr.write(message + "\n"),
-  });
-  let added = 0;
-  let writePending = false;
-  let failed = false;
+  const store = openArchiveStore(path);
   try {
-    for await (const film of client.filmsForMonth(options.year, options.month)) {
-      if (signal.aborted) break;
-      archive = {
-        ...archive,
-        films: upsertFilm(archive.films, film),
-        updatedAt: new Date().toISOString(),
-      };
-      writePending = true;
-      added++;
-      if (added % WRITE_BATCH_SIZE === 0) {
-        writeArchiveFile(path, archive);
-        writePending = false;
+    const client = await connectLetterboxd({
+      cdpUrl: options.cdpUrl,
+      signal,
+      pageDelayMs: options.pauseMs,
+      knownReleaseDates: store.knownReleaseDates(),
+      onStatus: (message) => process.stderr.write(message + "\n"),
+    });
+    let added = 0;
+    let pending: FilmMetadata[] = [];
+    let failed = false;
+    const flush = (): void => {
+      if (pending.length === 0) return;
+      store.saveFilms(pending);
+      pending = [];
+    };
+    try {
+      for await (const film of client.filmsForMonth(options.year, options.month)) {
+        if (signal.aborted) break;
+        pending.push(film);
+        added++;
+        if (added % WRITE_BATCH_SIZE === 0) flush();
       }
-    }
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    if (writePending) {
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
       try {
-        writeArchiveFile(path, archive);
+        flush();
       } catch (error) {
         if (!failed) throw error;
         process.stderr.write("Could not flush the Letterboxd archive after failure: "
           + (error instanceof Error ? error.message : String(error)) + "\n");
       }
+      try {
+        await client.close();
+      } catch (error) {
+        if (!failed) throw error;
+        process.stderr.write("Could not close the Letterboxd browser page after failure: "
+          + (error instanceof Error ? error.message : String(error)) + "\n");
+      }
     }
-    try {
-      await client.close();
-    } catch (error) {
-      if (!failed) throw error;
-      process.stderr.write("Could not close the Letterboxd browser page after failure: "
-        + (error instanceof Error ? error.message : String(error)) + "\n");
-    }
+    if (!signal.aborted) store.recordScan(options.year, options.month, store.filmCount());
+    process.stdout.write(`Saved ${added} film metadata record(s); archive has ${store.filmCount()} at ${path}\n`);
+  } finally {
+    store.close();
   }
-  process.stdout.write(`Saved ${added} film metadata record(s); archive has ${archive.films.length} at ${path}\n`);
 }
 
 export async function main(argv: readonly string[]): Promise<number> {

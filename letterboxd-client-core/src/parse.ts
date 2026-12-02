@@ -268,11 +268,6 @@ function parseReviews(document: Document): { readonly reviews: PopularReview[]; 
     const viewingId = article.getAttribute("data-viewing-id");
     const username = article.getAttribute("data-person");
     if (viewingId === null || username === null) throw new Error("Letterboxd popular review is missing its viewing or author identifier.");
-    const authorAnchor = article.querySelector("a.avatar");
-    const authorUrl = absoluteLetterboxdUrl(authorAnchor?.getAttribute("href") ?? null) ?? ORIGIN + "/" + username + "/";
-    const context = article.querySelector(".attribution-detail a.context");
-    const reviewUrl = absoluteLetterboxdUrl(context?.getAttribute("href") ?? null);
-    if (reviewUrl === null) throw new Error("Letterboxd popular review is missing its review URL: " + viewingId);
     const body = article.querySelector(".js-review-body");
     if (body === null) throw new Error("Letterboxd popular review is missing its body: " + viewingId);
     const bodyText = proseText(body);
@@ -284,15 +279,9 @@ function parseReviews(document: Document): { readonly reviews: PopularReview[]; 
     reviews.push({
       rank: index + 1,
       viewingId,
-      url: reviewUrl,
-      author: {
-        username,
-        displayName: elementText(article.querySelector(".displayname")) || username,
-        url: authorUrl,
-        avatarUrl: article.querySelector("a.avatar img")?.getAttribute("src") ?? null,
-      },
+      authorUsername: username,
+      authorDisplayName: elementText(article.querySelector(".displayname")) || username,
       rating: parseStarRating(article.querySelector(".inline-rating svg")?.getAttribute("aria-label") ?? null),
-      bodyText,
       bodyHtml: body.innerHTML.trim(),
       language: body.getAttribute("lang"),
       containsSpoilers: article.querySelector(".js-spoiler-container") !== null,
@@ -345,7 +334,10 @@ export function parseFilmPage(input: FilmPageInput): ParsedFilmPage {
     people: linkedNames(section.body),
   })).filter((credit) => credit.people.length > 0);
   const directorCredit = crew.find((credit) => credit.role === "Director" || credit.role === "Directors");
-  const directors = directorCredit?.people.length ? directorCredit.people : peopleFromJsonLd(jsonLd["director"]);
+  if (!directorCredit?.people.length) {
+    const jsonLdDirectors = peopleFromJsonLd(jsonLd["director"]);
+    if (jsonLdDirectors.length > 0) crew.unshift({ role: "Director", people: jsonLdDirectors });
+  }
   const studios = linkedNames(detailSection(details, ["Studio", "Studios"]));
   const countries = linkedNames(detailSection(details, ["Country", "Countries"]));
   const primaryLanguages = linkedNames(detailSection(details, ["Language", "Primary Language"]));
@@ -378,12 +370,11 @@ export function parseFilmPage(input: FilmPageInput): ParsedFilmPage {
   const title = stringProperty(jsonLd, "name") ?? stringProperty(json, "name") ?? meta("og:title");
   if (title === null) throw new Error("Letterboxd film page has no movie title: " + canonical);
   const letterboxdId = numberProperty(json, "id");
+  if (letterboxdId === null) throw new Error("Letterboxd film page has no numeric film id: " + canonical);
   const film = Schema.decodeUnknownSync(FilmMetadataSchema)({
-    url: canonical,
     capturedAt: input.capturedAt,
     ids: {
       letterboxd: letterboxdId,
-      letterboxdLid: stringProperty(json, "lid"),
       slug,
       imdb,
       tmdb: tmdbMatch === null ? null : Number(tmdbMatch[2]),
@@ -397,26 +388,23 @@ export function parseFilmPage(input: FilmPageInput): ParsedFilmPage {
     runtimeMinutes: numberProperty(json, "runTime") ?? parseDurationMinutes(jsonLd["duration"]),
     releaseDate,
     genres: genres.length > 0 ? genres : values(jsonLd["genre"]).flatMap((entry) => typeof entry === "string" ? [entry] : []),
-    themes,
-    studios: studios.length > 0 ? studios : peopleFromJsonLd(jsonLd["productionCompany"]),
-    countries,
-    primaryLanguage: primaryLanguages[0] ?? null,
-    spokenLanguages,
+    themes: themes.map((theme) => theme.name),
+    studios: studios.length > 0 ? studios.map((studio) => studio.name) : peopleFromJsonLd(jsonLd["productionCompany"]).map((studio) => studio.name),
+    countries: countries.map((country) => country.name),
+    primaryLanguage: primaryLanguages[0]?.name ?? null,
+    spokenLanguages: spokenLanguages.map((language) => language.name),
     alternativeTitles: alternativeText === "" ? [] : alternativeText.split(",").map((title) => title.trim()).filter((title) => title !== ""),
-    directors,
     cast,
     crew,
     releases,
     artwork: {
       posterUrl: artworkUrl(imageFromJsonLd(jsonLd["image"]) ?? meta("og:image")),
       backdropUrl: artworkUrl(backdrop?.getAttribute("data-backdrop") ?? null),
-      backdrop2xUrl: artworkUrl(backdrop?.getAttribute("data-backdrop2x") ?? null),
     },
     ratings: aggregate === null && input.histogramHtml === null ? null : {
       value: numberProperty(aggregate, "ratingValue"),
       count: numberProperty(aggregate, "ratingCount"),
       reviewCount: numberProperty(aggregate, "reviewCount"),
-      fansDisplay: elementText(document.querySelector(".ratings-histogram-chart .section-accessories .accessory")) || null,
       distribution: parseDistribution(input.histogramHtml),
     },
     statistics: parseStatistics(input.statsHtml),
@@ -425,11 +413,11 @@ export function parseFilmPage(input: FilmPageInput): ParsedFilmPage {
   return { film, truncatedReviews: reviews.truncated };
 }
 
-export function parseFullReviewText(html: string): { readonly bodyText: string; readonly bodyHtml: string } {
+export function parseFullReviewText(html: string): { readonly bodyHtml: string } {
   const document = documentFromHtml("<div id=\"review-body\">" + html + "</div>");
   const body = document.querySelector("#review-body");
   if (body === null || proseText(body) === "") throw new Error("Letterboxd full review text was empty.");
-  return { bodyText: proseText(body), bodyHtml: body.innerHTML.trim() };
+  return { bodyHtml: body.innerHTML.trim() };
 }
 
 export function assertCompleteReleaseIndexPage(page: ReleaseIndexPage, pageNumber: number): void {
