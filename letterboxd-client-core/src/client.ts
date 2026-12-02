@@ -265,9 +265,10 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       let scanEnded = false;
       let nextPageNumber = 1;
       const scanToken = randomUUID();
+      const indexConcurrency = filmConcurrency * 2;
       while (!finishedMonth && !scanEnded) {
         assertRunning(signal);
-        const batchNumbers = Array.from({ length: filmConcurrency }, (_unused, offset) => nextPageNumber + offset);
+        const batchNumbers = Array.from({ length: indexConcurrency }, (_unused, offset) => nextPageNumber + offset);
         const batch = await Promise.allSettled(batchNumbers.map(async (pageNumber) => {
           const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
           const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
