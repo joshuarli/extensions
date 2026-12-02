@@ -162,6 +162,19 @@ describe("sqlite archive store", () => {
     database.close();
   });
 
+  it("deduplicates repeated taxonomy names from source data", () => {
+    const root = makeTempDir("letterboxd-sqlite-dedupe-");
+    const path = archiveDatabasePath(root);
+    const store = openArchiveStore(path);
+    const duplicated: FilmMetadata = { ...FILM, studios: ["Studio one", "Studio one", "Studio two"] };
+    store.saveFilms([duplicated]);
+    store.close();
+    const database = new DatabaseSync(path, { readOnly: true });
+    expect(rows(database, "SELECT name FROM studios JOIN film_studios ON id = studio_id WHERE film_id = 101 ORDER BY position"))
+      .toEqual([{ name: "Studio one" }, { name: "Studio two" }]);
+    database.close();
+  });
+
   it("rejects an archive written by another schema version", () => {
     const root = makeTempDir("letterboxd-sqlite-version-");
     const path = archiveDatabasePath(root);

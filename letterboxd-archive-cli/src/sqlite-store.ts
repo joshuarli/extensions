@@ -302,6 +302,10 @@ export function openArchiveStore(path: string): ArchiveStore {
   };
   const childDeletes = CHILD_TABLES.map((table) => database.prepare("DELETE FROM " + table + " WHERE film_id = ?"));
 
+  function dedupe(values: readonly string[]): string[] {
+    return Array.from(new Set(values));
+  }
+
   function saveOne(film: FilmMetadata): void {
     const id = film.ids.letterboxd;
     for (const statement of childDeletes) statement.run(id);
@@ -331,11 +335,11 @@ export function openArchiveStore(path: string): ArchiveStore {
       film.statistics?.liked ?? null,
       fetchedAt,
     );
-    film.genres.forEach((name, index) => statements.genre.run(id, lookup("genres", "name", name), index));
-    film.themes.forEach((name, index) => statements.theme.run(id, lookup("themes", "name", name), index));
-    film.studios.forEach((name, index) => statements.studio.run(id, lookup("studios", "name", name), index));
-    film.countries.forEach((name, index) => statements.country.run(id, lookup("countries", "name", name), index));
-    film.spokenLanguages.forEach((name, index) => {
+    dedupe(film.genres).forEach((name, index) => statements.genre.run(id, lookup("genres", "name", name), index));
+    dedupe(film.themes).forEach((name, index) => statements.theme.run(id, lookup("themes", "name", name), index));
+    dedupe(film.studios).forEach((name, index) => statements.studio.run(id, lookup("studios", "name", name), index));
+    dedupe(film.countries).forEach((name, index) => statements.country.run(id, lookup("countries", "name", name), index));
+    dedupe(film.spokenLanguages).forEach((name, index) => {
       statements.language.run(id, lookup("languages", "name", name), index, name === film.primaryLanguage ? 1 : 0);
     });
     if (film.primaryLanguage !== null && !film.spokenLanguages.includes(film.primaryLanguage)) {
