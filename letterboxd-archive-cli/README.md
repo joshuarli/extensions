@@ -38,4 +38,16 @@ If Letterboxd returns a Cloudflare challenge, open the public page in the
 attached browser and retry. If it redirects to sign-in, the CLI reports that
 the route requires an account.
 
+## Crawl all films
+
+Run `pnpm dl letterboxd films --all` to crawl every release year, newest
+first, in one browser session. Each year scans its release index once and
+fetches every film not already in the database; completed years are recorded
+in the `scans` table (month 0). Interruption, crashes, and browser loss are
+recoverable: re-running the same command resumes where the archive stopped.
+For unattended operation, supervise the command with a restart loop and watch
+the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
+A full crawl is multi-day at the default concurrency of 4; `--concurrency`
+and `--pause-ms` tune throughput against politeness.
+
 Run `pnpm dl letterboxd --help` for options.
