@@ -1,0 +1,70 @@
+#!/bin/sh
+# Event-driven monitor for the supervised all-films crawl. Exits only when
+# attention is needed: completion, stall (no crawl log growth for thirty
+# minutes), supervisor death, or three crash-restarts within an hour. Rotates
+# a consistent sqlite backup next to the archive every two hours. Events are
+# appended to .work/tmp/letterboxd-watchdog-events.log; silence means healthy.
+# Usage: ops/crawl-watchdog.sh   (DL_ROOT overrides the archive location)
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$root" || exit 1
+mkdir -p .work/tmp
+exec >> .work/tmp/letterboxd-watchdog-events.log 2>&1
+DB=${DL_ROOT:-/Volumes/Sync/letterboxd}/letterboxd/letterboxd.sqlite
+lastlog=-1
+stall=0
+lastbackup=0
+while true; do
+  sleep 600
+  now=$(date +%s)
+  count=$(python3 -c "
+import sqlite3
+try:
+    db = sqlite3.connect('file:$DB?mode=ro', uri=True)
+    print(db.execute('select count(*) from films').fetchone()[0])
+except Exception:
+    print(-1)
+" 2>/dev/null)
+  running=$(pgrep -f 'cli.ts films' | head -1)
+  supervised=$(pgrep -f 'supervised-crawl' | head -1)
+  if tail -1 .work/tmp/letterboxd-all-supervisor.log 2>/dev/null | grep -q completed; then
+    echo "$(date -u +%FT%TZ) COMPLETE count=$count"
+    exit 0
+  fi
+  cutoff=$(date -u -v-1H +%FT%TZ 2>/dev/null || date -u -d '1 hour ago' +%FT%TZ)
+  fails=$(awk -v c="$cutoff" '$1 > c && /failed/' .work/tmp/letterboxd-all-supervisor.log 2>/dev/null | wc -l | tr -d ' ')
+  fails=${fails:-0}
+  if [ "$fails" -ge 3 ]; then
+    echo "$(date -u +%FT%TZ) CRASHLOOP recent-fails=$fails count=$count"
+    exit 0
+  fi
+  if [ -z "$supervised" ]; then
+    echo "$(date -u +%FT%TZ) SUPERVISOR-DEAD count=$count fails=$fails"
+    exit 0
+  fi
+  logsize=$(stat -f %z .work/tmp/letterboxd-all-crawl.err 2>/dev/null || echo 0)
+  if [ "$logsize" = "$lastlog" ]; then
+    stall=$((stall + 1))
+  else
+    stall=0
+  fi
+  if [ "$stall" -ge 3 ]; then
+    echo "$(date -u +%FT%TZ) STALLED logsize=$logsize count=$count running=${running:-none} fails=$fails"
+    exit 0
+  fi
+  lastlog=$logsize
+  if [ $((now - lastbackup)) -ge 7200 ]; then
+    if python3 -c "
+import sqlite3
+src = sqlite3.connect('file:$DB?mode=ro', uri=True)
+dst = sqlite3.connect('$DB.backup-new')
+src.backup(dst)
+dst.close()
+src.close()
+" 2>/dev/null; then
+      mv -f "$DB.backup-new" "$DB.backup" 2>/dev/null && lastbackup=$now
+    else
+      rm -f "$DB.backup-new"
+    fi
+  fi
+done

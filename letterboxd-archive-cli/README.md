@@ -45,8 +45,11 @@ first, in one browser session. Each year scans its release index once and
 fetches every film not already in the database; completed years are recorded
 in the `scans` table (month 0). Interruption, crashes, and browser loss are
 recoverable: re-running the same command resumes where the archive stopped.
-For unattended operation, supervise the command with a restart loop and watch
-the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
+For unattended operation, `ops/supervised-crawl.sh` restarts the crawl after
+crashes and after its memory-bounding rotation exits, and
+`ops/crawl-watchdog.sh` exits loudly on completion, stalls, supervisor death,
+or crash loops while rotating a consistent sqlite backup every two hours.
+Watch the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
 A full crawl is multi-day at the default concurrency of 4; `--concurrency`
 and `--pause-ms` tune throughput against politeness.
 
