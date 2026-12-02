@@ -57,15 +57,6 @@ Next: 48
 - **Fix with:** none
 - **Effort:** M
 
-### EXT-47 · P3 · Finish and verify the January 2025 Letterboxd metadata capture
-
-- **Area:** Letterboxd / archive operations
-- **Where:** letterboxd-archive-cli/README.md, letterboxd-client-core/src/client.ts, and `$DL_ROOT/letterboxd/films-2025-01.json`
-- **Problem:** The Letterboxd implementation shipped in e8465b2. The full January follow-up was still running at handoff, with 2,323 unique film records saved and the release-index scan at January 20. The run uses regular Helium on CDP port 9222 and does not require Letterboxd sign-in. Cloudflare challenged the release index in a fresh headless Helium profile. The regular CDP run navigates release-list pages and reads film details without opening their pages.
-- **Recommendation:** First check whether `pnpm dl letterboxd films --year 2025 --month 1` is still running and let it finish if so. If the run stopped or its exit result is unavailable, run `DL_ROOT=/Volumes/Sync/letterboxd pnpm dl letterboxd films --year 2025 --month 1` from this checkout while regular Helium exposes port 9222. The command resumes from canonical URLs in `/Volumes/Sync/letterboxd/letterboxd/films-2025-01.json` and takes a per-file writer lock. Record the successful exit and final unique count, and verify the JSON has schema version 1, unique canonical URLs, earliest indexed release dates only in January 2025, and poster and backdrop URL fields. Image downloads and member activity stay out of scope. Close this ticket once verified.
-- **Fix with:** none
-- **Effort:** S
-
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
 
 - **Area:** Service integration
