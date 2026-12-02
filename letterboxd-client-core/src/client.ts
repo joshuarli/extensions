@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { Schema } from "effect";
 import { FilmMetadataSchema, type FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
@@ -241,9 +242,10 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
       let matched = 0;
       let finishedMonth = false;
       let pageNumber = 1;
+      const scanToken = randomUUID();
       while (!finishedMonth) {
         assertRunning(signal);
-        const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber);
+        const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
         const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
         const listing = parseReleaseIndexPage(indexResponse.text);
         if (listing.entries.length === 0 && pageNumber > 1) break;
