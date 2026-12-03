@@ -54,6 +54,11 @@ deterministic failure cannot hammer Letterboxd — while rotating a consistent
 sqlite backup every two hours.
 Watch the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
 A full crawl is multi-day at the default concurrency of 4; `--concurrency`
-and `--pause-ms` tune throughput against politeness.
+and `--pause-ms` tune parallelism, and `--rate` bounds the sustained request
+rate in requests per second regardless of parallelism. Unbounded crawling
+measured roughly 40 requests per second, which Letterboxd answered with
+intermittent sign-in redirects after several hours; the client recovers
+those episodes with a backing-off navigation refresh, but a bounded rate
+is the polite default for the multi-day crawl.
 
 Run `pnpm dl letterboxd --help` for options.
