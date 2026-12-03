@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { deflateSync } from "node:zlib";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 
-export const ARCHIVE_SCHEMA_VERSION = 3;
+export const ARCHIVE_SCHEMA_VERSION = 4;
 
 export function archiveDatabasePath(root: string): string {
   return join(root, "letterboxd.sqlite");
@@ -153,7 +154,7 @@ CREATE TABLE IF NOT EXISTS reviews (
   author_id INTEGER NOT NULL REFERENCES authors(id),
   rank INTEGER NOT NULL,
   rating_halves INTEGER CHECK (rating_halves BETWEEN 1 AND 10),
-  body_html TEXT NOT NULL,
+  body_html BLOB NOT NULL,
   language TEXT,
   spoilers INTEGER NOT NULL CHECK (spoilers IN (0, 1)),
   like_count INTEGER NOT NULL,
@@ -382,7 +383,7 @@ export function openArchiveStore(path: string): ArchiveStore {
         author(review.authorUsername, review.authorDisplayName),
         review.rank,
         review.rating === null ? null : Math.round(review.rating * 2),
-        review.bodyHtml,
+        deflateSync(review.bodyHtml),
         review.language,
         review.containsSpoilers ? 1 : 0,
         review.likeCount,

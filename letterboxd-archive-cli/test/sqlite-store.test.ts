@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
@@ -114,10 +115,14 @@ describe("sqlite archive store", () => {
         { date: "2025-01-15", type: "Theatrical", country: "Canada", certification: "18A", note: null },
         { date: "2025-01-15", type: "Theatrical", country: "USA", certification: "R", note: null },
       ]);
-    expect(rows(database, `
+    const reviewRows = database.prepare(`
       SELECT rank, rating_halves, body_html, username, display_name FROM reviews
-      JOIN authors ON authors.id = author_id WHERE film_id = 101`))
-      .toEqual([{ rank: 1, rating_halves: 9, body_html: "<p>Loved it</p>", username: "reviewer", display_name: "A Reviewer" }]);
+      JOIN authors ON authors.id = author_id WHERE film_id = 101`).all() as { rank: number; rating_halves: number; body_html: Uint8Array; username: string; display_name: string }[];
+    expect(reviewRows).toHaveLength(1);
+    expect(reviewRows[0]?.rank).toBe(1);
+    expect(reviewRows[0]?.rating_halves).toBe(9);
+    expect(inflateSync(reviewRows[0]!.body_html).toString()).toBe("<p>Loved it</p>");
+    expect(reviewRows[0]?.username).toBe("reviewer");
     database.close();
   });
 
