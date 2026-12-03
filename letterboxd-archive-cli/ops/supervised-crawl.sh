@@ -11,7 +11,7 @@ attempt=0
 while true; do
   attempt=$((attempt+1))
   echo "$(date -u +%FT%TZ) attempt $attempt" >> .work/tmp/letterboxd-all-supervisor.log
-  DL_ROOT=${DL_ROOT:-/Volumes/Sync/letterboxd} node letterboxd-archive-cli/src/cli.ts films --all >> .work/tmp/letterboxd-all-crawl.out 2>> .work/tmp/letterboxd-all-crawl.err
+  DL_ROOT=${DL_ROOT:-/Volumes/Sync/letterboxd} node letterboxd-archive-cli/src/cli.ts films --all --rate 30 >> .work/tmp/letterboxd-all-crawl.out 2>> .work/tmp/letterboxd-all-crawl.err
   code=$?
   if [ $code -eq 0 ]; then
     echo "$(date -u +%FT%TZ) completed" >> .work/tmp/letterboxd-all-supervisor.log
