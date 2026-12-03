@@ -34,13 +34,15 @@ except Exception:
   cutoff=$(date -u -v-1H +%FT%TZ 2>/dev/null || date -u -d '1 hour ago' +%FT%TZ)
   fails=$(awk -v c="$cutoff" '$1 > c && /failed/' .work/tmp/letterboxd-all-supervisor.log 2>/dev/null | wc -l | tr -d ' ')
   fails=${fails:-0}
-  if [ "$fails" -ge 3 ]; then
+  crawl_pid=$(pgrep -f 'cli.ts films' | head -1)
+  crawl_age=$(ps -o etime= -p "$crawl_pid" 2>/dev/null | awk -F'[-:]' '{ if (NF==2) print $1*60+$2; else if (NF==3) print $1*3600+$2*60+$3; else if (NF==4) print $1*86400+$2*3600+$3*60+$4 }')
+  crawl_age=${crawl_age:-0}
+  if [ "$fails" -ge 3 ] && { [ -z "$crawl_pid" ] || [ "$crawl_age" -lt 240 ]; }; then
     echo "$(date -u +%FT%TZ) CRASHLOOP recent-fails=$fails count=$count — stopping supervisor and crawler"
     sup=$(pgrep -f 'letterboxd-all-supervised' | head -1)
-    crawl=$(pgrep -f 'cli.ts films' | head -1)
     [ -n "$sup" ] && kill "$sup" 2>/dev/null
     sleep 1
-    [ -n "$crawl" ] && kill "$crawl" 2>/dev/null
+    [ -n "$crawl_pid" ] && kill "$crawl_pid" 2>/dev/null
     exit 0
   fi
   if [ -z "$supervised" ]; then
