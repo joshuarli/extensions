@@ -75,23 +75,24 @@ function letterboxdUrl(url: string): string {
 
 const sessionRefreshes = new WeakMap<Page, Promise<void>>();
 
-async function refreshSession(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<void> {
+async function refreshSession(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"], backoffMs: number): Promise<void> {
   onStatus?.("Letterboxd session expired; refreshing browser clearance with a real navigation.");
   assertRunning(signal);
   const response = await page.goto(ORIGIN + "/films/", { waitUntil: "domcontentloaded", timeout: 30_000 });
   assertRunning(signal);
   if (response === null) throw new Error("Letterboxd session refresh navigation returned no response.");
+  onStatus?.("Waiting " + backoffMs / 1000 + "s for the session to recover before retrying.");
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, 5_000);
+    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, backoffMs);
     const stop = (): void => { clearTimeout(timer); reject(new DOMException("Stopped", "AbortError")); };
     signal.addEventListener("abort", stop, { once: true });
   });
 }
 
-async function refreshSessionOnce(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<void> {
+async function refreshSessionOnce(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"], backoffMs: number): Promise<void> {
   const existing = sessionRefreshes.get(page);
   if (existing !== undefined) return existing;
-  const task = refreshSession(page, signal, onStatus).finally(() => {
+  const task = refreshSession(page, signal, onStatus, backoffMs).finally(() => {
     sessionRefreshes.delete(page);
   });
   sessionRefreshes.set(page, task);
@@ -152,21 +153,22 @@ async function rawFetchTexts(
   return responses;
 }
 
-const SESSION_RECOVERY_ATTEMPTS = 2;
+const SESSION_RECOVERY_BACKOFF_MS = [20_000, 60_000] as const;
 
 export async function fetchLetterboxdTexts(
   page: Page,
   urls: readonly string[],
   signal: AbortSignal,
   onStatus: LetterboxdClientOptions["onStatus"],
+  recoveryBackoffMs: readonly number[] = SESSION_RECOVERY_BACKOFF_MS,
 ): Promise<readonly FetchedText[]> {
   for (let attempt = 0; ; attempt++) {
     const responses = await rawFetchTexts(page, urls, signal, onStatus);
-    if (!responses.some(isSessionFailure) || attempt >= SESSION_RECOVERY_ATTEMPTS) {
+    if (!responses.some(isSessionFailure) || attempt >= recoveryBackoffMs.length) {
       for (const response of responses) checkFetched(response);
       return responses;
     }
-    await refreshSessionOnce(page, signal, onStatus);
+    await refreshSessionOnce(page, signal, onStatus, recoveryBackoffMs[attempt]!);
   }
 }
 

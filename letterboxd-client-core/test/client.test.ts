@@ -39,7 +39,7 @@ describe("fetchLetterboxdTexts", () => {
   it("refreshes the session with a real navigation and retries after a sign-in redirect", { timeout: 15_000 }, async () => {
     const navigations: string[] = [];
     const { page } = scriptedPage([[signInResponse], [cleanResponse]], navigations);
-    const responses = await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined);
+    const responses = await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined, [1]);
     expect(responses[0]?.url).toBe("https://letterboxd.com/film/example/");
     expect(navigations).toEqual(["https://letterboxd.com/films/"]);
   });
@@ -47,7 +47,7 @@ describe("fetchLetterboxdTexts", () => {
   it("exhausts session recovery attempts and throws when the redirect persists", { timeout: 20_000 }, async () => {
     const navigations: string[] = [];
     const { page } = scriptedPage([[signInResponse]], navigations);
-    await expect(fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined))
+    await expect(fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined, [1, 1]))
       .rejects.toThrow("redirected to sign-in");
     expect(navigations).toEqual(["https://letterboxd.com/films/", "https://letterboxd.com/films/"]);
   });
@@ -57,8 +57,8 @@ describe("fetchLetterboxdTexts", () => {
     const { page } = scriptedPage([[signInResponse], [signInResponse], [cleanResponse], [cleanResponse]], navigations);
     const signal = new AbortController().signal;
     const [first, second] = await Promise.all([
-      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], signal, undefined),
-      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/other/"], signal, undefined),
+      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], signal, undefined, [1]),
+      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/other/"], signal, undefined, [1]),
     ]);
     expect(first[0]?.url).toBe("https://letterboxd.com/film/example/");
     expect(second[0]?.url).toBe("https://letterboxd.com/film/example/");
