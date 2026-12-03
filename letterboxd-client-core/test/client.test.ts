@@ -74,6 +74,23 @@ describe("fetchLetterboxdTexts", () => {
     expect(navigations).toEqual([]);
   });
 
+  it("retries server errors without a session refresh", { timeout: 15_000 }, async () => {
+    const navigations: string[] = [];
+    const errorResponse = { status: 500, url: "https://letterboxd.com/film/example/", cfMitigated: null, text: "server error" };
+    const { page } = scriptedPage([[errorResponse], [cleanResponse]], navigations);
+    const responses = await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined, [1]);
+    expect(responses[0]?.status).toBe(200);
+    expect(navigations).toEqual([]);
+  });
+
+  it("throws after exhausting server error retries", { timeout: 20_000 }, async () => {
+    const navigations: string[] = [];
+    const errorResponse = { status: 500, url: "https://letterboxd.com/film/example/", cfMitigated: null, text: "server error" };
+    const { page } = scriptedPage([[errorResponse]], navigations);
+    await expect(fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined, [1]))
+      .rejects.toThrow("HTTP 500");
+  });
+
   it("paces batches to the request rate budget", { timeout: 15_000 }, async () => {
     const navigations: string[] = [];
     const { page } = scriptedPage([[cleanResponse]], navigations);

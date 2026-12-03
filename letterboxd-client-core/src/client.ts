@@ -178,6 +178,8 @@ async function rawFetchTexts(
 }
 
 const SESSION_RECOVERY_BACKOFF_MS = [20_000, 60_000] as const;
+const SERVER_ERROR_RETRIES = 2;
+const SERVER_ERROR_BACKOFF_MS = 5_000;
 
 export async function fetchLetterboxdTexts(
   page: Page,
@@ -187,14 +189,28 @@ export async function fetchLetterboxdTexts(
   recoveryBackoffMs: readonly number[] = SESSION_RECOVERY_BACKOFF_MS,
   bucket?: RateBucket | undefined,
 ): Promise<readonly FetchedText[]> {
-  for (let attempt = 0; ; attempt++) {
+  let sessionAttempts = 0;
+  let serverErrorRetries = 0;
+  for (;;) {
     if (bucket !== undefined) await paceBatch(bucket, urls.length, signal);
     const responses = await rawFetchTexts(page, urls, signal, onStatus);
-    if (!responses.some(isSessionFailure) || attempt >= recoveryBackoffMs.length) {
-      for (const response of responses) checkFetched(response);
-      return responses;
+    if (responses.some(isSessionFailure)) {
+      if (sessionAttempts >= recoveryBackoffMs.length) {
+        for (const response of responses) checkFetched(response);
+        return responses;
+      }
+      await refreshSessionOnce(page, signal, onStatus, recoveryBackoffMs[sessionAttempts]!);
+      sessionAttempts++;
+      continue;
     }
-    await refreshSessionOnce(page, signal, onStatus, recoveryBackoffMs[attempt]!);
+    if (responses.some((response) => response.status >= 500) && serverErrorRetries < SERVER_ERROR_RETRIES) {
+      serverErrorRetries++;
+      onStatus?.("Letterboxd returned a server error; retrying in " + SERVER_ERROR_BACKOFF_MS / 1000 + "s.");
+      await sleepAbortable(SERVER_ERROR_BACKOFF_MS, signal);
+      continue;
+    }
+    for (const response of responses) checkFetched(response);
+    return responses;
   }
 }
 
