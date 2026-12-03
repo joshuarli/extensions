@@ -414,7 +414,8 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
                 if (film !== null && item.knownReleaseDate === undefined) yield film;
               }
             }
-            if (!finishedMonth && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
+            const fetchedAny = chunk.some((item) => item.knownReleaseDate === undefined);
+            if (!finishedMonth && fetchedAny && chunkStart + filmConcurrency < unseen.length) await pause(delayMs, signal);
           }
           read = unseen.filter((item) => item.knownReleaseDate === undefined).length;
           options.onStatus?.("Scanned " + year + " release index page " + pageNumber + ": " + read + " new, " + (unseen.length - read) + " known, " + listing.entries.length + " entries");
