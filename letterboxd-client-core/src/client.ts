@@ -65,6 +65,7 @@ function assertRunning(signal: AbortSignal): void {
 }
 
 function isSessionFailure(response: FetchedText): boolean {
+  if (response.status === 429) return true;
   if (response.cfMitigated === "challenge"
     || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text)) {
     return true;
