@@ -49,7 +49,9 @@ recoverable: re-running the same command resumes where the archive stopped.
 For unattended operation, `ops/supervised-crawl.sh` restarts the crawl after
 crashes and after its memory-bounding rotation exits, and
 `ops/crawl-watchdog.sh` exits loudly on completion, stalls, supervisor death,
-or crash loops while rotating a consistent sqlite backup every two hours.
+or crash loops — stopping the crawl itself in the crash-loop case so a
+deterministic failure cannot hammer Letterboxd — while rotating a consistent
+sqlite backup every two hours.
 Watch the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
 A full crawl is multi-day at the default concurrency of 4; `--concurrency`
 and `--pause-ms` tune throughput against politeness.

@@ -35,7 +35,12 @@ except Exception:
   fails=$(awk -v c="$cutoff" '$1 > c && /failed/' .work/tmp/letterboxd-all-supervisor.log 2>/dev/null | wc -l | tr -d ' ')
   fails=${fails:-0}
   if [ "$fails" -ge 3 ]; then
-    echo "$(date -u +%FT%TZ) CRASHLOOP recent-fails=$fails count=$count"
+    echo "$(date -u +%FT%TZ) CRASHLOOP recent-fails=$fails count=$count — stopping supervisor and crawler"
+    sup=$(pgrep -f 'letterboxd-all-supervised' | head -1)
+    crawl=$(pgrep -f 'cli.ts films' | head -1)
+    [ -n "$sup" ] && kill "$sup" 2>/dev/null
+    sleep 1
+    [ -n "$crawl" ] && kill "$crawl" 2>/dev/null
     exit 0
   fi
   if [ -z "$supervised" ]; then
