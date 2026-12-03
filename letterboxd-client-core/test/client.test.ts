@@ -65,6 +65,15 @@ describe("fetchLetterboxdTexts", () => {
     expect(navigations).toEqual(["https://letterboxd.com/films/"]);
   });
 
+  it("does not mistake the film slugged sign-in for an auth redirect", async () => {
+    const navigations: string[] = [];
+    const filmResponse = { status: 200, url: "https://letterboxd.com/film/sign-in/", cfMitigated: null, text: "<html>film</html>" };
+    const { page } = scriptedPage([[filmResponse]], navigations);
+    const responses = await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/sign-in/"], new AbortController().signal, undefined, [1]);
+    expect(responses[0]?.url).toBe("https://letterboxd.com/film/sign-in/");
+    expect(navigations).toEqual([]);
+  });
+
   it("paces batches to the request rate budget", { timeout: 15_000 }, async () => {
     const navigations: string[] = [];
     const { page } = scriptedPage([[cleanResponse]], navigations);

@@ -72,7 +72,7 @@ function isSessionFailure(response: FetchedText): boolean {
   }
   try {
     const target = new URL(response.url);
-    return target.origin === ORIGIN && /\/(?:sign-in|login)\/?$/u.test(target.pathname);
+    return target.origin === ORIGIN && /^\/(?:sign-in|login)\/?$/u.test(target.pathname);
   } catch {
     return false;
   }
@@ -85,7 +85,7 @@ function checkFetched(response: FetchedText): void {
   }
   const target = new URL(response.url);
   if (target.origin !== ORIGIN) throw new Error("Letterboxd redirected outside " + ORIGIN + ": " + target.origin);
-  if (/\/(?:sign-in|login)\/?$/u.test(target.pathname)) {
+  if (/^\/(?:sign-in|login)\/?$/u.test(target.pathname)) {
     throw new Error("Letterboxd redirected to sign-in for a public page. Sign-in is required for this route.");
   }
   if (response.status < 200 || response.status >= 300) throw new Error("Letterboxd returned HTTP " + response.status + " for " + target);
