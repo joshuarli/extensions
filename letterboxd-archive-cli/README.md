@@ -15,7 +15,7 @@ fetches for release-index fragments and film data. Letterboxd challenged a
 fresh headless Helium session during live verification. Use a regular browser
 endpoint if headless is blocked.
 
-The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 3),
+The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 4),
 shared by every month crawl so people, taxonomies, and reviews are normalized
 and deduplicated across films. Records flush in batched transactions and
 pending rows flush before exit, so interruption never leaves a partial film.
@@ -25,7 +25,8 @@ missing records. A `scans` table records each completed month.
 The archive includes identifiers, titles, runtime, release tables, synopsis,
 genres, themes, studios, countries, languages, cast and crew, artwork URLs,
 aggregate ratings, public statistics, and the twelve popular review cards
-embedded on each film page, with review bodies stored as their original HTML.
+embedded on each film page. Review bodies keep their original HTML, compressed
+with zlib at the storage boundary; readers inflate in application code.
 Long truncated review bodies are expanded through Letterboxd's public
 full-text endpoint. Derivative and volatile decoration is deliberately
 omitted: entity filter URLs, author avatars, derived plain-text copies of
