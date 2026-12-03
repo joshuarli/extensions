@@ -41,6 +41,19 @@ function assertRunning(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
 }
 
+function isSessionFailure(response: FetchedText): boolean {
+  if (response.cfMitigated === "challenge"
+    || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text)) {
+    return true;
+  }
+  try {
+    const target = new URL(response.url);
+    return target.origin === ORIGIN && /\/(?:sign-in|login)\/?$/u.test(target.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function checkFetched(response: FetchedText): void {
   if (response.cfMitigated === "challenge"
     || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text)) {
@@ -60,7 +73,32 @@ function letterboxdUrl(url: string): string {
   return target.toString();
 }
 
-export async function fetchLetterboxdTexts(
+const sessionRefreshes = new WeakMap<Page, Promise<void>>();
+
+async function refreshSession(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<void> {
+  onStatus?.("Letterboxd session expired; refreshing browser clearance with a real navigation.");
+  assertRunning(signal);
+  const response = await page.goto(ORIGIN + "/films/", { waitUntil: "domcontentloaded", timeout: 30_000 });
+  assertRunning(signal);
+  if (response === null) throw new Error("Letterboxd session refresh navigation returned no response.");
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, 5_000);
+    const stop = (): void => { clearTimeout(timer); reject(new DOMException("Stopped", "AbortError")); };
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+async function refreshSessionOnce(page: Page, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<void> {
+  const existing = sessionRefreshes.get(page);
+  if (existing !== undefined) return existing;
+  const task = refreshSession(page, signal, onStatus).finally(() => {
+    sessionRefreshes.delete(page);
+  });
+  sessionRefreshes.set(page, task);
+  return task;
+}
+
+async function rawFetchTexts(
   page: Page,
   urls: readonly string[],
   signal: AbortSignal,
@@ -111,8 +149,25 @@ export async function fetchLetterboxdTexts(
     if (stopFetch !== null) signal.removeEventListener("abort", stopFetch);
   }
   assertRunning(signal);
-  for (const response of responses) checkFetched(response);
   return responses;
+}
+
+const SESSION_RECOVERY_ATTEMPTS = 2;
+
+export async function fetchLetterboxdTexts(
+  page: Page,
+  urls: readonly string[],
+  signal: AbortSignal,
+  onStatus: LetterboxdClientOptions["onStatus"],
+): Promise<readonly FetchedText[]> {
+  for (let attempt = 0; ; attempt++) {
+    const responses = await rawFetchTexts(page, urls, signal, onStatus);
+    if (!responses.some(isSessionFailure) || attempt >= SESSION_RECOVERY_ATTEMPTS) {
+      for (const response of responses) checkFetched(response);
+      return responses;
+    }
+    await refreshSessionOnce(page, signal, onStatus);
+  }
 }
 
 async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FetchedText> {

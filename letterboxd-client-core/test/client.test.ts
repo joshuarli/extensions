@@ -15,4 +15,53 @@ describe("fetchLetterboxdTexts", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(closed).toBe(true);
   });
+
+  const cleanResponse = { status: 200, url: "https://letterboxd.com/film/example/", cfMitigated: null, text: "<html>film</html>" };
+  const signInResponse = { status: 200, url: "https://letterboxd.com/sign-in/", cfMitigated: null, text: "<html>sign in</html>" };
+
+  function scriptedPage(script: readonly object[][], navigations: string[]): { page: Page } {
+    let calls = 0;
+    const page = {
+      evaluate: () => {
+        const responses = script[Math.min(calls, script.length - 1)];
+        calls++;
+        return Promise.resolve(responses);
+      },
+      goto: (url: string) => {
+        navigations.push(url);
+        return Promise.resolve({ status: () => 200, url: () => url, headers: () => ({}) });
+      },
+      close: async () => {},
+    } as unknown as Page;
+    return { page };
+  }
+
+  it("refreshes the session with a real navigation and retries after a sign-in redirect", { timeout: 15_000 }, async () => {
+    const navigations: string[] = [];
+    const { page } = scriptedPage([[signInResponse], [cleanResponse]], navigations);
+    const responses = await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined);
+    expect(responses[0]?.url).toBe("https://letterboxd.com/film/example/");
+    expect(navigations).toEqual(["https://letterboxd.com/films/"]);
+  });
+
+  it("exhausts session recovery attempts and throws when the redirect persists", { timeout: 20_000 }, async () => {
+    const navigations: string[] = [];
+    const { page } = scriptedPage([[signInResponse]], navigations);
+    await expect(fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], new AbortController().signal, undefined))
+      .rejects.toThrow("redirected to sign-in");
+    expect(navigations).toEqual(["https://letterboxd.com/films/", "https://letterboxd.com/films/"]);
+  });
+
+  it("shares one session refresh across concurrent fetches", { timeout: 15_000 }, async () => {
+    const navigations: string[] = [];
+    const { page } = scriptedPage([[signInResponse], [signInResponse], [cleanResponse], [cleanResponse]], navigations);
+    const signal = new AbortController().signal;
+    const [first, second] = await Promise.all([
+      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], signal, undefined),
+      fetchLetterboxdTexts(page, ["https://letterboxd.com/film/other/"], signal, undefined),
+    ]);
+    expect(first[0]?.url).toBe("https://letterboxd.com/film/example/");
+    expect(second[0]?.url).toBe("https://letterboxd.com/film/example/");
+    expect(navigations).toEqual(["https://letterboxd.com/films/"]);
+  });
 });
