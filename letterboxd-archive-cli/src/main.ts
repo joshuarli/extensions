@@ -87,6 +87,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       signal,
       pageDelayMs: options.pauseMs,
       filmConcurrency: options.concurrency,
+      requestRatePerSec: options.rate > 0 ? options.rate : undefined,
       knownReleaseDates: store.knownReleaseDates(),
       onStatus: (message) => process.stderr.write(message + "\n"),
       onScanPageComplete: (year, pageNumber, lastEntryHref) => {

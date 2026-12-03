@@ -11,8 +11,31 @@ export interface LetterboxdClientOptions {
   readonly onStatus?: ((message: string) => void) | undefined;
   readonly pageDelayMs?: number | undefined;
   readonly filmConcurrency?: number | undefined;
+  readonly requestRatePerSec?: number | undefined;
   readonly knownReleaseDates?: ReadonlyMap<string, string> | undefined;
   readonly onScanPageComplete?: ((year: number, pageNumber: number, lastEntryHref: string) => void | Promise<void>) | undefined;
+}
+
+export interface RateBucket {
+  readonly perSec: number;
+  nextStart: number;
+}
+
+async function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  assertRunning(signal);
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
+    const stop = (): void => { clearTimeout(timer); reject(new DOMException("Stopped", "AbortError")); };
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+async function paceBatch(bucket: RateBucket, requestCount: number, signal: AbortSignal): Promise<void> {
+  const now = Date.now();
+  const start = Math.max(now, bucket.nextStart);
+  bucket.nextStart = start + (requestCount / bucket.perSec) * 1000;
+  const waitMs = start - now;
+  if (waitMs > 0) await sleepAbortable(waitMs, signal);
 }
 
 export interface ScanResumePosition {
@@ -161,8 +184,10 @@ export async function fetchLetterboxdTexts(
   signal: AbortSignal,
   onStatus: LetterboxdClientOptions["onStatus"],
   recoveryBackoffMs: readonly number[] = SESSION_RECOVERY_BACKOFF_MS,
+  bucket?: RateBucket | undefined,
 ): Promise<readonly FetchedText[]> {
   for (let attempt = 0; ; attempt++) {
+    if (bucket !== undefined) await paceBatch(bucket, urls.length, signal);
     const responses = await rawFetchTexts(page, urls, signal, onStatus);
     if (!responses.some(isSessionFailure) || attempt >= recoveryBackoffMs.length) {
       for (const response of responses) checkFetched(response);
@@ -172,8 +197,8 @@ export async function fetchLetterboxdTexts(
   }
 }
 
-async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FetchedText> {
-  const responses = await fetchLetterboxdTexts(page, [url], signal, onStatus);
+async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"], bucket?: RateBucket): Promise<FetchedText> {
+  const responses = await fetchLetterboxdTexts(page, [url], signal, onStatus, SESSION_RECOVERY_BACKOFF_MS, bucket);
   const response = responses[0];
   if (response === undefined) throw new Error("Letterboxd fetch returned no response for " + url);
   return response;
@@ -209,7 +234,7 @@ async function navigate(
   }
 }
 
-async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"]): Promise<FilmMetadata> {
+async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: LetterboxdClientOptions["onStatus"], bucket?: RateBucket): Promise<FilmMetadata> {
   assertRunning(signal);
   const filmUrl = letterboxdUrl(url);
   const match = /^https:\/\/letterboxd\.com\/film\/([^/]+)\/$/u.exec(filmUrl);
@@ -221,7 +246,7 @@ async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: 
     ORIGIN + "/film/" + slug + "/json/",
     ORIGIN + "/csi/film/" + slug + "/stats/",
     ORIGIN + "/csi/film/" + slug + "/rating-histogram/",
-  ], signal, onStatus);
+  ], signal, onStatus, SESSION_RECOVERY_BACKOFF_MS, bucket);
   if (filmPage === undefined || filmJson === undefined || statistics === undefined || histogram === undefined) {
     throw new Error("Letterboxd returned an incomplete film response set for " + filmUrl);
   }
@@ -238,6 +263,8 @@ async function readFilm(page: Page, url: string, signal: AbortSignal, onStatus: 
     parsed.truncatedReviews.map((review) => review.fullTextUrl),
     signal,
     onStatus,
+    SESSION_RECOVERY_BACKOFF_MS,
+    bucket,
   );
   const byViewingId = new Map(parsed.truncatedReviews.map((review, index) => {
     const response = fullTexts[index];
@@ -299,6 +326,9 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
   }
   const delayMs = options.pageDelayMs ?? 250;
   const filmConcurrency = options.filmConcurrency ?? 4;
+  const ratePerSec = options.requestRatePerSec ?? 0;
+  if (ratePerSec < 0 || ratePerSec > 100) throw new Error("Request rate must be between 0 (unlimited) and 100 per second.");
+  const bucket: RateBucket | undefined = ratePerSec > 0 ? { perSec: ratePerSec, nextStart: 0 } : undefined;
   if (!Number.isInteger(filmConcurrency) || filmConcurrency < 1 || filmConcurrency > 16) {
     throw new Error("Film concurrency must be an integer between 1 and 16.");
   }
@@ -334,7 +364,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
         const batchNumbers = Array.from({ length: filmConcurrency }, (_unused, offset) => nextPageNumber + offset);
         const batch = await Promise.allSettled(batchNumbers.map(async (pageNumber) => {
           const indexUrl = filmsByEarliestReleaseIndexUrl(year, pageNumber, scanToken);
-          const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus);
+          const indexResponse = await fetchText(page, indexUrl, signal, options.onStatus, bucket);
           return { pageNumber, listing: parseReleaseIndexPage(indexResponse.text) };
         }));
         nextPageNumber += batchNumbers.length;
@@ -370,7 +400,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
             const fetched = await Promise.all(chunk.map(async (item) => {
               if (item.knownReleaseDate !== undefined) return { item, film: null };
               options.onStatus?.("Reading " + item.href);
-              return { item, film: await readFilm(page, item.href, signal, options.onStatus) };
+              return { item, film: await readFilm(page, item.href, signal, options.onStatus, bucket) };
             }));
             for (const { item, film } of fetched) {
               const releaseDate = item.knownReleaseDate ?? film?.releaseDate ?? null;

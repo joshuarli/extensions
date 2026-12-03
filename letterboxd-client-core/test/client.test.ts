@@ -64,4 +64,19 @@ describe("fetchLetterboxdTexts", () => {
     expect(second[0]?.url).toBe("https://letterboxd.com/film/example/");
     expect(navigations).toEqual(["https://letterboxd.com/films/"]);
   });
+
+  it("paces batches to the request rate budget", { timeout: 15_000 }, async () => {
+    const navigations: string[] = [];
+    const { page } = scriptedPage([[cleanResponse]], navigations);
+    const bucket = { perSec: 20, nextStart: 0 };
+    const signal = new AbortController().signal;
+    const start = Date.now();
+    for (let i = 0; i < 3; i++) {
+      await fetchLetterboxdTexts(page, ["https://letterboxd.com/film/example/"], signal, undefined, undefined, bucket);
+    }
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeGreaterThanOrEqual(90);
+    expect(navigations).toEqual([]);
+  });
+
 });

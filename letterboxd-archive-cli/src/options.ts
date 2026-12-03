@@ -9,6 +9,7 @@ const OPTIONS = [
   { name: "month", value: "N", description: "release month, 1 to 12 (default 1)" },
   { name: "out", value: "DIR", description: "archive root (default: $DL_ROOT/letterboxd)" },
   { name: "pause-ms", value: "N", description: "wait between fetch chunks (default 250)" },
+  { name: "rate", value: "N", description: "max requests per second (default unlimited)" },
   { name: "concurrency", value: "N", description: "films fetched at once (default 4)" },
   { name: "cdp-url", value: "URL", description: "browser CDP endpoint (default http://127.0.0.1:9222; or LETTERBOXD_CDP_URL)" },
 ] as const;
@@ -61,6 +62,7 @@ export interface Options {
   readonly outRoot: string;
   readonly pauseMs: number;
   readonly concurrency: number;
+  readonly rate: number;
   readonly cdpUrl: string | undefined;
 }
 
@@ -101,10 +103,12 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   const month = numberOption(parsed.values.get("month"), "month", 1);
   const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 250);
   const concurrency = numberOption(parsed.values.get("concurrency"), "concurrency", 4);
+  const rate = numberOption(parsed.values.get("rate"), "rate", 0);
   if (year < 1870 || year > 3000) throw new UsageError("--year must be between 1870 and 3000.\n\n" + USAGE);
   if (month < 1 || month > 12) throw new UsageError("--month must be between 1 and 12.\n\n" + USAGE);
   if (pauseMs < 0 || pauseMs > 60_000) throw new UsageError("--pause-ms must be between 0 and 60000.\n\n" + USAGE);
   if (concurrency < 1 || concurrency > 16) throw new UsageError("--concurrency must be between 1 and 16.\n\n" + USAGE);
+  if (rate < 0 || rate > 100) throw new UsageError("--rate must be between 0 (unlimited) and 100.\n\n" + USAGE);
   return {
     kind: "run",
     options: {
@@ -114,6 +118,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
       outRoot: parsed.values.get("out") ?? join(downloadRoot(), "letterboxd"),
       pauseMs,
       concurrency,
+      rate,
       cdpUrl: parsed.values.get("cdp-url"),
     },
   };
