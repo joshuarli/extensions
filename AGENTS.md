@@ -12,7 +12,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Install dependencies: `pnpm install`
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
-- Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|hn> [args...]`; X discovery is `pnpm dl x discover [args...]`
+- Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn> [args...]`; X discovery is `pnpm dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, or `pnpm run test:browser:right-click`
 
 ## Invariants
@@ -29,6 +29,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 
 - Campaign roadmap: [docs/roadmap.md](docs/roadmap.md)
 - Shared setup, builds, and tests: [docs/development.md](docs/development.md)
+- Open design records: [EXT-1 bctl qualification](docs/EXT-1-bctl-qualification.md), [EXT-25 release artifact](docs/rfc/EXT-25-release-artifact.md), [EXT-26 discovery ledger privacy](docs/rfc/EXT-26-discovery-ledger-privacy.md)
 - Suite composition, manifest, and worker: [extension-suite](extension-suite)
 - Shared extension-page helpers: [lib](lib)
 - Shared CLI shell for terminal CLIs: [lib/cli.ts](lib/cli.ts), [lib/progress.ts](lib/progress.ts)
