@@ -1,5 +1,5 @@
 Prefix: EXT
-Next: 48
+Next: 49
 
 ### EXT-1 · P1 · Run the X archive CLI inside a bctl appliance instead of everyday Helium
 
@@ -54,6 +54,15 @@ Next: 48
 - **Where:** onefile-core/src/polyglot.ts (buildPolyglot, selectZipWrapper)
 - **Problem:** Building a Onefile archive from `Sentry/Kubernetes： Aligning memory requests and limits in SAAS ｜ Vanguard (2_9_2026 2：01：31 PM).html` with 1,825 embedded images failed with stock `buildPolyglot` because wrapper selection and `archiveStartOffset` did not converge. The 2026-11-29 roundtrip pass succeeded only with a padded-prefix forced-wrapper fallback.
 - **Recommendation:** Reproduce from that source, choose a wrapper that cannot occur in the ZIP bytes before iterating on prefix length, and add a regression test covering a resource-heavy page.
+- **Fix with:** none
+- **Effort:** M
+
+### EXT-48 · P3 · Release-year crawl may miss films the release index never lists
+
+- **Area:** Letterboxd archive / coverage
+- **Where:** letterboxd-client-core/src/client.ts (scanYear); letterboxd-archive-cli/src/main.ts (--all loop); letterboxd-archive-cli/src/options.ts; /Volumes/Sync/letterboxd/legacy-letterboxd-2026-05.sqlite (table movie: slug, imdb_id, tmdb_id, rating_count)
+- **Problem:** `films --all` only reaches films through the earliest-release index for each year. The legacy May 2026 crawl (160,831 films with at least 200 ratings, gathered from Letterboxd's by-year lists) gives a slug list to check coverage against. On 2026-12-05, with 2020-2026 finished, 621 legacy films from 2020-2025 were missing from letterboxd.sqlite by slug. 343 of them matched by TMDB ID because Letterboxd renamed the slug (the-good-boy-2025 is now heel-2025). About 278 remain, e.g. heathers-the-musical with 46k ratings. Whether those have an earliest release in a year not yet crawled, or never appear in the release index, is unproven until the crawl finishes. If the index skips them, the archive silently lacks well-known films.
+- **Recommendation:** After `films --all` completes, list legacy films absent from films by slug, TMDB ID and IMDb ID, and spot-check a few on letterboxd.com to see why the index skips them. If real films are missing, add a fetch-by-slug mode to the CLI that reads a slug list through the existing readFilm path and saves the films.
 - **Fix with:** none
 - **Effort:** M
 
