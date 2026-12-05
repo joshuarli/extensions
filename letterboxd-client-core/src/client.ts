@@ -6,7 +6,7 @@ import { filmsByEarliestReleaseIndexUrl, filmsByEarliestReleaseUrl } from "./ope
 import { assertCompleteReleaseIndexPage, parseFilmPage, parseFullReviewText, parseReleaseIndexPage } from "./parse.ts";
 
 export interface LetterboxdClientOptions {
-  readonly cdpUrl?: string | undefined;
+  readonly cdpUrl: string;
   readonly signal?: AbortSignal | undefined;
   readonly onStatus?: ((message: string) => void) | undefined;
   readonly pageDelayMs?: number | undefined;
@@ -57,19 +57,20 @@ interface FetchedText {
 }
 
 const ORIGIN = "https://letterboxd.com";
-const DEFAULT_CDP_URL = "http://127.0.0.1:9222";
 const FETCH_TIMEOUT_MS = 30_000;
 
 function assertRunning(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
 }
 
+function isCloudflareChallenge(response: FetchedText): boolean {
+  return response.cfMitigated === "challenge"
+    || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text);
+}
+
 function isSessionFailure(response: FetchedText): boolean {
   if (response.status === 429) return true;
-  if (response.cfMitigated === "challenge"
-    || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text)) {
-    return true;
-  }
+  if (isCloudflareChallenge(response)) return true;
   try {
     const target = new URL(response.url);
     return target.origin === ORIGIN && /^\/(?:sign-in|login)\/?$/u.test(target.pathname);
@@ -79,8 +80,7 @@ function isSessionFailure(response: FetchedText): boolean {
 }
 
 function checkFetched(response: FetchedText): void {
-  if (response.cfMitigated === "challenge"
-    || /<title>\s*(?:just a moment|checking your browser)|id=["'](?:challenge-form|cf-challenge-running)["']/iu.test(response.text)) {
+  if (isCloudflareChallenge(response)) {
     throw new Error("Letterboxd returned a Cloudflare challenge. Open the public site in the attached browser and retry.");
   }
   const target = new URL(response.url);
@@ -221,11 +221,56 @@ async function fetchText(page: Page, url: string, signal: AbortSignal, onStatus:
   return response;
 }
 
-async function navigate(
+export interface ChallengeWait {
+  readonly waitMs: number;
+  readonly pollMs: number;
+}
+
+const CHALLENGE_WAIT: ChallengeWait = { waitMs: 300_000, pollMs: 1_000 };
+
+async function load(page: Page, target: string, signal: AbortSignal): Promise<FetchedText> {
+  const response = await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
+  assertRunning(signal);
+  if (response === null) throw new Error("Letterboxd navigation returned no response: " + target);
+  return {
+    status: response.status(),
+    url: response.url(),
+    cfMitigated: response.headers()["cf-mitigated"] ?? null,
+    text: await page.content(),
+  };
+}
+
+async function awaitChallengeClearance(
+  page: Page,
+  signal: AbortSignal,
+  onStatus: LetterboxdClientOptions["onStatus"],
+  wait: ChallengeWait,
+): Promise<boolean> {
+  onStatus?.("Letterboxd is showing a Cloudflare check. Complete it in the browser window; waiting up to "
+    + wait.waitMs / 1000 + "s.");
+  await page.bringToFront();
+  const deadline = Date.now() + wait.waitMs;
+  while (Date.now() < deadline) {
+    await sleepAbortable(wait.pollMs, signal);
+    let text: string;
+    try {
+      text = await page.content();
+    } catch (error) {
+      // Playwright cannot read content while the solved challenge navigates to the real page; the next poll reads it.
+      if (/navigat|context was destroyed/iu.test(String(error))) continue;
+      throw error;
+    }
+    if (!isCloudflareChallenge({ status: 200, url: page.url(), cfMitigated: null, text })) return true;
+  }
+  return false;
+}
+
+export async function navigate(
   page: Page,
   url: string,
   signal: AbortSignal,
   onStatus: LetterboxdClientOptions["onStatus"],
+  challengeWait: ChallengeWait = CHALLENGE_WAIT,
 ): Promise<void> {
   assertRunning(signal);
   const target = letterboxdUrl(url);
@@ -236,16 +281,12 @@ async function navigate(
   };
   signal.addEventListener("abort", stopNavigation, { once: true });
   try {
-    const response = await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    assertRunning(signal);
-    if (response === null) throw new Error("Letterboxd navigation returned no response: " + url);
-    const html = await page.content();
-    checkFetched({
-      status: response.status(),
-      url: response.url(),
-      cfMitigated: response.headers()["cf-mitigated"] ?? null,
-      text: html,
-    });
+    const loaded = await load(page, target, signal);
+    if (isCloudflareChallenge(loaded) && await awaitChallengeClearance(page, signal, onStatus, challengeWait)) {
+      checkFetched(await load(page, target, signal));
+      return;
+    }
+    checkFetched(loaded);
   } finally {
     signal.removeEventListener("abort", stopNavigation);
   }
@@ -307,8 +348,8 @@ async function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function connectLetterboxd(options: LetterboxdClientOptions = {}): Promise<LetterboxdClient> {
-  const cdpUrl = options.cdpUrl ?? process.env["LETTERBOXD_CDP_URL"] ?? DEFAULT_CDP_URL;
+export async function connectLetterboxd(options: LetterboxdClientOptions): Promise<LetterboxdClient> {
+  const { cdpUrl } = options;
   const signal = options.signal ?? new AbortController().signal;
   assertRunning(signal);
   const browser: Browser = await chromium.connectOverCDP(cdpUrl, { timeout: 15_000 });
@@ -322,8 +363,11 @@ export async function connectLetterboxd(options: LetterboxdClientOptions = {}): 
     page = await context.newPage();
     try {
       await page.route("**/*", async (route) => {
-        const type = route.request().resourceType();
-        if (type === "image" || type === "media" || type === "font" || type === "stylesheet") {
+        const request = route.request();
+        const requestUrl = new URL(request.url());
+        const challengeAsset = requestUrl.hostname === "challenges.cloudflare.com" || requestUrl.pathname.startsWith("/cdn-cgi/");
+        const type = request.resourceType();
+        if (!challengeAsset && (type === "image" || type === "media" || type === "font" || type === "stylesheet")) {
           await route.abort("blockedbyclient");
         } else {
           await route.continue();

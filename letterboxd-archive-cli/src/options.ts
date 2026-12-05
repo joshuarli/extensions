@@ -11,7 +11,7 @@ const OPTIONS = [
   { name: "pause-ms", value: "N", description: "wait between fetch chunks (default 250)" },
   { name: "rate", value: "N", description: "max requests per second (default unlimited)" },
   { name: "concurrency", value: "N", description: "films fetched at once (default 4)" },
-  { name: "cdp-url", value: "URL", description: "browser CDP endpoint (default http://127.0.0.1:9222; or LETTERBOXD_CDP_URL)" },
+  { name: "cdp-url", value: "URL", description: "attach to this CDP endpoint (or LETTERBOXD_CDP_URL) instead of the dedicated browser" },
 ] as const;
 
 const FLAGS = [
@@ -47,8 +47,12 @@ aggregate ratings, public statistics, and the twelve popular review cards
 embedded on each film page. Long truncated review bodies are expanded through
 Letterboxd's public full-text endpoint. It does not download images, comments,
 recent reviews, lists, watch availability, or member activity. Public pages
-need no login. If Letterboxd requires sign-in or presents a Cloudflare
-challenge, the run stops with that reason.
+need no login. Without --cdp-url the CLI starts Helium, Chromium, or Google
+Chrome with a dedicated profile in ~/.local/state/dl/browser-profiles/letterboxd
+(or $XDG_STATE_HOME/dl/...) and reuses that browser on later runs; your
+everyday browser profile is not touched. If Letterboxd requires sign-in or
+presents a Cloudflare challenge, the run stops with that reason; solve the
+challenge in the dedicated browser window and retry.
 
 SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Pending
 metadata is flushed and re-running resumes. A second stop signal forces exit by

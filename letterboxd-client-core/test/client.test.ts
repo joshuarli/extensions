@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
-import { fetchLetterboxdTexts } from "../src/client.ts";
+import { fetchLetterboxdTexts, navigate } from "../src/client.ts";
 
 describe("fetchLetterboxdTexts", () => {
   it("closes the fetch page and rejects when interrupted during a stalled evaluation", async () => {
@@ -104,5 +104,62 @@ describe("fetchLetterboxdTexts", () => {
     expect(elapsed).toBeGreaterThanOrEqual(90);
     expect(navigations).toEqual([]);
   });
+});
 
+describe("navigate", () => {
+  const challengeHtml = "<html><head><title>Just a moment...</title></head></html>";
+  const filmsHtml = "<html><head><title>Films • Letterboxd</title></head></html>";
+
+  function challengedPage(contents: readonly (string | Error)[]): { page: Page; navigations: string[]; fronted: () => boolean } {
+    const navigations: string[] = [];
+    let reads = 0;
+    let fronted = false;
+    const page = {
+      goto: (url: string) => {
+        navigations.push(url);
+        const challenged = navigations.length === 1;
+        return Promise.resolve({
+          status: () => challenged ? 403 : 200,
+          url: () => url,
+          headers: () => challenged ? { "cf-mitigated": "challenge" } : {},
+        });
+      },
+      content: () => {
+        const next = contents[Math.min(reads, contents.length - 1)];
+        reads++;
+        return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+      },
+      url: () => "https://letterboxd.com/films/",
+      bringToFront: async () => { fronted = true; },
+      close: async () => {},
+    } as unknown as Page;
+    return { page, navigations, fronted: () => fronted };
+  }
+
+  it("waits for the Cloudflare check to clear, then reloads the target", async () => {
+    const { page, navigations, fronted } = challengedPage([
+      challengeHtml,
+      challengeHtml,
+      new Error("Execution context was destroyed, most likely because of a navigation"),
+      filmsHtml,
+    ]);
+    await navigate(page, "https://letterboxd.com/films/", new AbortController().signal, undefined, { waitMs: 1_000, pollMs: 1 });
+    expect(fronted()).toBe(true);
+    expect(navigations).toEqual(["https://letterboxd.com/films/", "https://letterboxd.com/films/"]);
+  });
+
+  it("reports the challenge when it is not completed in time", async () => {
+    const { page, navigations } = challengedPage([challengeHtml]);
+    await expect(navigate(page, "https://letterboxd.com/films/", new AbortController().signal, undefined, { waitMs: 20, pollMs: 1 }))
+      .rejects.toThrow("Cloudflare challenge");
+    expect(navigations).toEqual(["https://letterboxd.com/films/"]);
+  });
+
+  it("stops waiting when interrupted", async () => {
+    const { page } = challengedPage([challengeHtml]);
+    const controller = new AbortController();
+    const pending = navigate(page, "https://letterboxd.com/films/", controller.signal, undefined, { waitMs: 60_000, pollMs: 10 });
+    setTimeout(() => controller.abort(), 30);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

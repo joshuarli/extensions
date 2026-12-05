@@ -5,15 +5,22 @@ Save public Letterboxd film metadata to `$DL_ROOT/letterboxd`.
 ## Capture films by release month
 
 Run `pnpm dl letterboxd films --year 2025 --month 1` to capture films whose
-earliest Letterboxd/TMDB release dates fall in January 2025. The CLI attaches
-to Chromium at `127.0.0.1:9222` by default. Pass `--cdp-url URL` or set
-`LETTERBOXD_CDP_URL` to select another CDP endpoint.
+earliest Letterboxd/TMDB release dates fall in January 2025.
 
-The endpoint can be a headless Chromium browser. The CLI does not launch a
-browser itself. It navigates once to Letterboxd, then uses same-origin browser
-fetches for release-index fragments and film data. Letterboxd challenged a
-fresh headless Helium session during live verification. Use a regular browser
-endpoint if headless is blocked.
+The CLI drives its own browser. On first use it starts Helium, Chromium, or
+Google Chrome (the first installed under `/Applications`) with a dedicated
+profile at `~/.local/state/dl/browser-profiles/letterboxd`
+(`$XDG_STATE_HOME/dl/browser-profiles/letterboxd` when set). Chromium picks a
+free debugging port and records it in the profile. Later runs find that
+browser and reuse it, and quitting it is safe: the next run starts it again.
+Your everyday browser profile and port 9222 are not touched. Pass
+`--cdp-url URL` or set `LETTERBOXD_CDP_URL` to attach to another browser
+instead.
+
+A fresh profile meets an interactive Cloudflare check. The CLI brings that
+tab to the front and waits up to five minutes for you to complete it. The
+clearance is kept in the dedicated profile, so later runs proceed unattended
+until Cloudflare asks again.
 
 The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 4),
 shared by every month crawl so people, taxonomies, and reviews are normalized
@@ -46,7 +53,8 @@ first, in one browser session. Each year scans its release index once and
 fetches every film not already in the database; completed years are recorded
 in the `scans` table (month 0). Interruption, crashes, and browser loss are
 recoverable: re-running the same command resumes where the archive stopped.
-For unattended operation, `ops/supervised-crawl.sh` restarts the crawl after
+For unattended operation, complete the Cloudflare check once in the dedicated
+browser first. `ops/supervised-crawl.sh` restarts the crawl after
 crashes and after its memory-bounding rotation exits, and
 `ops/crawl-watchdog.sh` exits loudly on completion, stalls, supervisor death,
 or crash loops — stopping the crawl itself in the crash-loop case so a

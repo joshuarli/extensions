@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import { UsageError } from "../../lib/cli.ts";
+import { browserProfileDir, ensureProfileBrowser } from "../../lib/profile-browser.ts";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
 import { parseArgs, USAGE, type Options } from "./options.ts";
@@ -82,14 +83,19 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       store.saveFilms(pending);
       pending = [];
     };
+    const onStatus = (message: string): void => {
+      process.stderr.write(message + "\n");
+    };
+    const cdpUrl = options.cdpUrl ?? (process.env["LETTERBOXD_CDP_URL"] || undefined)
+      ?? await ensureProfileBrowser({ profileDir: browserProfileDir("letterboxd"), signal, onStatus });
     const client = await connectLetterboxd({
-      cdpUrl: options.cdpUrl,
+      cdpUrl,
       signal,
       pageDelayMs: options.pauseMs,
       filmConcurrency: options.concurrency,
       requestRatePerSec: options.rate > 0 ? options.rate : undefined,
       knownReleaseDates: store.knownReleaseDates(),
-      onStatus: (message) => process.stderr.write(message + "\n"),
+      onStatus,
       onScanPageComplete: (year, pageNumber, lastEntryHref) => {
         flush();
         store.saveScanPosition(year, pageNumber, lastEntryHref);
