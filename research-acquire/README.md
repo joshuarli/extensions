@@ -118,3 +118,14 @@ Hostile downloads remain blocked. Bubblewrap fails to write its UID map
 on this worker and Landlock returns `ENOSYS`, so the fixture trace does
 not qualify filesystem confinement. The Cambridge report remains outside
 this qualification.
+
+On Codex Cloud, a disposable adapter linked against installed Poppler GLib
+`25.03.0-5+deb13u4` using matching headers unpacked in scratch from official
+packages verified against Debian's signed trixie index. The inert pre-read
+isolation check passed. The approved `pdf-text.pdf` fixture produced no
+derivative because Poppler attempted filesystem access and needed additional
+memory allocation after startup. Both child processes were reaped. The sealed
+adapter was not run on the image-only fixture. TypeScript injection remains
+fail-closed. Retry public PDF intake only with an independently reviewed,
+approved extractor that enforces isolation before reading document bytes,
+with resource bounds and filesystem and network confinement.
