@@ -8,27 +8,35 @@ Its smoke test checks corpus hashes, byte ranges and oracle consistency only:
 node --test research-eval/fixtures/smoke.test.mjs
 ```
 
-With Node 24 and the repository's frozen pnpm install, run the driver:
+Use Node 24, the repository's frozen pnpm install, and the qualified local
+Defuddle and Pandoc executables from the
+[Onefile evidence replay](../research-acquire/README.md):
 
 ```sh
+export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
+export RESEARCH_PANDOC=/absolute/path/to/pandoc
 node research-eval/journey.mjs
 ```
 
 The driver starts the shipped `dl` entry point and the MCP SDK stdio server
-as separate processes in disposable directories under `.work/`. It compares
-the advertised operation declarations, creates a packet through each route,
-and reopens each through its peer. It moves the CLI-created packet and checks
-that fresh processes on both routes return the same manifest, leave its bytes
-intact, and agree that the old path is missing.
+as separate processes in disposable directories under `.work/`. The Onefile
+builder wraps the unchanged fixture prose in local appended archives. The
+author and mirror use separate synthetic hostnames. Both routes resolve exact
+canonical bytes for the planted quotes. The driver checks the rendered claims,
+then moves the packet after removing the initial acquisition inputs. Fresh
+processes reopen it, import only the expansion lead, and check that old
+citations and exports survive index rebuild. An initial identical-ingest replay
+is a separate control before the move.
 
-The JSON verdict is currently **not-qualified**. Exit 2 means the available
-packet checks passed and the evidence journey still needs R6. Exit 1 records
-a failed check or missing runtime dependency. `verified` lists observations
-from the real processes. `expectedFixture` describes fixture inputs and oracle
-facts. It is never counted as observed research output. The driver uses the
-accepted registry only through the public transports. Its fixture byte and
-quote checks and its generic JSON/stdio calls are ready for the settled R6
-command mapping.
+Exit 0 is a qualified verdict, exit 2 lists unmet acceptance criteria, and
+exit 1 records an execution failure, missing tool configuration, or failed
+assertion. `verified` records observations from the public routes. The R6
+snapshot `ce73fe64874a2bc4132b7382b701ece71564ed05` reports two supporting
+copy groups for one author and its mirror. The fixture requires one. The
+text is byte-identical before capture, and the real Onefile wrappers differ
+because they carry different source URLs. The export timeline also leaves
+documented publication and capture dates unknown. Both discrepancies retain
+the **not-qualified** verdict.
 
 ## Remaining acceptance
 
@@ -69,11 +77,12 @@ query before interpreting empty results.
    conclusions. Report capability gaps and actual counts, not a successful
    live pilot.
 
-Register and review the offline import and subsequent R6 operation schemas
-before wiring these steps. Translate actual returned locators and observed
-acquisition calls into the fixture labels and compare them independently
-through both routes. Feed only the initial four inputs before checkpoint
-and the expansion input on resume.
+The same-revision control needs two independently produced text derivatives
+of one raw archive. This replay uses one qualified extraction pair. An
+additional qualified extractor that yields genuinely different text, or a
+reviewed offline derivative input, is needed to complete that control. The
+driver currently compares all available locator results and reports that
+separate prerequisite.
 
 This run covers the synthetic offline pilot. The real browser and capture,
 live bzip research, and full R7 gate remain open. The
