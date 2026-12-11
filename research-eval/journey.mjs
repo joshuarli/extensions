@@ -11,7 +11,7 @@ const cliEntry = fileURLToPath(new URL("../cli/src/cli.ts", import.meta.url));
 const mcpEntry = fileURLToPath(new URL("../research-mcp/src/stdio.ts", import.meta.url));
 const work = fileURLToPath(new URL("../.work/", import.meta.url));
 const deadline = { timeout: 10_000 };
-const tools = Object.fromEntries(["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]
+const tools = Object.fromEntries(["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC", "RESEARCH_DEFUDDLE_SHA256", "RESEARCH_PANDOC_SHA256"]
   .filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
 const localEnv = (cwd, producers) => ({ HOME: cwd, TMPDIR: cwd, ...producers });
 
@@ -229,6 +229,7 @@ try {
   const fixture = await loadFenpack();
   for (const name of ["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]) {
     assert.ok(tools[name] && isAbsolute(tools[name]), `Set ${name} to a qualified absolute executable path`);
+    assert.match(tools[name + "_SHA256"] ?? "", /^[a-f0-9]{64}$/u, `Set ${name}_SHA256 to its approved digest`);
   }
   await mkdir(work, { recursive: true });
   root = await mkdtemp(join(work, "fenpack-"));

@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { cite, digest, plain, readRange, stageArchive } from "./fenpack.mjs";
 
 const tools = ["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"];
-const alternateVars = ["R7_ALTERNATE_DEFUDDLE", "R7_ALTERNATE_PANDOC"];
+const alternateVars = ["R7_ALTERNATE_DEFUDDLE", "R7_ALTERNATE_PANDOC", "R7_ALTERNATE_DEFUDDLE_SHA256", "R7_ALTERNATE_PANDOC_SHA256"];
 const section = "\n## Extracted text\n\n";
 
 async function identify(env, provenance, fingerprints) {
@@ -19,7 +19,10 @@ async function identify(env, provenance, fingerprints) {
       for await (const bytes of createReadStream(path)) hash.update(bytes);
       fingerprints.set(path, hash.digest("hex"));
     }
-    executableSha256.push(fingerprints.get(path));
+    const actual = fingerprints.get(path);
+    assert.match(env[key + "_SHA256"] ?? "", /^[a-f0-9]{64}$/u, `Set the approved ${key}_SHA256`);
+    assert.equal(actual, env[key + "_SHA256"], `Executable does not match the approved ${key}_SHA256`);
+    executableSha256.push(actual);
   }
   return { provenance, executableSha256, version: digest(executableSha256.join("")) };
 }
@@ -32,11 +35,11 @@ async function producers(primary, report) {
   const provenance = process.env.R7_ALTERNATE_PROVENANCE?.trim();
   if (!provenance || values.some((value) => !value)) {
     report.blockers.push(
-      "A second identifiable extraction pair is required for the locator check. Set R7_ALTERNATE_DEFUDDLE, R7_ALTERNATE_PANDOC, and R7_ALTERNATE_PROVENANCE.",
+      "A second identifiable extraction pair is required for the locator check. Set alternate executable paths, approved SHA-256 digests, and R7_ALTERNATE_PROVENANCE.",
     );
     return result;
   }
-  const env = Object.fromEntries(tools.map((key, i) => [key, values[i]]));
+  const env = Object.fromEntries([...tools, ...tools.map((key) => key + "_SHA256")].map((key, i) => [key, values[i]]));
   const identity = await identify(env, provenance, fingerprints);
   if (identity.version === primaryId.version) {
     report.blockers.push("The configured executable images are identical. A path alias or copied build cannot qualify as a second producer.");

@@ -15,6 +15,8 @@ Defuddle and Pandoc executables from the
 ```sh
 export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
 export RESEARCH_PANDOC=/absolute/path/to/pandoc
+export RESEARCH_DEFUDDLE_SHA256="YOUR_APPROVED_DEFUDDLE_SHA256"
+export RESEARCH_PANDOC_SHA256="YOUR_APPROVED_PANDOC_SHA256"
 # For the required identity control, also set the alternate pair below.
 node research-eval/journey.mjs
 ```
@@ -109,6 +111,9 @@ node research-eval/journey.mjs --same-revision
 The control first uses the primary `RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC`
 pair. Supply a second attributable pair as
 `R7_ALTERNATE_DEFUDDLE` and `R7_ALTERNATE_PANDOC` with both paths absolute.
+Set `R7_ALTERNATE_DEFUDDLE_SHA256` and `R7_ALTERNATE_PANDOC_SHA256` to the
+independently approved digests for that pair; the harness does not approve
+executables by hashing them. These pins are passed only to that producer.
 Set `R7_ALTERNATE_PROVENANCE` to the documented source revision or release
 and build information for that pair. One executable may be shared. The driver
 hashes the actual images independently and compares their combined digest
@@ -154,6 +159,8 @@ Pandoc 3.1.11.1 hashed
 ```sh
 export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
 export RESEARCH_PANDOC=/absolute/path/to/pandoc
+export RESEARCH_DEFUDDLE_SHA256="YOUR_APPROVED_DEFUDDLE_SHA256"
+export RESEARCH_PANDOC_SHA256="YOUR_APPROVED_PANDOC_SHA256"
 export R8_ONEFILE_FIXTURE=/absolute/path/to/onefile-images.u.zip.html
 node research-eval/journey.mjs --measure
 ```
