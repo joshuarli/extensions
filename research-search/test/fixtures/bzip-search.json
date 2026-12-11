@@ -1,0 +1,32 @@
+{
+  "query": "bzip release history",
+  "importId": "host-bzip-1",
+  "results": [
+    {
+      "type": "url_citation",
+      "start_index": 12,
+      "end_index": 25,
+      "url": "HTTPS://Author.Example.org:443/manual.html#history",
+      "title": "Compression notes"
+    },
+    {
+      "type": "url_citation",
+      "start_index": 36,
+      "end_index": 54,
+      "url": "https://author.example.org/manual.html#formats",
+      "title": "Compression notes"
+    },
+    {
+      "type": "url_citation",
+      "start_index": 65,
+      "end_index": 89,
+      "url": "https://mirror.example.net/manual.html#history",
+      "title": "Compression notes"
+    },
+    {
+      "url": "https://catalog.example.com/format?id=2&view=release",
+      "title": "Format catalog",
+      "snippet": "Catalog entry for a compression format."
+    }
+  ]
+}
