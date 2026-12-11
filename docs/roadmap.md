@@ -7,15 +7,21 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
 ## Status
 
 - Integrated foundation: R1 [shared registry](https://github.com/joshuarli/extensions/commit/f91576113d1b630d0529c6c9a9e79e3fe1cdaea7)
-  creates and reopens portable packets; R3 [offline Onefile intake](https://github.com/joshuarli/extensions/commit/9a1ec6a7d15554931cd1ebbcb37186ed1327af7e)
-  has a pinned Defuddle fixture replay; R4 [source derivatives and FTS5](https://github.com/joshuarli/extensions/commit/713bc69ed3e578c8914907c6524cd958afd81283)
-  revalidate canonical coverage before reporting complete queries; R5 provides
-  bounded host-result import and an injectable search adapter. These are
-  foundations, not the completed end-to-end research workflow.
-- R2 still must integrate the official CLI and stdio MCP transports from the
-  shared registry and pass parity and full checks. R6 must wire acquisition,
-  search, evidence and durable packet operations through that interface;
-  R7's fixture journey and actual bzip pilot remain open.
+  creates and reopens portable packets; R2 binds the CLI and official stdio MCP
+  transports to it. R3 offline Onefile intake has a pinned Defuddle fixture
+  replay and [bounded archive inspection](https://github.com/joshuarli/extensions/commit/40f155e703ba2be3567bc71bf5ae5c2d377c1ddc).
+  R4 [source derivatives and FTS5](https://github.com/joshuarli/extensions/commit/713bc69ed3e578c8914907c6524cd958afd81283)
+  revalidate canonical coverage; R5 provides bounded host-result import and an
+  injectable search adapter.
+- [R6 offline assembly](https://github.com/joshuarli/extensions/commit/ce73fe64874a2bc4132b7382b701ece71564ed05)
+  replays acquisition, claims and verification through both transports. Its
+  independent full suite passed 850 tests with two environmental skips. Export
+  currently returns views; refreshing portable `report.md` and `timeline.md`
+  from canonical records and qualifying source dates remain open. This does
+  not complete the R6 campaign acceptance.
+- R7's offline evaluator is in progress. Its fixture journey and the actual
+  bzip pilot remain open; the pilot is blocked on qualified capture and research
+  egress.
 - The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
   R0 run passed 302 tests with two skips and one inherited Instagram timeout;
   a narrower run reproduced a base64 subprocess timeout on the untouched
