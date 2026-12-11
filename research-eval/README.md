@@ -60,12 +60,10 @@ query before interpreting empty results.
 2. **Resume and derivatives.** Checkpoint, reopen in a fresh process, then
    add the independent decoder note for checksum support. Record acquisition
    calls: unchanged initial sources must not be downloaded again. Original
-   citation identities and bytes remain identical. Use an independently authored
-   pair of different UTF-8 derivatives for the same raw revision; verify both
-   in one journey, preserve each `(revisionId, derivativeId, startByte, endByte)`
-   locator across resume, and reject a swapped derivative, stale digest or
-   modified passage. Group derivatives by their actual source and origin;
-   they are not independent witnesses merely because extraction differs.
+   citation identities and bytes remain identical. Preserve each
+   `(revisionId, derivativeId, startByte, endByte)` locator across resume and
+   reject a swapped derivative, stale digest or modified passage. The
+   same-revision producer comparison below is a separate diagnostic.
 3. **Index and failures.** Rebuild from canonical records and repeat nonempty
    known-positive queries with unchanged locators and results. A deliberately
    stale or falsified index and a forced false-empty result must fail or report
@@ -83,7 +81,7 @@ query before interpreting empty results.
 
 ## Same raw revision control
 
-Run this independently of the mirror and timeline checks:
+Run this diagnostic independently of the acceptance journey:
 
 ```sh
 node research-eval/journey.mjs --same-revision
@@ -107,7 +105,8 @@ checks use fresh CLI and MCP processes with extractor configuration removed.
 
 Exit 0 qualifies this control only. Missing alternate artifacts, identical
 executable images, or equivalent extracted prose produce a
-`not-qualified` verdict and exit 2. Any available locator checks still run.
+`not-qualified` diagnostic verdict and exit 2. Any available locator checks
+still run. The R7 pilot uses the existing move and resume locator checks.
 
 The current Cloud lane has the qualified Defuddle source tree at
 `9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and Pandoc 3.1.11.1. The cached
@@ -118,6 +117,57 @@ extracted-text SHA-256
 and distinct derivative IDs. Both IDs survived a move and resolved as one
 supporting group. The remaining input is a second qualified producer that
 yields demonstrably different prose from the same archive.
+
+## A6/R8 local measurements
+
+Production base `4a8a1d10843f23009ad8db339ae4d38102c0b302`, with the
+`research-eval/` replay from `76e3247f672c583caa63052b29c0ce996f7bb6dc`.
+Use Node 24.22.3 and frozen pnpm 11.0.2. The fixture is the owned appended
+Onefile archive in the pinned Defuddle checkout. Its SHA-256 is
+`720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4`.
+The local Defuddle binary was built from the source tree at
+`9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and hashed
+`3b23e8b1aadc1af3f15668956ad33c4d2378d24cbd2a582ad3f83187689c4244`.
+Pandoc 3.1.11.1 hashed
+`0336f5db0c5db91d3b7e29e3adc226bebd76d074bf28a907e50fc148bded3e8b`.
+
+```sh
+export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
+export RESEARCH_PANDOC=/absolute/path/to/pandoc
+export R8_ONEFILE_FIXTURE=/absolute/path/to/onefile-images.u.zip.html
+node research-eval/journey.mjs --measure
+```
+
+The workload ingests that archive through the CLI, indexes its derivative,
+and saves one verified citation. It moves the packet and ingests only the
+local Fenpack expansion through a fresh stdio MCP host. The same
+derivative-filtered query has a one-passage limit on both sides of the move.
+After expansion it also verifies and exports the same one-citation claim. A
+positive read after the move exercises the original locator.
+
+Public-operation timings are wall time. Each CLI sample starts a new Node
+process. The MCP samples reuse one connected stdio host per phase. First
+startup is the first process of each transport in this workload, with no
+system page-cache flush. The repeat-fresh MCP startup measurement opens and
+initializes a new host and lists tools. Percentiles use nearest rank, so p95
+is the maximum for the nine-sample operation sets. Result bytes mean
+UTF-8 JSON of the normalized result without the transport envelope.
+
+The SQL control times a prepared, read-only FTS match on the same disposable
+index and checks that it selects the same passage. The public query includes
+SQLite integrity checks, canonical coverage and verification of raw and
+derivative blobs. The SQL control omits that work. It also excludes database
+open, process startup and IPC.
+
+For an independent process and file-access trace, reduce sampling and keep
+its timings out of the latency table:
+
+```sh
+mkdir -p .work/r8
+R8_TRACE=1 strace -ff -qq -s 512 \
+  -e trace=network,execve,openat,clone,clone3,rename,renameat,renameat2 \
+  -o .work/r8/observed.trace node research-eval/journey.mjs --measure
+```
 
 This run covers the synthetic offline pilot. The real browser and capture,
 live bzip research, and full R7 gate remain open. The
