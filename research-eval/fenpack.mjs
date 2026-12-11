@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { buildPolyglot } from "../onefile-core/src/polyglot.ts";
+
+const fixtures = new URL("fixtures/", import.meta.url);
+const phaseQueries = { "release-date": "first Fenpack release", "block-checksum": "checksum" };
+const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const plain = (text) => text.replace(/&#([0-9]+);/gu, (_, code) => String.fromCharCode(Number(code)));
+const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+export async function loadFenpack() {
+  const corpus = JSON.parse(await readFile(new URL("corpus.json", fixtures), "utf8"));
+  const expected = JSON.parse(await readFile(new URL("expected.json", fixtures), "utf8"));
+  const sources = new Map();
+  for (const source of corpus.sources) {
+    const path = fileURLToPath(new URL(source.file, fixtures));
+    const bytes = await readFile(path);
+    assert.equal(bytes.length, source.bytes, source.id);
+    assert.equal(digest(bytes), source.sha256, source.id);
+    assert.ok(!sources.has(source.id), source.id);
+    sources.set(source.id, { ...source, path, url: `https://fenpack-${source.id}.example.com/notes` });
+  }
+  for (const edge of expected.evidence) {
+    const source = sources.get(edge.source);
+    const [start, end] = edge.byte_range;
+    assert.ok(source && start >= 0 && end > start && end <= source.bytes, edge.source);
+    assert.equal((await readFile(source.path)).subarray(start, end).toString("utf8"), edge.quote);
+  }
+  const [initial, resume] = corpus.phases;
+  assert.deepEqual(initial.discover, resume.retain_unchanged);
+  assert.deepEqual(resume.discover, expected.resume.new_sources);
+  return { sources, expected, initial: initial.discover, expansion: resume.discover };
+}
+
+async function stageArchive(source, parent) {
+  const body = await readFile(source.path);
+  assert.equal(digest(body), source.sha256);
+  const [title, ...lines] = body.toString("utf8").trimEnd().split("\n").map(escapeHtml);
+  const pageHtml = `<!doctype html><html lang="en"><head><title>${title}</title></head>` +
+    `<body><article><h1>${title}</h1>${lines.map((line) => `<p>${line}</p>`).join("")}</article></body></html>`;
+  const capturedAtMs = Date.parse(source.capture_date + "T00:00:00Z");
+  const { fileBytes } = buildPolyglot({
+    pageHtml, loaderSource: "", resources: [], unresolved: [], sourceUrl: source.url, capturedAtMs,
+  });
+  const archive = join(parent, source.id + ".u.zip.html");
+  await writeFile(archive, fileBytes, { flag: "wx" });
+  return { archive, capturedAtMs, raw: Buffer.from(fileBytes) };
+}
+
+function cite(hit, relation) {
+  const { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage } = hit;
+  return { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage, relation };
+}
+
+function readRange(hit) {
+  const { derivativeId, startByte, endByte } = hit;
+  return { derivativeId, startByte, endByte };
+}
+
+function summaryFor(sources, edges, id) {
+  const distinct = new Set();
+  const supporting = new Set();
+  const opposing = new Set();
+  for (const edge of edges) {
+    const origin = sources.get(edge.source).origin;
+    distinct.add(origin);
+    (edge.relation === "supports" ? supporting : opposing).add(origin);
+  }
+  return { id, mechanicalIntegrity: "verified", semanticReview: "unreviewed",
+    distinctGroups: distinct.size, supportingGroups: supporting.size, opposingGroups: opposing.size };
+}
+
+export function fenpackJourney(fixture, report) {
+  const { sources, expected, initial, expansion } = fixture;
+  const ingested = new Map();
+  const before = new Map();
+  const lookup = new Map();
+  const citationReads = new Map();
+  const acquisition = { initial: [], replayControl: [], resumed: [] };
+
+  async function importPhase(routes, ids, importId, duplicate = false) {
+    const results = ids.map((id) => ({ url: sources.get(id).url, title: `Fenpack ${id}` }));
+    if (duplicate) results.push({ ...results[0], url: results[0].url + "#second-sighting" });
+    const input = { importId, query: `Fenpack ${importId}`, results };
+    const receipt = await routes.both("import-search", input);
+    assert.deepEqual(receipt, {
+      importId, query: input.query, source: "host-agent", calls: 0, kind: "complete",
+      candidates: ids.map((id, i) => ({ url: sources.get(id).url, sightings: Number(duplicate && i === 0) + 1 })),
+    });
+    assert.deepEqual(await routes.both("read-search", { importId }), receipt);
+  }
+
+  async function acquire(routes, ids, phase, parent) {
+    await mkdir(parent);
+    for (const [i, id] of ids.entries()) {
+      assert.ok(!ingested.has(id), `Reacquisition of ${id}`);
+      const source = sources.get(id);
+      const { archive, capturedAtMs, raw } = await stageArchive(source, parent);
+      const args = { archive, requestedUrl: source.url };
+      const outcome = i % 2 === 0 ? await routes.cli("ingest-onefile", args) : await routes.mcp("ingest-onefile", args);
+      acquisition[phase].push(id);
+      assert.equal(outcome.revision.sourceUrl, source.url);
+      assert.equal(outcome.revision.sha256, digest(raw));
+      assert.equal(outcome.derivative.rawSha256, digest(raw));
+      assert.equal(outcome.derivative.revisionId, outcome.revision.revisionId);
+      assert.deepEqual(outcome.capture, {
+        version: 1, requestedUrl: source.url, finalUrl: source.url, capturedAtMs,
+        completeness: "unknown", unresolvedAtCapture: 0, deferredMedia: 0,
+      });
+      assert.deepEqual(await readFile(routes.blob(outcome.revision.sha256)), raw);
+      const text = await readFile(routes.blob(outcome.derivative.sha256));
+      assert.equal(digest(text), outcome.derivative.sha256);
+      ingested.set(id, outcome);
+      if (phase === "initial" && i === 0) {
+        assert.deepEqual(await routes.mcp("ingest-onefile", args), outcome);
+        acquisition.replayControl.push(id);
+      }
+    }
+    await rm(parent, { recursive: true });
+  }
+
+  async function reference(routes, edge, matches) {
+    const { revision, derivative } = ingested.get(edge.source);
+    const { derivativeId } = derivative;
+    const hits = matches.filter((row) => row.derivativeId === derivativeId && plain(row.passage) === edge.quote);
+    assert.equal(hits.length, 1, `Resolve exactly one canonical quote for ${edge.claim}/${edge.source}`);
+    const [hit] = hits;
+    assert.equal(hit.sourceId, revision.sourceId);
+    assert.equal(hit.revisionId, revision.revisionId);
+    assert.equal(hit.sourceUrl, revision.sourceUrl);
+    assert.equal(hit.rawSha256, revision.sha256);
+    assert.equal(hit.sha256, derivative.sha256);
+    const body = await readFile(routes.blob(hit.sha256));
+    assert.equal(digest(body), hit.sha256);
+    assert.equal(body.subarray(hit.startByte, hit.endByte).toString("utf8"), hit.passage);
+    assert.deepEqual(await routes.both("read", readRange(hit)), hit);
+    citationReads.set(`${edge.claim}/${edge.source}`, hit);
+    return cite(hit, edge.relation === "contradicts" ? "opposes" : "supports");
+  }
+
+  async function query(routes, claimId) {
+    const text = phaseQueries[claimId];
+    const outcome = await routes.both("query", { text, limit: 20 });
+    assert.equal(outcome.kind, "complete", text);
+    assert.ok(outcome.passages.length > 0 && outcome.passages.length <= 20, text);
+    return outcome.passages;
+  }
+
+  async function claim(routes, definition, matches, edges, id = definition.id) {
+    const references = [];
+    for (const edge of edges) references.push(await reference(routes, edge, matches));
+    const input = { id, text: definition.text, eventDate: definition.event_dates?.[0] ?? null, references };
+    const actual = await routes.both("claim", input);
+    const wanted = summaryFor(sources, edges, id);
+    assert.equal(actual.id, wanted.id);
+    assert.equal(actual.mechanicalIntegrity, wanted.mechanicalIntegrity);
+    assert.equal(actual.semanticReview, wanted.semanticReview);
+    assert.deepEqual(await routes.both("verify", { id }), actual);
+    const rendered = await routes.both("export", { id });
+    for (const ref of references) {
+      const token = `revision="${ref.revisionId}" derivative="${ref.derivativeId}" raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte})`;
+      const line = rendered.report.split("\n").find((row) => row.includes(token));
+      assert.ok(line?.includes(`relation=${ref.relation} `), ref.derivativeId);
+      assert.equal(JSON.parse(line.slice(line.indexOf(" passage=") + " passage=".length)), ref.passage);
+    }
+    return { input, actual, wanted, rendered };
+  }
+
+  return {
+    async initial(routes, cwd) {
+      await importPhase(routes, initial, "initial", true);
+      await acquire(routes, initial, "initial", join(cwd, "initial-archives"));
+      assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"] }), { kind: "index-missing" });
+      const index = await routes.both("reindex", {});
+      assert.equal(index.derivatives, initial.length);
+      report.verified.push("four local Onefile receipts preserve archive bytes and capture dates; host import and identical ingest replay deduplicate");
+
+      for (const definition of expected.claims) {
+        const hits = await query(routes, definition.id);
+        lookup.set(definition.id, hits);
+        const edges = expected.evidence.filter((edge) => edge.claim === definition.id && initial.includes(edge.source));
+        before.set(definition.id, await claim(routes, definition, hits, edges));
+      }
+      const date = before.get("release-date");
+      const { actual, wanted, rendered } = date;
+      report.releaseGroups = { expected: wanted, observed: actual };
+      const groupCountsMatch = actual.distinctGroups === wanted.distinctGroups &&
+        actual.supportingGroups === wanted.supportingGroups && actual.opposingGroups === wanted.opposingGroups;
+      const dateRows = rendered.report.split("\n").filter((line) => line.includes("relation="));
+      const mirrorRows = expected.independence.same_origin.flat().map((id) =>
+        dateRows.find((row) => row.includes(`source="${ingested.get(id).revision.sourceId}"`)));
+      const mirrorGroups = mirrorRows.map((row) => row?.match(/copy-group="([^"]+)"/u)?.[1]);
+      const [author, mirror] = expected.independence.same_origin[0];
+      assert.equal(sources.get(author).sha256, sources.get(mirror).sha256);
+      assert.notEqual(new URL(sources.get(author).url).origin, new URL(sources.get(mirror).url).origin);
+      assert.notEqual(ingested.get(author).revision.sourceId, ingested.get(mirror).revision.sourceId);
+      assert.notEqual(ingested.get(author).revision.sha256, ingested.get(mirror).revision.sha256);
+      if (!groupCountsMatch || !mirrorGroups.every((group) => group && group === mirrorGroups[0])) {
+        report.blockers.push("Distinct Onefile wrapper URLs keep the author and byte-identical mirror text in separate support groups.");
+      }
+      assert.deepEqual(before.get("block-checksum").actual, before.get("block-checksum").wanted);
+      const bounded = await routes.both("query", { text: phaseQueries["release-date"], limit: 1 });
+      assert.deepEqual(bounded, { kind: "complete", passages: lookup.get("release-date").slice(0, 1) });
+      const timelineRows = rendered.timeline.split("\n").filter((line) => line.includes("relation="));
+      for (const ref of date.input.references) {
+        const [id] = [...ingested].find(([, value]) => value.derivative.derivativeId === ref.derivativeId);
+        const source = sources.get(id);
+        const row = timelineRows.find((line) => line.includes(`revision="${ref.revisionId}"`));
+        assert.ok(row?.includes(`event=${date.input.eventDate} `));
+        if (!row.includes(`publication=${source.publication_date} retrieval=${source.capture_date} `) &&
+            !report.blockers.includes("Export drops known publication and capture dates from timeline rows.")) {
+          report.blockers.push("Export drops known publication and capture dates from timeline rows.");
+        }
+      }
+      const undated = ingested.get("undated").revision.revisionId;
+      assert.ok(before.get("block-checksum").rendered.timeline.split("\n").some(
+        (line) => line.includes(`revision="${undated}"`) && line.includes("publication=unknown ")));
+      report.verified.push("support and opposition resolve to the planted quotes and exact canonical UTF-8 ranges on both routes");
+    },
+
+    async resume(routes, cwd) {
+      const priorHits = [...citationReads.values()];
+      await importPhase(routes, expansion, "resume");
+      await acquire(routes, expansion, "resumed", join(cwd, "expansion-archives"));
+      assert.deepEqual(acquisition.initial, initial);
+      assert.deepEqual(acquisition.resumed, expansion);
+      assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"] }), { kind: "index-stale" });
+      const index = await routes.both("reindex", {});
+      assert.equal(index.derivatives, initial.length + expansion.length);
+      assert.deepEqual(await query(routes, "release-date"), lookup.get("release-date"));
+      const expandedHits = await query(routes, "block-checksum");
+      const definition = expected.claims.find(({ id }) => id === "block-checksum");
+      const edges = expected.evidence.filter((edge) => edge.claim === definition.id);
+      const expanded = await claim(routes, definition, expandedHits, edges, "block-checksum-expanded");
+      assert.deepEqual(expanded.actual, expanded.wanted);
+      assert.deepEqual(expanded.input.references.slice(0, -1), before.get(definition.id).input.references);
+      assert.equal(expanded.input.references.at(-1).derivativeId, ingested.get(expansion[0]).derivative.derivativeId);
+      for (const hit of priorHits) assert.deepEqual(await routes.both("read", readRange(hit)), hit);
+      for (const [id, old] of before) {
+        assert.deepEqual(await routes.both("verify", { id }), old.actual);
+        assert.deepEqual(await routes.both("export", { id }), old.rendered);
+      }
+      const checksum = before.get("block-checksum").input;
+      const wrong = { ...checksum, id: "stale-locator", references: [{ ...checksum.references[0], sha256: "f".repeat(64) }] };
+      assert.equal((await routes.both("claim", wrong, 1)).code, "evidence-invalid");
+      assert.equal((await routes.both("verify", { id: wrong.id }, 1)).code, "record-not-found");
+      const blob = routes.blob(checksum.references[0].sha256);
+      await rename(blob, blob + ".staged");
+      assert.equal((await routes.both("verify", { id: checksum.id }, 1)).code, "evidence-invalid");
+      await writeFile(blob, "altered synthetic passage");
+      assert.equal((await routes.both("verify", { id: checksum.id }, 1)).code, "evidence-invalid");
+      await rename(blob + ".staged", blob);
+      const cache = new DatabaseSync(join(cwd, "packet", "index.sqlite"));
+      try {
+        assert.ok(cache.prepare("DELETE FROM passages").run().changes > 0);
+      } finally {
+        cache.close();
+      }
+      const damaged = await routes.bothOutcomes("query", { text: phaseQueries["release-date"] });
+      if (damaged.ok) {
+        assert.deepEqual(damaged.result, { kind: "index-stale" });
+      } else {
+        assert.equal(damaged.error.kind, "execution");
+        assert.equal(damaged.error.code, "packet-io");
+      }
+      report.falseEmptyCheck = damaged.ok ? damaged.result.kind : damaged.error.code;
+      assert.deepEqual(await routes.both("reindex", {}), index);
+      assert.deepEqual(await query(routes, "release-date"), lookup.get("release-date"));
+      report.acquisition = acquisition;
+      report.expandedChecksumGroups = expanded.actual;
+      report.verified.push("move and resume acquire only the expansion; prior locator bytes and exports remain identical after index rebuild");
+      report.verified.push("both routes reject stale locators, missing and changed derivatives, and a false-empty disposable index");
+      report.blockers.push("The same-raw-revision control needs two independently produced text derivatives; this run has one qualified extraction pair.");
+    },
+  };
+}
