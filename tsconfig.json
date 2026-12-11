@@ -61,6 +61,8 @@
     "x-client-core/test/**/*.ts",
     "onefile-cli/src/**/*.ts",
     "onefile-cli/test/**/*.ts",
+    "research-core/src/**/*.ts",
+    "research-core/test/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts"
