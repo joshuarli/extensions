@@ -28,7 +28,7 @@ function operationHelp(operation: Operation): string {
   const options = stringOptions(operation).map(([option, schema]) => {
     const limits = [
       typeof schema["minLength"] === "number" && `min length ${schema["minLength"]}`,
-      typeof schema["maxLength"] === "number" && `max length ${schema["maxLength"]}`,
+      typeof schema["maxLength"] === "number" && `max length ${schema["maxLength"]} Unicode code points`,
     ].filter(Boolean);
     return `    --${option} <string>  ${[required.has(option) ? "required" : "optional", ...limits].join(", ")}`;
   });
