@@ -87,18 +87,20 @@ function inlineText(value: string, label: string): string {
 /** Verify recorded offsets against the renderer's literal boundaries.
  * Escaped user fields cannot emit a literal Markdown heading.
  */
-export function matchesContentCopy(markdown: Buffer, witness: ContentCopyWitness): boolean {
+export function matchesContentCopy(markdown: Buffer, witness: ContentCopyWitness | null): boolean {
   const marker = "\n\n" + extractedTextHeading + "\n\n";
   const heading = markdown.indexOf(marker);
   if (heading < 0 || markdown.at(-1) !== 10) return false;
   const startByte = heading + marker.length;
   const footer = markdown.indexOf("\n\n## ", startByte);
   const endByte = footer < 0 ? markdown.length - 1 : footer;
-  if (startByte !== witness.startByte || endByte !== witness.endByte || startByte >= endByte) return false;
+  if (startByte >= endByte) return false;
   if (footer >= 0 && ![selectedMediaHeading, unresolvedHeading].some((label) =>
     markdown.toString("utf8", footer + 2, footer + 3 + label.length) === label + "\n")) return false;
   const body = markdown.subarray(startByte, endByte);
   const text = body.toString("utf8");
+  if (witness === null) return text === noText;
+  if (startByte !== witness.startByte || endByte !== witness.endByte) return false;
   return text !== noText && text.trim().length > 0 &&
     createHash("sha256").update(body).digest("hex") === witness.contentSha256;
 }

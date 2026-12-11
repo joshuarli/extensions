@@ -7,21 +7,11 @@ import { cliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
 import { extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { provenanceUrl, candidateUrl } from "../../research-search/src/url.ts";
 import { hostImportSchema, importHostSearch, type SearchResult } from "../../research-search/src/search.ts";
-import { writeContentCopy } from "./content-copy.ts";
+import { CaptureReceipt, writeCaptureReceipt } from "./content-copy.ts";
 import { OfflineError, invalidInput, readRecord, sha256, writeRecord } from "./offline-records.ts";
 import { archiveSourceDerivative, archiveSourceRevision, derivativeSchema, readBounded, revisionSchema, sourceDirectory } from "./store/source-revisions.ts";
 
 const maxLocalToolBytes = 256 * 1024 * 1024;
-const CaptureReceipt = Schema.Struct({
-  version: Schema.Literal(1),
-  requestedUrl: Schema.NullOr(Schema.String),
-  finalUrl: Schema.String,
-  capturedAtMs: Schema.Int,
-  completeness: Schema.Literal("unknown"),
-  unresolvedAtCapture: Schema.NullOr(Schema.Int),
-  deferredMedia: Schema.Int,
-});
-
 export const IngestResult = Schema.Struct({ revision: revisionSchema, derivative: derivativeSchema, capture: CaptureReceipt });
 
 async function hashExecutable(path: string): Promise<string> {
@@ -97,8 +87,7 @@ export async function ingestOffline(directory: string, archive: string, requeste
     version: 1 as const, ...inert.provenance, completeness: "unknown" as const,
     unresolvedAtCapture: inert.unresolvedAtCapture, deferredMedia: inert.deferredMedia.length,
   };
-  await writeRecord(directory, "captures", derivative.derivativeId, capture);
-  await writeContentCopy(directory, derivative, inert.contentCopy);
+  await writeCaptureReceipt(directory, derivative, capture, inert.contentCopy);
   return { revision, derivative, capture };
 }
 
