@@ -15,7 +15,7 @@ const maxPassageBytes = 8192;
 const sha256Pattern = /^[a-f0-9]{64}$/u;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-const revisionSchema = Schema.Struct({
+export const revisionSchema = Schema.Struct({
   version: Schema.Literal(1),
   sourceId: Schema.String,
   sourceUrl: Schema.String,
@@ -94,7 +94,7 @@ export async function sourceDirectory(packetRoot: string): Promise<string> {
   return join(root, PACKET_LAYOUT.sources);
 }
 
-async function ensureDirectory(path: string): Promise<void> {
+export async function ensureDirectory(path: string): Promise<void> {
   try {
     await mkdir(path, { mode: 0o700 });
   } catch (error) {
@@ -105,7 +105,7 @@ async function ensureDirectory(path: string): Promise<void> {
   await checkedDirectory(dirname(path), true);
 }
 
-async function readBounded(path: string, maximum: number): Promise<Buffer | null> {
+export async function readBounded(path: string, maximum: number): Promise<Buffer | null> {
   let file: FileHandle;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -137,7 +137,7 @@ async function checkExisting(path: string, bytes: Buffer, maximum: number): Prom
   return true;
 }
 
-async function publish(path: string, bytes: Buffer, maximum: number): Promise<void> {
+export async function publish(path: string, bytes: Buffer, maximum: number): Promise<void> {
   const directory = dirname(path);
   if (!await checkExisting(path, bytes, maximum)) {
     const temporary = join(directory, ".staged-" + randomUUID());
@@ -242,7 +242,7 @@ export const sourceExtractorSchema = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u)),
   version: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$/u)),
 });
-const derivativeSchema = Schema.Struct({
+export const derivativeSchema = Schema.Struct({
   version: Schema.Literal(1),
   derivativeId: Schema.String,
   sourceId: Schema.String,

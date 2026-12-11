@@ -3,7 +3,7 @@ import { lstat, mkdtemp, open, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
-import { STRICT_FIELDS } from "../contract.ts";
+import { maxCodePoints, STRICT_FIELDS } from "../contract.ts";
 import {
   checkedDirectory, derivativePassage, listSourceDerivatives, maxDerivativePassageBytes,
   readSourceDerivative, sourceDirectory, sourceExtractorSchema, type DerivativePassage, type LoadedDerivative,
@@ -21,17 +21,17 @@ const passagesTable = "CREATE VIRTUAL TABLE passages USING fts5(" +
   "passageId UNINDEXED, derivativeId UNINDEXED, sourceId UNINDEXED, revisionId UNINDEXED, " +
   "extractorName UNINDEXED, extractorVersion UNINDEXED, startByte UNINDEXED, endByte UNINDEXED, body)";
 const sha256 = Schema.String.check(Schema.isBetweenLength(64, 64), Schema.isPattern(/^[a-f0-9]{64}$/u));
-const querySchema = Schema.Struct({
-  text: Schema.String.check(Schema.isMaxLength(256), Schema.isPattern(/^(?!.*\p{Cc}).*[\p{L}\p{N}].*$/u)),
+export const sourceIndexQuerySchema = Schema.Struct({
+  text: Schema.String.check(maxCodePoints(256), Schema.isPattern(/^(?!.*\p{Cc}).*[\p{L}\p{N}].*$/u)),
   sourceId: Schema.optionalKey(sha256),
   revisionId: Schema.optionalKey(sha256),
   derivativeId: Schema.optionalKey(sha256),
   extractor: Schema.optionalKey(sourceExtractorSchema),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
 });
-const decodeQuery = Schema.decodeUnknownOption(querySchema, STRICT_FIELDS);
+const decodeQuery = Schema.decodeUnknownOption(sourceIndexQuerySchema, STRICT_FIELDS);
 
-export type SourceIndexQuery = typeof querySchema.Type;
+export type SourceIndexQuery = typeof sourceIndexQuerySchema.Type;
 export type SourceIndexResult =
   | { kind: "index-missing" | "index-stale" }
   | { kind: "complete"; passages: DerivativePassage[] };

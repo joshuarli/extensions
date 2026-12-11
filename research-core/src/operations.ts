@@ -1,4 +1,11 @@
 import { Effect, Schema } from "effect";
+import { MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
+import { hostImportSchema, MAX_IMPORT_SIZE } from "../../research-search/src/search.ts";
+import { IngestResult, ImportResult, ingestOffline, readHostSearch, saveHostSearch } from "./offline-acquire.ts";
+import { Claim, Passage, Range, Report, Verified, exportClaim, saveClaim, verifyClaim } from "./offline-evidence.ts";
+import { line, OfflineError, RecordId } from "./offline-records.ts";
+import { querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
+import { readSourceDerivativePassage } from "./store/source-revisions.ts";
 import {
   MAX_DIRECTORY_LENGTH, MAX_QUESTION_LENGTH, PacketDirectorySchema, ResearchQuestionSchema, STRICT_FIELDS,
   type ResearchError,
@@ -59,16 +66,27 @@ export function defineResearchOperation<
   };
 }
 
-function packetEffect(action: () => Promise<PacketManifest>): Effect.Effect<PacketManifest, ResearchError> {
+function packetEffect<T>(action: () => Promise<T>): Effect.Effect<T, ResearchError> {
   return Effect.tryPromise({
     try: action,
-    catch: (error) => error instanceof PacketError ? error.failure : {
+    catch: (error) => error instanceof PacketError || error instanceof OfflineError ? error.failure : {
       kind: "execution", code: "packet-io", message: "Check the packet path, parent directory, and filesystem permissions.",
     },
   });
 }
 
-const DirectoryInput = Schema.Struct({ directory: PacketDirectorySchema });
+const Directory = { directory: PacketDirectorySchema };
+const DirectoryInput = Schema.Struct(Directory);
+const ByClaim = Schema.Struct({ ...Directory, id: RecordId });
+const exampleDirectory = { directory: "packet" };
+const exampleDigest = "a".repeat(64);
+const queryOutput = Schema.Union([
+  Schema.Struct({ kind: Schema.Literals(["index-missing", "index-stale"]) }),
+  Schema.Struct({ kind: Schema.Literal("complete"), passages: Schema.Array(Passage) }),
+]);
+const noCapability = (message: string) => Effect.fail<ResearchError>({
+  kind: "execution", code: "capability-unavailable", message,
+});
 
 export const researchOperations = [
   defineResearchOperation({
@@ -91,11 +109,135 @@ export const researchOperations = [
     examples: [{ directory: "packet" }],
     handler: ({ directory }) => packetEffect(() => openPacket(directory)),
   }),
+  defineResearchOperation({
+    id: "import-search",
+    description: "Save a bounded host-agent result batch. No search provider is called.",
+    input: Schema.Struct({ ...Directory, ...hostImportSchema.fields }),
+    output: ImportResult,
+    effect: "write",
+    limits: { results: MAX_IMPORT_SIZE },
+    examples: [{ ...exampleDirectory, importId: "seed", query: "bzip history",
+      results: [{ url: "https://example.com/bzip", title: "An example archival lead" }] }],
+    handler: ({ directory, ...input }) => packetEffect(() => saveHostSearch(directory, input)),
+  }),
+  defineResearchOperation({
+    id: "read-search",
+    description: "Reopen a saved host-result batch by its import ID.",
+    input: Schema.Struct({ ...Directory, importId: hostImportSchema.fields.importId }),
+    output: ImportResult,
+    effect: "read",
+    limits: { results: MAX_IMPORT_SIZE },
+    examples: [{ ...exampleDirectory, importId: "seed" }],
+    handler: ({ directory, importId }) => packetEffect(() => readHostSearch(directory, importId)),
+  }),
+  defineResearchOperation({
+    id: "ingest-onefile",
+    description: "Preserve a local appended Onefile archive and record its inert Defuddle text derivative.",
+    input: Schema.Struct({ ...Directory, archive: PacketDirectorySchema, requestedUrl: Schema.optionalKey(line(2048)) }),
+    output: IngestResult,
+    effect: "write",
+    limits: { archiveBytes: MAX_DEFUDDLE_ARCHIVE_BYTES },
+    examples: [{ ...exampleDirectory, archive: "source.u.zip.html" }],
+    handler: ({ directory, archive, requestedUrl }) => packetEffect(() => ingestOffline(directory, archive, requestedUrl)),
+  }),
+  defineResearchOperation({
+    id: "reindex",
+    description: "Rebuild the disposable full-text index from verified packet derivatives.",
+    input: DirectoryInput,
+    output: Schema.Struct({ derivatives: Schema.Int, passages: Schema.Int }),
+    effect: "write",
+    limits: {},
+    examples: [exampleDirectory],
+    handler: ({ directory }) => packetEffect(() => rebuildSourceIndex(directory)),
+  }),
+  defineResearchOperation({
+    id: "query",
+    description: "Find canonical derivative passages. An empty complete result means no match.",
+    input: Schema.Struct({ ...Directory, ...sourceIndexQuerySchema.fields }),
+    output: queryOutput,
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, text: "bzip" }],
+    handler: ({ directory, ...input }) => packetEffect(() => querySourceIndex(directory, input)),
+  }),
+  defineResearchOperation({
+    id: "read",
+    description: "Resolve a verified derivative passage by UTF-8 byte range.",
+    input: Schema.Struct({ ...Directory, ...Range.fields }),
+    output: Passage,
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, derivativeId: exampleDigest, startByte: 0, endByte: 20 }],
+    handler: ({ directory, ...range }) => packetEffect(async () => {
+      const passage = await readSourceDerivativePassage(directory, range).catch(() => {
+        throw new OfflineError({ kind: "execution", code: "evidence-invalid",
+          message: "The derivative or its UTF-8 byte range could not be verified." });
+      });
+      if (passage === null) throw new OfflineError({ kind: "execution", code: "record-not-found",
+        message: "Select an existing derivative ID." });
+      return passage;
+    }),
+  }),
+  defineResearchOperation({
+    id: "claim",
+    description: "Save an immutable claim with exact supporting and opposing passage locators.",
+    input: Schema.Struct({ ...Directory, ...Claim.fields }),
+    output: Verified,
+    effect: "write",
+    limits: {},
+    examples: [{ ...exampleDirectory, id: "history", text: "The sources disagree about the date.", eventDate: null,
+      references: [{ sourceId: exampleDigest, revisionId: exampleDigest, derivativeId: exampleDigest,
+        rawSha256: exampleDigest, sha256: exampleDigest, startByte: 0, endByte: 20,
+        passage: "An illustrative cite", relation: "supports" }] }],
+    handler: ({ directory, ...claim }) => packetEffect(() => saveClaim(directory, claim)),
+  }),
+  defineResearchOperation({
+    id: "verify",
+    description: "Recheck a stored claim's citation bytes and conservative copy groups.",
+    input: ByClaim,
+    output: Verified,
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, id: "history" }],
+    handler: ({ directory, id }) => packetEffect(() => verifyClaim(directory, id)),
+  }),
+  defineResearchOperation({
+    id: "export",
+    description: "Return a deterministic verified claim report and timeline for offline viewing.",
+    input: ByClaim,
+    output: Report,
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, id: "history" }],
+    handler: ({ directory, id }) => packetEffect(() => exportClaim(directory, id)),
+  }),
+  defineResearchOperation({
+    id: "fetch",
+    description: "Check live acquisition availability. Browser capture and public PDF extraction are blocked here.",
+    input: Schema.Struct({ ...Directory, url: line(2048) }),
+    output: Schema.Struct({}),
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, url: "https://example.com/article" }],
+    handler: () => noCapability("Live browser capture and public PDF extraction are unqualified. Use ingest-onefile with a local archive."),
+  }),
+  defineResearchOperation({
+    id: "search",
+    description: "Check live search availability. This deployment has no configured provider.",
+    input: Schema.Struct({ ...Directory, query: hostImportSchema.fields.query }),
+    output: Schema.Struct({}),
+    effect: "read",
+    limits: {},
+    examples: [{ ...exampleDirectory, query: "bzip history" }],
+    handler: () => noCapability("No live search provider is configured. Use import-search with a host-result batch."),
+  }),
 ] as const;
 
 export type ResearchOperationId = typeof researchOperations[number]["id"];
 
-export function invokeResearchOperation(id: unknown, input: unknown) {
+export function invokeResearchOperation(id: "init" | "status", input: unknown): Effect.Effect<PacketManifest, ResearchError>;
+export function invokeResearchOperation(id: unknown, input: unknown): Effect.Effect<object, ResearchError>;
+export function invokeResearchOperation(id: unknown, input: unknown): Effect.Effect<object, ResearchError> {
   const operation = researchOperations.find((candidate) => candidate.id === id);
   if (operation !== undefined) return operation.invoke(input);
   return Effect.fail<ResearchError>({

@@ -20,15 +20,18 @@ function objectSchema(document: JsonSchema.Document<"draft-2020-12">): ObjectSch
 }
 
 const Failure = Schema.Struct({ ok: Schema.Literal(false), error: ResearchErrorSchema });
+function resultDocument(output: Schema.Constraint) {
+  return Schema.toJsonSchemaDocument(Schema.Union([
+    Schema.Struct({ ok: Schema.Literal(true), result: output }),
+    Failure,
+  ]), STRICT_FIELDS);
+}
 
 export const operationTools = researchOperations.map((operation) => ({
   name: operation.id,
   description: operation.description,
   inputSchema: { ...objectSchema(operation.inputDocument), examples: operation.examples },
-  outputSchema: objectSchema(Schema.toJsonSchemaDocument(Schema.Union([
-    Schema.Struct({ ok: Schema.Literal(true), result: operation.output }),
-    Failure,
-  ]), STRICT_FIELDS)),
+  outputSchema: objectSchema(resultDocument(operation.output)),
   annotations: { readOnlyHint: operation.effect === "read" },
   _meta: { "io.github.joshuarli.extensions/limits": operation.limits },
 }));

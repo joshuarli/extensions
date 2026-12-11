@@ -4,7 +4,7 @@ export const STRICT_FIELDS = { onExcessProperty: "error" } as const;
 export const MAX_DIRECTORY_LENGTH = 4_096;
 export const MAX_QUESTION_LENGTH = 2_048;
 
-function maxCodePoints(limit: number) {
+export function maxCodePoints(limit: number) {
   return Schema.makeFilter<string>((value) => {
     let count = 0;
     for (const _ of value) {
@@ -38,6 +38,7 @@ const ExecutionFailure = Schema.Struct({
   kind: Schema.Literal("execution"),
   code: Schema.Literals([
     "packet-exists", "packet-not-found", "packet-incomplete", "packet-invalid", "packet-io", "invalid-result",
+    "capability-unavailable", "artifact-invalid", "record-not-found", "evidence-invalid",
   ]),
   message: ErrorMessage,
 });

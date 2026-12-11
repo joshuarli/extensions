@@ -28,7 +28,7 @@ export type ExecuteDefuddle = (archiveBytes: Uint8Array) => Promise<DefuddleEvid
 type OnefileEvidenceResult =
   | { ok: true; value: { archive: IngestedOnefileArchive; derivative: EvidenceDerivative } }
   | Extract<OnefileIngestionResult, { ok: false }>
-  | { ok: false; kind: "unsupported-archive-format"; message: string };
+  | { ok: false; kind: "unsupported-archive-format" | "invalid-provenance"; message: string };
 
 function hash(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -37,11 +37,20 @@ function hash(bytes: Uint8Array): string {
 /** Join referenced CLI sidecars to exact captured bytes before invoking the raster decoder. */
 export async function extractOnefileEvidence(
   bytes: Uint8Array | undefined,
-  options: { requestedUrl?: string; execute: ExecuteDefuddle; decodePng?: DecodeEvidencePng },
+  options: { requestedUrl?: string; execute: ExecuteDefuddle; decodePng?: DecodeEvidencePng; normalizeUrl?: (url: string) => string | undefined },
 ): Promise<OnefileEvidenceResult> {
   const ingested = ingestOnefileArchive(bytes, options.requestedUrl);
   if (!ingested.ok) return ingested;
   const archive = ingested.value;
+  if (options.normalizeUrl) {
+    const { requestedUrl, finalUrl } = archive.provenance;
+    const requested = requestedUrl === null ? null : options.normalizeUrl(requestedUrl);
+    const saved = options.normalizeUrl(finalUrl);
+    if (requested === undefined || saved === undefined) {
+      return { ok: false, kind: "invalid-provenance", message: "Onefile URL provenance is invalid" };
+    }
+    archive.provenance = { ...archive.provenance, requestedUrl: requested, finalUrl: saved };
+  }
   if (archive.layout !== "appended") {
     return { ok: false, kind: "unsupported-archive-format", message: "Defuddle requires appended ZIP Onefile" };
   }

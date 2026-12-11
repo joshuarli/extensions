@@ -1,0 +1,198 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Schema } from "effect";
+import { expect, it } from "vitest";
+import { buildPolyglot } from "../../onefile-core/src/polyglot.ts";
+import { IngestResult } from "../../research-core/src/offline-acquire.ts";
+import { Passage, Report } from "../../research-core/src/offline-evidence.ts";
+
+const run = promisify(execFile);
+const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
+const server = fileURLToPath(new URL("../../research-mcp/src/stdio.ts", import.meta.url));
+const onefileFixture = process.env["R6_ONEFILE_FIXTURE"];
+const defuddle = process.env["RESEARCH_DEFUDDLE"];
+const pandoc = process.env["RESEARCH_PANDOC"];
+const configured = [onefileFixture, defuddle, pandoc].some((value) => value !== undefined);
+const fixtureSha256 = "720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4";
+const deadline = { timeout: 10_000 };
+
+function object(input: unknown): Record<string, unknown> {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) throw new Error("Expected an object");
+  return input as Record<string, unknown>;
+}
+
+async function journey(root: string, env: Record<string, string>, prove: (tools: {
+  cli: (name: string, input: object) => Promise<unknown>;
+  mcp: (name: string, input: Record<string, unknown>, error?: boolean) => Promise<unknown>;
+  restart: () => Promise<void>;
+}) => Promise<void>) {
+  const diagnostics: string[] = [];
+  const protocol: Error[] = [];
+  let client: Client | undefined;
+
+  async function restart() {
+    await client?.close();
+    client = new Client({ name: "offline-research-replay", version: "1.0.0" });
+    client.onerror = (error) => { protocol.push(error); };
+    const transport = new StdioClientTransport({
+      command: process.execPath, args: [server], cwd: root, stderr: "pipe", env: { HOME: root, ...env },
+    });
+    transport.stderr?.on("data", (chunk: Buffer) => { diagnostics.push(chunk.toString()); });
+    await client.connect(transport, deadline);
+  }
+
+  try {
+    await restart();
+    await prove({
+      cli: async (name, input) => {
+        const { stdout, stderr } = await run(process.execPath, [cli, "research", name, "--input-json", JSON.stringify(input)], {
+          cwd: root, env: { HOME: root, ...env }, ...deadline,
+        });
+        expect(stderr).toBe("");
+        const lines = stdout.trimEnd().split("\n");
+        expect(lines).toHaveLength(1);
+        const outcome = object(JSON.parse(lines[0]!));
+        expect(outcome["ok"]).toBe(true);
+        return outcome["result"];
+      },
+      mcp: async (name, input, error = false) => {
+        if (client === undefined) throw new Error("MCP client is unavailable");
+        const result = await client.callTool({ name, arguments: input }, undefined, deadline);
+        expect(result["isError"]).toBe(error);
+        const outcome = object(result["structuredContent"]);
+        expect(result["content"]).toEqual([{ type: "text", text: JSON.stringify(outcome) }]);
+        expect(outcome["ok"]).toBe(!error);
+        return outcome[error ? "error" : "result"];
+      },
+      restart,
+    });
+  } finally {
+    await client?.close();
+    expect(diagnostics).toEqual([]);
+    expect(protocol).toEqual([]);
+  }
+}
+
+function citation(passage: typeof Passage.Type, relation: "supports" | "opposes") {
+  const { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage: quote } = passage;
+  return { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage: quote, relation };
+}
+
+it("declares live browser, PDF and provider capabilities unavailable in the real MCP server", async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-offline-gates-"));
+  try {
+    await journey(root, {}, async (tools) => {
+      expect(await tools.mcp("fetch", { directory: "packet", url: "https://example.com/report.pdf" }, true))
+        .toMatchObject({ kind: "execution", code: "capability-unavailable" });
+      expect(await tools.mcp("search", { directory: "packet", query: "release chronology" }, true))
+        .toMatchObject({ kind: "execution", code: "capability-unavailable" });
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI and SDK stdio MCP", { timeout: 60_000 }, async () => {
+  if (!onefileFixture || !defuddle || !pandoc) throw new Error("Set all three R6 replay paths");
+  const env = { RESEARCH_DEFUDDLE: defuddle, RESEARCH_PANDOC: pandoc };
+  const root = await mkdtemp(join(tmpdir(), "research-offline-journey-"));
+  const directory = join(root, "packet");
+  try {
+    const fixture = await readFile(onefileFixture);
+    expect(createHash("sha256").update(fixture).digest("hex")).toBe(fixtureSha256);
+    const contrary = buildPolyglot({
+      pageHtml: "<!doctype html><html><head><title>Counterexample notes</title></head><body><article>" +
+        "<h1>Counterexample notes on relative resource references</h1>" +
+        "<p>The counterexample concludes that relative resource references are not preserved in this recording. " +
+        "Its author performed a separate review of the archived article and found that the earlier description did not hold for the sample. " +
+        "The result is limited to this example and does not support a claim about all versions or all captures.</p>" +
+        "<p>This separate record reports counterevidence for the archived notes. It preserves the relevant passage in a local copy so that both interpretations can be checked against the exact words in the original articles.</p>" +
+        "<script>ARCHIVED_ACTIVE_MARKER</script></article></body></html>",
+      loaderSource: "throw new Error('ARCHIVED_LOADER_MARKER');",
+      sourceUrl: "https://notes.example.com/contrary",
+      capturedAtMs: 1_770_000_000_000,
+      resources: [],
+      unresolved: [],
+    });
+    const contraryPath = join(root, "contrary.u.zip.html");
+    await writeFile(contraryPath, contrary.fileBytes);
+
+    await journey(root, env, async (tools) => {
+      const packet = await tools.cli("init", { directory, question: "Are relative resource references preserved?" });
+      expect(await tools.mcp("status", { directory })).toEqual(packet);
+      const imported = { directory, importId: "field-notes", query: "relative resource references",
+        results: [{ title: "Possible counterexample", url: "https://notes.example.com/contrary#lead" }] };
+      const summary = await tools.cli("import-search", imported);
+      expect(summary).toEqual({ importId: "field-notes", query: imported.query, source: "host-agent", calls: 0,
+        kind: "complete", candidates: [{ url: "https://notes.example.com/contrary", sightings: 1 }] });
+      expect(await tools.mcp("import-search", imported)).toEqual(summary);
+      expect(await tools.mcp("import-search", { ...imported, importId: "rejected",
+        results: [{ title: "Fixture", url: "https://example.com/?token=fixture-marker" }] }, true))
+        .toMatchObject({ kind: "usage", code: "invalid-input" });
+      expect(await tools.mcp("read-search", { directory, importId: "rejected" }, true))
+        .toMatchObject({ code: "record-not-found" });
+
+      const archive = { directory, archive: onefileFixture };
+      const support = Schema.decodeUnknownSync(IngestResult)(await tools.cli("ingest-onefile", archive));
+      expect(await tools.mcp("ingest-onefile", archive)).toEqual(support);
+      expect(support.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: 1, deferredMedia: 2 });
+      expect(support.revision.sha256).toBe(fixtureSha256);
+      expect(support.derivative.rawSha256).toBe(fixtureSha256);
+      expect(support.derivative.sha256).not.toBe(fixtureSha256);
+      const blob = join(directory, "sources", "blobs", fixtureSha256);
+      expect(await readFile(blob)).toEqual(fixture);
+
+      const opposing = Schema.decodeUnknownSync(IngestResult)(
+        await tools.mcp("ingest-onefile", { directory, archive: contraryPath }),
+      );
+      expect(opposing.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: 0 });
+      const query = { directory, text: "relative resource references" };
+      expect(await tools.mcp("query", query)).toEqual({ kind: "index-missing" });
+      expect(await tools.cli("reindex", { directory })).toMatchObject({ derivatives: 2 });
+      const matched = object(await tools.mcp("query", query));
+      expect(await tools.cli("query", query)).toEqual(matched);
+      expect(matched["kind"]).toBe("complete");
+      const hits = Schema.decodeUnknownSync(Schema.Array(Passage))(matched["passages"]);
+      const supports = hits.find((row) => row.derivativeId === support.derivative.derivativeId);
+      const opposes = hits.find((row) => row.derivativeId === opposing.derivative.derivativeId && row.passage.includes("not preserved"));
+      if (!supports || !opposes) throw new Error("Expected both canonical passages");
+      expect(await tools.cli("read", { directory, derivativeId: supports.derivativeId,
+        startByte: supports.startByte, endByte: supports.endByte })).toEqual(supports);
+      expect(await tools.mcp("query", { directory, text: "unmatched phoneme" }))
+        .toEqual({ kind: "complete", passages: [] });
+
+      const claim = { directory, id: "archive-notes", text: "Relative resource references are preserved.",
+        eventDate: null, references: [citation(supports, "supports"), citation(opposes, "opposes")] };
+      expect(await tools.mcp("claim", { ...claim, id: "stale", references: [
+        { ...claim.references[0], sha256: "f".repeat(64) },
+      ] }, true)).toMatchObject({ code: "evidence-invalid" });
+      const verified = await tools.mcp("claim", claim);
+      expect(verified).toEqual({ id: "archive-notes", mechanicalIntegrity: "verified", semanticReview: "unreviewed",
+        distinctGroups: 2, supportingGroups: 1, opposingGroups: 1 });
+
+      await tools.restart();
+      expect(await tools.mcp("read-search", { directory, importId: "field-notes" })).toEqual(summary);
+      expect(await tools.cli("verify", { directory, id: claim.id })).toEqual(verified);
+      const exported = Schema.decodeUnknownSync(Report)(await tools.cli("export", { directory, id: claim.id }));
+      expect(await tools.mcp("export", { directory, id: claim.id })).toEqual(exported);
+      expect(exported.report).toContain("relation=supports");
+      expect(exported.report).toContain("relation=opposes");
+      expect(exported.report).toContain("semantic review unreviewed");
+      expect(exported.report).not.toContain("ARCHIVED_ACTIVE_MARKER");
+      expect(exported.timeline).toContain("event=unknown");
+
+      await writeFile(join(directory, "sources", "blobs", opposing.derivative.sha256), "tampered");
+      expect(await tools.mcp("verify", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
+      expect(await tools.mcp("export", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

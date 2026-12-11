@@ -1,18 +1,19 @@
 import { Option, Schema } from "effect";
+import { maxCodePoints } from "../../research-core/src/contract.ts";
 import { candidateUrl } from "./url.ts";
 
 const MAX_PAGE_SIZE = 25;
-const MAX_IMPORT_SIZE = 100;
+export const MAX_IMPORT_SIZE = 100;
 const strict = { onExcessProperty: "error" } as const;
 
 const integer = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 const line = (maxLength: number) => Schema.String.check(
-  Schema.isMaxLength(maxLength),
+  maxCodePoints(maxLength),
   Schema.isPattern(/^(?!.*\p{Cc}).*\S.*$/u),
 );
 const sourceId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/u));
 const query = line(512);
-const url = Schema.String.check(Schema.isBetweenLength(1, 2048));
+const url = Schema.String.check(Schema.isMinLength(1), maxCodePoints(2048));
 const title = line(512);
 
 const result = Schema.Union([
@@ -27,11 +28,12 @@ const result = Schema.Union([
 ]);
 type ResultRow = typeof result.Type;
 
-const decodeImport = Schema.decodeUnknownOption(Schema.Struct({
+export const hostImportSchema = Schema.Struct({
   query,
   importId: sourceId,
-  results: Schema.Array(result),
-}), strict);
+  results: Schema.Array(result).check(Schema.isMaxLength(MAX_IMPORT_SIZE)),
+});
+const decodeImport = Schema.decodeUnknownOption(hostImportSchema, strict);
 
 const decodeRequest = Schema.decodeUnknownOption(Schema.Struct({
   query,

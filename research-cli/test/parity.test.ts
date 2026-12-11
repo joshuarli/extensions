@@ -123,7 +123,10 @@ describe("dl research and the MCP stdio peer", () => {
     const mcp = await connect();
     const listed = await mcp.listTools(undefined, shortDeadline);
     expect(record(["schema"], 0)).toEqual(listed);
-    expect(listed.tools.map((tool) => tool.name)).toEqual(["init", "status"]);
+    expect(listed.tools.map((tool) => tool.name)).toEqual([
+      "init", "status", "import-search", "read-search", "ingest-onefile", "reindex", "query",
+      "read", "claim", "verify", "export", "fetch", "search",
+    ]);
     const init = listed.tools.find((tool) => tool.name === "init")!;
     const status = listed.tools.find((tool) => tool.name === "status")!;
     const initExample = { directory: "packet", question };
