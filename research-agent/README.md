@@ -91,10 +91,13 @@ set `R6_ONEFILE_FIXTURE` to the pinned archive from the same setup and run:
 pnpm exec vitest run research-cli/test/offline-journey.test.ts --maxWorkers=1
 ```
 
-**Provisional packet views.** The [packet-view review](https://github.com/joshuarli/extensions/commit/978e9043684d9bf7f650480bce40c9401ea129f2)
-proposes `export --write-views` and MCP `writeViews: true` to refresh both
-packet files. Use the option only after integration and when the installed
-schema advertises it. The example uses return-only export.
+**Packet views.** Use `export --write-views` or MCP `writeViews: true` to
+refresh both packet files from verified claims. The example uses return-only
+export. Concurrent refreshes return `views-busy`. If a writer is interrupted
+and leaves `.packet-views.lock`, confirm no refresh is active before removing
+the guard and retrying. Replacements are atomic individually, not as a pair:
+after `views-partial` or an interruption between replacements, resolve the
+issue and refresh both views again from the canonical packet.
 
 ## Live bzip readiness
 
