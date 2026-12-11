@@ -71,6 +71,28 @@ unavailability or permission to bypass either endpoint. No paper or archive
 was saved. None of these probes qualifies the future prototype's search,
 capture, citation resolution or offline reading path.
 
+## Real-PDF and resume candidates
+
+The [Cambridge copy of SRC Report 124](https://www.cl.cam.ac.uk/teaching/0102/DSAlgs/SRC-124.pdf)
+was accessible with extractable text. Use it to exercise actual PDF intake when
+that gate is ready. Section 2 gives the reversible transform; section 6 and
+Table 3 benchmark the authors' Algorithm C/D and comparison programs on
+fourteen Calgary Corpus files, using CPU time excluding I/O on a DECstation.
+These are not bzip2 benchmark results. Keep the full report out of the public
+repository. This lookup is a discovery check, not prototype capture.
+
+After the initial packet is sealed, try a genuinely new question: how did
+parallel decompression differ between these tools for concatenated streams
+and an ordinary single stream? Compare [Gilchrist's pbzip2 1.1.13 README,
+§4](https://sources.debian.org/src/pbzip2/1.1.13-1.1/README/) (separate complete
+streams and the implementation's ordinary single-stream limitation) with
+[Ersek's first-person lbzip2 account](https://debaday.debian.net/2009/11/12/lbzip2-parallel-bzip2-utility/index.html)
+(single-stream and non-seekable input motivation). Treat each as a
+version-scoped account, not a universal format claim or current speed result.
+Check that unchanged baseline evidence keeps its original locators and is
+not downloaded again. Do not give these provisional conclusions to the blind
+reviewer before the independent sample.
+
 ## Blind review sample
 
 After the live R7 packet exists, give a reviewer its claim IDs and cited
