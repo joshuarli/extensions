@@ -1,0 +1,107 @@
+{
+  "claims": [
+    {
+      "id": "release-date",
+      "text": "The first Fenpack release occurred on 2001-04-12.",
+      "disposition": "conflicted",
+      "event_dates": [
+        "2001-04-12",
+        "2001-04-13"
+      ]
+    },
+    {
+      "id": "block-checksum",
+      "text": "Each data block carries a checksum.",
+      "disposition": "supported"
+    }
+  ],
+  "evidence": [
+    {
+      "claim": "release-date",
+      "source": "author",
+      "relation": "supports",
+      "byte_range": [
+        61,
+        110
+      ],
+      "quote": "The first Fenpack release occurred on 2001-04-12."
+    },
+    {
+      "claim": "release-date",
+      "source": "mirror",
+      "relation": "supports",
+      "byte_range": [
+        61,
+        110
+      ],
+      "quote": "The first Fenpack release occurred on 2001-04-12."
+    },
+    {
+      "claim": "release-date",
+      "source": "chronicle",
+      "relation": "contradicts",
+      "byte_range": [
+        51,
+        100
+      ],
+      "quote": "The first Fenpack release occurred on 2001-04-13."
+    },
+    {
+      "claim": "block-checksum",
+      "source": "author",
+      "relation": "supports",
+      "byte_range": [
+        111,
+        182
+      ],
+      "quote": "Each data block carries a checksum for detecting accidental corruption."
+    },
+    {
+      "claim": "block-checksum",
+      "source": "undated",
+      "relation": "supports",
+      "byte_range": [
+        64,
+        131
+      ],
+      "quote": "A block checksum helps detect accidental damage in the stored data."
+    },
+    {
+      "claim": "block-checksum",
+      "source": "expansion",
+      "relation": "supports",
+      "byte_range": [
+        72,
+        144
+      ],
+      "quote": "An independently written decoder checks the checksum on each data block."
+    }
+  ],
+  "independence": {
+    "same_origin": [
+      [
+        "author",
+        "mirror"
+      ]
+    ],
+    "initial_release_support_origins": [
+      "origin-author"
+    ]
+  },
+  "unknown_publication_dates": [
+    "undated"
+  ],
+  "resume": {
+    "new_sources": [
+      "expansion"
+    ],
+    "unchanged_sources": [
+      "author",
+      "mirror",
+      "chronicle",
+      "undated"
+    ],
+    "preserve_initial_evidence": true,
+    "reacquire_unchanged": []
+  }
+}
