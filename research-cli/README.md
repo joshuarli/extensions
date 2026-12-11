@@ -10,6 +10,8 @@ pnpm dl research schema
 
 `init` requires an existing parent and creates a new packet. `status` reopens it read-only. Each command accepts field options or an object passed through `--input-json`. Help and schema discovery work offline. For machine consumers, invoke `node cli/src/cli.ts research …` directly to omit the package-manager banner.
 
+The operation schemas count directory and question lengths in Unicode code points. The host filesystem still applies its own limits to the resolved path and its components. A path rejected by the filesystem is an execution error. The CLI also applies a byte limit to the raw `--input-json` argument.
+
 An operation writes one JSON line to stdout, including on failure. Success contains `ok: true` and `result`. Failure contains `ok: false` and `error` with `kind`, `code`, and `message`. Diagnostics go to stderr.
 
 | Exit | Meaning | Next action |

@@ -4,18 +4,31 @@ export const STRICT_FIELDS = { onExcessProperty: "error" } as const;
 export const MAX_DIRECTORY_LENGTH = 4_096;
 export const MAX_QUESTION_LENGTH = 2_048;
 
+function maxCodePoints(limit: number) {
+  return Schema.makeFilter<string>((value) => {
+    let count = 0;
+    for (const _ of value) {
+      if (++count > limit) return false;
+    }
+    return true;
+  }, {
+    expected: `a string of at most ${limit} Unicode code points`,
+    toJsonSchema: () => ({ maxLength: limit }),
+  });
+}
+
 export const PacketDirectorySchema = Schema.String.check(
   Schema.isMinLength(1),
-  Schema.isMaxLength(MAX_DIRECTORY_LENGTH),
+  maxCodePoints(MAX_DIRECTORY_LENGTH),
   Schema.isPattern(/^[^\0]+$/u),
 );
 
 export const ResearchQuestionSchema = Schema.String.check(
-  Schema.isMaxLength(MAX_QUESTION_LENGTH),
+  maxCodePoints(MAX_QUESTION_LENGTH),
   Schema.isPattern(/\S/u),
 );
 
-const ErrorMessage = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256));
+const ErrorMessage = Schema.String.check(Schema.isMinLength(1), maxCodePoints(256));
 const UsageFailure = Schema.Struct({
   kind: Schema.Literal("usage"),
   code: Schema.Literals(["unknown-operation", "invalid-input"]),

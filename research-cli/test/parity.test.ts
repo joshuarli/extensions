@@ -7,13 +7,25 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ErrorCode, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  MAX_DIRECTORY_LENGTH, MAX_QUESTION_LENGTH, PacketDirectorySchema, ResearchQuestionSchema,
+} from "../../research-core/src/contract.ts";
 
 const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
 const server = fileURLToPath(new URL("../../research-mcp/src/stdio.ts", import.meta.url));
 const question = "How did bzip2's file format evolve?";
 const shortDeadline = { timeout: 4_000 };
 const validator = new AjvJsonSchemaValidator();
+const lengthBoundaries = [
+  { encoding: "ASCII", character: "q", offset: -1 },
+  { encoding: "ASCII", character: "q", offset: 0 },
+  { encoding: "ASCII", character: "q", offset: 1 },
+  { encoding: "astral", character: "🧪", offset: -1 },
+  { encoding: "astral", character: "🧪", offset: 0 },
+  { encoding: "astral", character: "🧪", offset: 1 },
+];
 
 function validatorFor({ properties, required, ...schema }: Tool["inputSchema"]) {
   return validator.getValidator({
@@ -155,11 +167,68 @@ describe("dl research and the MCP stdio peer", () => {
     await expect(readFile(join(directory, packet.directory, "manifest.json"), "utf8")).resolves.toBe(manifest);
   });
 
+  it.each(lengthBoundaries)("checks the $encoding question length at limit $offset", async ({ character, offset }) => {
+    const mcp = await connect();
+    const listed = await mcp.listTools(undefined, shortDeadline);
+    const init = listed.tools.find((tool) => tool.name === "init")!;
+    const accepted = offset <= 0;
+    const input = { directory: "packet", question: character.repeat(MAX_QUESTION_LENGTH + offset) };
+    expect(validatorFor(init.inputSchema)(input).valid).toBe(accepted);
+    expect(Schema.is(ResearchQuestionSchema)(input.question)).toBe(accepted);
+    const outcome = record(["init", "--input-json", JSON.stringify(input)], accepted ? 0 : 2);
+    if (accepted) {
+      expect(outcome).toMatchObject({ ok: true, result: { question: input.question } });
+      expect(validatorFor(init.outputSchema!)(outcome).valid).toBe(true);
+      const createdByMcp = await call(mcp, "init", { ...input, directory: "mcp-packet" });
+      expect(createdByMcp).toMatchObject({ ok: true, result: { question: input.question } });
+      expect(await call(mcp, "status", { directory: input.directory })).toEqual(outcome);
+    } else {
+      expect(outcome).toMatchObject({ ok: false, error: { kind: "usage", code: "invalid-input" } });
+      expect(await call(mcp, "init", input, true)).toEqual(outcome);
+      await expect(readdir(directory)).resolves.toEqual([]);
+    }
+  });
+
+  it.each(lengthBoundaries)("checks the $encoding directory length at limit $offset", async ({ character, offset }) => {
+    const mcp = await connect();
+    const listed = await mcp.listTools(undefined, shortDeadline);
+    const init = listed.tools.find((tool) => tool.name === "init")!;
+    const status = listed.tools.find((tool) => tool.name === "status")!;
+    const length = MAX_DIRECTORY_LENGTH + offset;
+    // The long spelling resolves to a short directory so only the contract limit is exercised.
+    const prefix = `${character}/../`.repeat(Math.floor((length - 1) / 5));
+    const path = prefix + "p".repeat(length - [...prefix].length);
+    expect([...path]).toHaveLength(length);
+    const accepted = offset <= 0;
+    const input = { directory: path, question };
+    expect(validatorFor(init.inputSchema)(input).valid).toBe(accepted);
+    expect(validatorFor(status.inputSchema)({ directory: path }).valid).toBe(accepted);
+    expect(Schema.is(PacketDirectorySchema)(path)).toBe(accepted);
+    const outcome = record(["init", "--input-json", JSON.stringify(input)], accepted ? 0 : 2);
+    if (accepted) {
+      expect(outcome).toMatchObject({ ok: true, result: { question } });
+      expect(await call(mcp, "status", { directory: path })).toEqual(outcome);
+    } else {
+      expect(outcome).toMatchObject({ ok: false, error: { kind: "usage", code: "invalid-input" } });
+      expect(await call(mcp, "init", input, true)).toEqual(outcome);
+      await expect(readdir(directory)).resolves.toEqual([]);
+    }
+  });
+
+  it("keeps filesystem component limits distinct from the input schema", async () => {
+    const mcp = await connect();
+    const input = { directory: "🧪".repeat(MAX_DIRECTORY_LENGTH), question };
+    expect(Schema.is(PacketDirectorySchema)(input.directory)).toBe(true);
+    const outcome = record(["init", "--input-json", JSON.stringify(input)], 1);
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "execution", code: "packet-io" } });
+    expect(await call(mcp, "init", input, true)).toEqual(outcome);
+    await expect(readdir(directory)).resolves.toEqual([]);
+  });
+
   it.each([
     ["unknown field", { directory: "packet", question, extra: true }],
     ["wrong type", { directory: "packet", question: 5 }],
     ["missing required field", { directory: "packet" }],
-    ["excess budget", { directory: "packet", question: "q".repeat(2_049) }],
     ["prototype key", { directory: "packet", question, ["__proto__"]: null }],
   ])("rejects %s before either init can write", async (_label, input) => {
     const mcp = await connect();

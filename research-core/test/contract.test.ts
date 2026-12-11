@@ -108,6 +108,16 @@ describe("research operation registry", () => {
     expect(await readFile(join(moved, "manifest.json"), "utf8")).toBe(manifestText);
   });
 
+  it("reopens a maximum-length question even when JSON escaping increases its size", async () => {
+    const directory = join(root, "packet");
+    const question = "\0".repeat(MAX_QUESTION_LENGTH);
+    const manifest = await Effect.runPromise(invokeResearchOperation("init", { directory, question }));
+    expect(manifest.question).toBe(question);
+    const bytes = await readFile(join(directory, PACKET_LAYOUT.manifest));
+    expect(bytes.length).toBeLessThanOrEqual(MAX_MANIFEST_BYTES);
+    expect(await Effect.runPromise(invokeResearchOperation("status", { directory }))).toEqual(manifest);
+  });
+
   it("keeps one initializer and preserves existing files", async () => {
     const directory = join(root, "packet");
     const results = await Promise.all(["first", "second"].map((question) =>
