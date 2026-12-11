@@ -122,7 +122,9 @@ yields demonstrably different prose from the same archive.
 
 Production base `4a8a1d10843f23009ad8db339ae4d38102c0b302`, with the
 `research-eval/` replay from `76e3247f672c583caa63052b29c0ce996f7bb6dc`.
-Use Node 24.22.3 and frozen pnpm 11.0.2. The fixture is the owned appended
+The recorded run used measurement code at
+`f3ac2e3a04c2d063707545bb8db22732c7ebbd0d`. Use Node 24.22.3 and frozen pnpm
+11.0.2. The fixture is the owned appended
 Onefile archive in the pinned Defuddle checkout. Its SHA-256 is
 `720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4`.
 The local Defuddle binary was built from the source tree at
@@ -156,8 +158,47 @@ UTF-8 JSON of the normalized result without the transport envelope.
 The SQL control times a prepared, read-only FTS match on the same disposable
 index and checks that it selects the same passage. The public query includes
 SQLite integrity checks, canonical coverage and verification of raw and
-derivative blobs. The SQL control omits that work. It also excludes database
-open, process startup and IPC.
+derivative blobs. The SQL control starts with an open database and times
+only prepared statement execution.
+
+### Observed results
+
+One Linux x86-64 Cloud run on Xeon Platinum 8573C with a four-CPU cgroup
+quota and Node SQLite 3.54.1. Linking frozen dependencies from a populated
+offline pnpm store in a new directory took 1.601 s. Repeating there took
+0.886 s. Each setup time is a single observation.
+
+| Startup workload | n | p50 ms | p95 ms |
+| --- | ---: | ---: | ---: |
+| First CLI schema process | 1 | 2066.4 | 2066.4 |
+| Repeat fresh CLI schema processes | 9 | 1238.7 | 1415.2 |
+| First MCP connect and list | 1 | 952.1 | 952.1 |
+| Repeat fresh MCP connect and list | 3 | 649.0 | 678.3 |
+| List on an existing MCP connection | 9 | 62.0 | 118.3 |
+
+| Public operation | n per route | CLI p50 / p95 ms | MCP p50 / p95 ms | Result bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Bounded query, one derivative and 16 passages | 9 | 1181.4 / 1721.9 | 8.90 / 13.57 | 1030 |
+| Same query after resume, two derivatives and 24 passages | 9 | 1090.5 / 1274.5 | 11.06 / 16.55 | 1030 |
+| Verify one citation after resume | 9 | 1328.7 / 2305.8 | 4.44 / 6.91 | 157 |
+| Export report and timeline after resume | 9 | 1228.5 / 1445.9 | 4.29 / 5.95 | 2341 |
+
+The FTS-only control took 0.015 / 0.110 ms p50/p95 before resume and
+0.016 / 0.053 ms afterward, with 101 samples each. CLI samples include
+process startup. The connected MCP public query also includes dispatch,
+full-corpus validation, and serialization. The syscall trace provides
+separate evidence of the full-corpus work.
+
+| Local input | Ingest route, single call | Wall ms | Raw bytes | Derivative bytes | Packet bytes added |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Owned Onefile fixture | Fresh CLI | 3435.6 | 2652 | 1095 | 4801 |
+| Fenpack expansion | Connected MCP | 783.5 | 923 | 344 | 2319 |
+
+Packet additions are logical file bytes added by ingest before reindex,
+including source and capture records. The resumed packet held 49,346 bytes,
+of which 40,960 were the shared disposable index. Both ingests used local
+archive inputs and include the actual Defuddle and Pandoc subprocess work.
+The fixtures and process lifetime differ between ingest rows.
 
 For an independent process and file-access trace, reduce sampling and keep
 its timings out of the latency table:
@@ -168,6 +209,20 @@ R8_TRACE=1 strace -ff -qq -s 512 \
   -e trace=network,execve,openat,clone,clone3,rename,renameat,renameat2 \
   -o .work/r8/observed.trace node research-eval/journey.mjs --measure
 ```
+
+The trace saw one Defuddle invocation for the original CLI ingest and one
+for the resumed MCP ingest of the expansion, with zero old-source
+reacquisitions and zero IPv4/IPv6 syscalls. The moved packet reopened its old
+citation. After the expansion the retained index reported `index-stale` until
+reindex. Complete repeated CLI hits and the deliberate miss at that point
+reopened both raw archives and both derivatives. The traced CLI `read`,
+`verify`, and `export` opened only the cited raw archive and derivative.
+File opens show validation work. OS page-cache hits and physical disk reads
+remain unmeasured.
+
+Live browser startup and capture, public search and network latency,
+real-corpus storage and resume behavior, and tokenizer-backed footprint
+remain open. The tables report bytes at the small fixture scale.
 
 This run covers the synthetic offline pilot. The real browser and capture,
 live bzip research, and full R7 gate remain open. The
