@@ -16,6 +16,10 @@ const COMMANDS: Record<string, { description: string; run: (argv: readonly strin
   letterboxd: { description: "archive public Letterboxd film metadata", run: letterboxdMain },
   oedo: { description: "research Oedo Antique Market photos and vendors", run: oedoMain },
   hn: { description: "archive a Hacker News discussion", run: hnMain },
+  research: {
+    description: "create and inspect local research packets",
+    run: async (argv) => (await import("../../research-cli/src/main.ts")).main(argv),
+  },
 };
 
 const USAGE = `dl — download and archive web content
