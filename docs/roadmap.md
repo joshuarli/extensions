@@ -6,10 +6,27 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
 
 ## Status
 
-- Research prototype: planned; foundation qualification outstanding. Next: R0.
-- Survey base: `1dff3aca65a8815970216c6e344fd24475905a30`. No research implementation or accepted slice has been verified on the remote integration branch. Reconcile any earlier unpublished work before writing; reuse sound changes, do not start a duplicate implementation.
-- Integration check and timings must be established in the first Codex Cloud environment. No other red or parked research slices known.
-- Resume: check out this campaign's branch, read AGENTS.md, and execute R0. Integrate only accepted slices; continue unattended.
+- Research prototype: R0 baseline and reconciliation, then the R1 registry. The
+  remote starting ref `e02a17d` contained the plan only. Reuse the existing Onefile,
+  CLI and SQLite seams; unpublished work outside accessible checkouts is not yet
+  verified.
+- R0 [owned browser setup](https://github.com/joshuarli/extensions/tree/review/research-cloud-browser)
+  verified and staged Helium `0.20.3.1-r6` on Linux x86-64. Cold setup took 14.8 s;
+  warm verification took 4.7 s with no download. Tamper checks passed. Actual
+  browser startup is blocked: this Cloud worker lacks the musl ELF interpreter
+  and will not allow a private mapped loader mount. No browser/CDP/renderer or
+  shutdown check passed. Retry the checked setup on a compatible non-root Linux
+  x86-64 Cloud worker; keep the sandbox and use only owned artifacts.
+- R3 [Defuddle review fix](https://github.com/joshuarli/defuddle-rs/commit/fb6d851709c5b398f1900d6abed689a9563e0045)
+  localizes byte-identical Onefile images and rendered them after offline
+  relocation. Upstream review, the offline intake adapter and live capture are
+  separate. The [bzip scout](https://github.com/joshuarli/extensions/blob/c0bb945d7b6a4123f57a674a427669176939305f/docs/research/bzip-pilot-scout.md)
+  and [fixture corpus](https://github.com/joshuarli/extensions/tree/ba8761ba55f9eeeec0bffcc96b3d395b8192eebb/research-eval/fixtures)
+  prepare R7; they do not qualify live research.
+- Resume: use the campaign branch. Carry on with the core, offline acquisition
+  and independent ready slices while the browser gate is parked. Integrate only
+  accepted changes, then run the real bzip pilot when capture and research egress
+  are qualified.
 
 ## Charter
 
