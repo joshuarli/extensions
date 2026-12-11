@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fenpackJourney, loadFenpack } from "./fenpack.mjs";
+import { sameRevision } from "./same-revision.mjs";
 
 const cliEntry = fileURLToPath(new URL("../cli/src/cli.ts", import.meta.url));
 const mcpEntry = fileURLToPath(new URL("../research-mcp/src/stdio.ts", import.meta.url));
@@ -11,11 +12,11 @@ const work = fileURLToPath(new URL("../.work/", import.meta.url));
 const deadline = { timeout: 10_000 };
 const tools = Object.fromEntries(["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]
   .filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
-const localEnv = (cwd) => ({ HOME: cwd, TMPDIR: cwd, ...tools });
+const localEnv = (cwd, producers) => ({ HOME: cwd, TMPDIR: cwd, ...producers });
 
-function cliRecord(cwd, args, exit = 0) {
+function cliRecord(cwd, args, exit = 0, producers = tools) {
   const child = spawnSync(process.execPath, [cliEntry, "research", ...args], {
-    cwd, env: localEnv(cwd), encoding: "utf8", ...deadline,
+    cwd, env: localEnv(cwd, producers), encoding: "utf8", ...deadline,
   });
   if (child.error) throw child.error;
   assert.equal(child.signal, null, args[0]);
@@ -28,12 +29,12 @@ function cliRecord(cwd, args, exit = 0) {
   return outcome;
 }
 
-async function withMcp(cwd, use) {
+async function withMcp(cwd, use, producers = tools) {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const client = new Client({ name: "fenpack-offline-acceptance", version: "1.0.0" });
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [mcpEntry], cwd, env: localEnv(cwd), stderr: "pipe",
+    command: process.execPath, args: [mcpEntry], cwd, env: localEnv(cwd, producers), stderr: "pipe",
   });
   const protocolErrors = [];
   let stderr = "";
@@ -57,16 +58,16 @@ async function withMcp(cwd, use) {
   }
 }
 
-function cliCall(cwd, name, input, exit) {
-  return cliRecord(cwd, [name, "--input-json", JSON.stringify(input)], exit);
+function cliCall(cwd, name, input, exit, producers) {
+  return cliRecord(cwd, [name, "--input-json", JSON.stringify(input)], exit, producers);
 }
 
-function packetRoutes(cwd, packet, call) {
+function packetRoutes(cwd, packet, call, producers = tools) {
   const normalize = (outcome, name, exit) => {
     assert.equal(outcome.ok, exit === 0, `${name}: ${JSON.stringify(outcome)}`);
     return exit === 0 ? outcome.result : outcome.error;
   };
-  const cli = (name, input, exit = 0) => normalize(cliCall(cwd, name, { ...packet, ...input }, exit), name, exit);
+  const cli = (name, input, exit = 0) => normalize(cliCall(cwd, name, { ...packet, ...input }, exit, producers), name, exit);
   const mcp = async (name, input, exit = 0) => normalize(await call(name, { ...packet, ...input }), name, exit);
   return {
     cli, mcp,
@@ -78,7 +79,7 @@ function packetRoutes(cwd, packet, call) {
     },
     async bothOutcomes(name, input) {
       const args = { ...packet, ...input };
-      const outcome = cliCall(cwd, name, args, [0, 1]);
+      const outcome = cliCall(cwd, name, args, [0, 1], producers);
       assert.deepEqual(await call(name, args), outcome, name);
       return outcome;
     },
@@ -150,13 +151,23 @@ const report = {
 };
 let root;
 try {
+  const args = process.argv.slice(2);
+  const control = args.length === 1 && args[0] === "--same-revision";
+  assert.ok(args.length === 0 || control, "Expected no arguments or --same-revision");
   const fixture = await loadFenpack();
   for (const name of ["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]) {
     assert.ok(tools[name] && isAbsolute(tools[name]), `Set ${name} to a qualified absolute executable path`);
   }
   await mkdir(work, { recursive: true });
   root = await mkdtemp(join(work, "fenpack-"));
-  await publicPacketChecks(root, report, fixture);
+  if (control) {
+    report.control = "same-raw-revision";
+    const withPacket = (cwd, packet, producers, use) =>
+      withMcp(cwd, ({ call }) => use(packetRoutes(cwd, packet, call, producers)), producers);
+    await sameRevision({ root, fixture, report, primary: tools, cliCall, withPacket });
+  } else {
+    await publicPacketChecks(root, report, fixture);
+  }
   if (report.blockers.length === 0) report.status = "qualified";
 } catch (error) {
   report.failure = error instanceof Error ? error.message : String(error);
