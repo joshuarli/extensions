@@ -1,11 +1,12 @@
 import { Schema } from "effect";
 import { provenanceUrl } from "../../research-search/src/url.ts";
-import { readContentCopy, type ContentCopyRead } from "./content-copy.ts";
+import { readCaptureEvidence, type ContentCopyRead } from "./content-copy.ts";
 import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
 import { EVIDENCE_LIMITS, verifyEvidence, type EvidenceSource, type VerifiedClaim } from "./evidence/verify.ts";
 import { DateOnly, Digest, line, listRecordIds, OfflineError, readRecord, RecordId, sha256, writeRecord } from "./offline-records.ts";
 import { writePacketViews } from "./packet-views.ts";
+import { readSourcePublicationDate } from "./store/publication-dates.ts";
 import { maxDerivativeBytes, maxDerivativePassageBytes, readSourceDerivative, sourceExtractorSchema } from "./store/source-revisions.ts";
 
 const byteOffset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxDerivativeBytes }));
@@ -57,7 +58,7 @@ async function verify(directory: string, claims: readonly ClaimInput[]) {
   const sources = new Map<string, EvidenceSource>();
   const copies = new Map<string, ContentCopyRead>();
   const copyWitnesses = new Set<string>();
-  const dates = new Map<string, RevisionDates>();
+  const captures = new Map<string, string>();
   const references = claims.flatMap((claim) => claim.references);
   if (references.length > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
   let bytes = 0;
@@ -82,10 +83,14 @@ async function verify(directory: string, claims: readonly ClaimInput[]) {
       bytes: loaded.bytes,
       origin: new URL(originUrl).origin,
     });
-    dates.set(source.revisionId, { revisionId: source.revisionId, publicationDate: null, retrievalDate: null });
-    const copy = await readContentCopy(directory, loaded);
-    copies.set(derivativeId, copy);
-    if (typeof copy === "string") copyWitnesses.add(derivativeId);
+    const capture = await readCaptureEvidence(directory, loaded);
+    if (capture === null || "kind" in capture) {
+      copies.set(derivativeId, capture);
+    } else {
+      captures.set(derivativeId, capture.capturedAt);
+      copies.set(derivativeId, capture.contentSha256);
+      if (capture.contentSha256 !== null) copyWitnesses.add(derivativeId);
+    }
   }
 
   // Every source in this closed map was checked against the canonical R4 records and blobs.
@@ -102,7 +107,7 @@ async function verify(directory: string, claims: readonly ClaimInput[]) {
       message: "A cited capture or full-prose copy receipt could not be verified. Restore the recorded evidence before grouping." });
   }
   if (!verification.ok) badEvidence(`A claim citation failed mechanical verification (${verification.code}).`);
-  return { verification, dates: [...dates.values()], copyWitnesses };
+  return { verification, captures, copyWitnesses };
 }
 
 function summarize(row: VerifiedClaim, copyWitnesses: ReadonlySet<string>): typeof Verified.Type {
@@ -136,9 +141,17 @@ export async function verifyClaim(directory: string, id: string): Promise<typeof
 }
 
 async function renderClaims(directory: string, claims: readonly ClaimInput[]): Promise<typeof Report.Type> {
-  const { verification, dates, copyWitnesses } = await verify(directory, claims);
+  const { verification, captures, copyWitnesses } = await verify(directory, claims);
+  const ids = new Set(verification.claims.flatMap((claim) => claim.references.map(({ revisionId }) => revisionId)));
+  const dates: RevisionDates[] = [];
+  for (const revisionId of ids) {
+    const record = await readSourcePublicationDate(directory, revisionId).catch(() => badEvidence(
+      "A source-asserted publication date or its canonical passage could not be verified.",
+    ));
+    dates.push({ revisionId, publicationDate: record?.publicationDate ?? null, retrievalDate: null });
+  }
   const descriptions: ClaimDescription[] = claims.map(({ id, text, eventDate }) => ({ id, text, eventDate }));
-  const rendered = renderEvidence({ verification, claims: descriptions, revisions: dates, copyWitnesses });
+  const rendered = renderEvidence({ verification, claims: descriptions, revisions: dates, copyWitnesses, captures });
   if (!rendered.ok) badEvidence(`Could not render verified evidence (${rendered.reason}).`);
   const { report, timeline } = rendered;
   return { report, timeline };

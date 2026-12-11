@@ -236,6 +236,7 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       expect(exported.report).toContain("semantic review unreviewed");
       expect(exported.report).not.toContain("ARCHIVED_ACTIVE_MARKER");
       expect(exported.timeline).toContain("event=unknown");
+      expect(exported.timeline).toContain(`retrieval=unknown capture=${new Date(capturedAtMs).toISOString()}`);
 
       await writeFile(join(directory, "sources", "blobs", opposing.derivative.sha256), "tampered");
       expect(await tools.mcp("verify", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
@@ -314,8 +315,11 @@ it("groups verified full-prose copies and fails closed on damaged receipts over 
 
       const receipt = await readFile(mirror.path);
       const damage = object(JSON.parse(receipt.toString()));
-      await writeFile(mirror.path, JSON.stringify({ ...damage, contentCopy: null }));
+      await writeFile(mirror.path, JSON.stringify({ ...damage, capturedAtMs: 0 }));
       const check = { directory, id: claim.id };
+      const wrongTime = await tools.mcp("export", check, true);
+      expect(wrongTime).toMatchObject({ code: "content-copy-indeterminate" });
+      await writeFile(mirror.path, JSON.stringify({ ...damage, contentCopy: null }));
       const failure = await tools.mcp("verify", check, true);
       expect(failure).toEqual({ kind: "execution", code: "content-copy-indeterminate", message: expect.any(String) });
       expect(await tools.cli("verify", check, 1)).toEqual(failure);
@@ -324,6 +328,66 @@ it("groups verified full-prose copies and fails closed on damaged receipts over 
       expect(await tools.mcp("export", check, true)).toEqual(failure);
       await writeFile(mirror.path, receipt);
       expect(await tools.cli("verify", check)).toEqual(summary);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("rechecks complete publication assertions and filters before the limit on both transports", { timeout: 35_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-publication-journey-"));
+  const directory = join(root, "packet");
+  const date = "2001-04-14";
+  const question = "Which reports discussed Fenpack?";
+  try {
+    await journey(root, {}, async (tools) => {
+      await tools.cli("init", { directory, question });
+      await seedPassage(directory, "alpha", `Published: ${date}\nFenpack release recorded by alpha.\n`);
+      await seedPassage(directory, "beta", `Published: ${date}\nFenpack release recorded by beta.\n`);
+      await tools.mcp("reindex", { directory });
+      const search = { directory, text: "Fenpack release" };
+      const baseline = object(await tools.cli("query", search));
+      expect(baseline["kind"]).toBe("complete");
+      const passages = Schema.decodeUnknownSync(Schema.Array(Passage))(baseline["passages"]);
+      expect(passages).toHaveLength(2);
+      const [undated, dated] = passages;
+      if (!undated || !dated) throw new Error("Expected two ranked canonical passages");
+      const endByte = Buffer.byteLength(`Published: ${date}`);
+      const annotation = { directory, revisionId: dated.revisionId, publicationDate: date,
+        evidence: { derivativeId: dated.derivativeId, startByte: 0, endByte } };
+      const wrongRevision = { ...annotation, revisionId: undated.revisionId };
+      const short = { ...annotation, evidence: { ...annotation.evidence, startByte: 1 } };
+      expect(await tools.cli("record-publication-date", wrongRevision, 1)).toEqual(
+        await tools.mcp("record-publication-date", short, true));
+      expect(await readdir(join(directory, "sources"))).not.toContain("publication-dates");
+      const record = await tools.cli("record-publication-date", annotation);
+      expect(await tools.mcp("record-publication-date", annotation)).toEqual(record);
+      expect(record).toMatchObject({ version: 2, kind: "source-asserted", semanticReview: "unreviewed",
+        revisionId: dated.revisionId, publicationDate: date, evidence: annotation.evidence });
+
+      const bounded = { ...search, publication: { from: date, through: date }, limit: 1 };
+      const hit = { kind: "complete", passages: [dated] };
+      expect(await tools.cli("query", bounded)).toEqual(hit);
+      expect(await tools.mcp("query", { ...bounded, sourceId: dated.sourceId })).toEqual(hit);
+      const noMatch = { kind: "complete", passages: [] };
+      expect(await tools.cli("query", { ...bounded, sourceId: undated.sourceId })).toEqual(noMatch);
+      expect(await tools.mcp("query", { ...bounded, publication: { through: "2001-04-13" } })).toEqual(noMatch);
+      expect(await tools.cli("query", { ...bounded, publication: { from: date, through: "2001-04-13" } }, 2))
+        .toEqual(await tools.mcp("query", { ...bounded, publication: { from: "2001-02-29" } }, true));
+      expect(await tools.mcp("query", search)).toEqual(baseline);
+
+      const claim = { directory, id: "release", text: "Fenpack was released in April.", eventDate: "2001-04-12",
+        references: [citation(dated, "supports"), citation(undated, "opposes")] };
+      await tools.mcp("claim", claim);
+      const request = { directory, id: claim.id };
+      const exported = Schema.decodeUnknownSync(Report)(await tools.cli("export", request));
+      expect(await tools.mcp("export", request)).toEqual(exported);
+      expect(exported.timeline).toContain("event=2001-04-12");
+      expect(exported.timeline).toContain(`publication=${date} retrieval=unknown capture=unknown`);
+      expect(exported.timeline).toContain("publication=unknown retrieval=unknown capture=unknown");
+      const annotationPath = join(directory, "sources", "publication-dates", dated.revisionId + ".json");
+      await writeFile(annotationPath, "damaged");
+      expect(await tools.mcp("export", request, true)).toEqual(await tools.cli("export", request, 1));
     });
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -21,7 +21,7 @@ export const publicationDateInputSchema = Schema.Struct({
   publicationDate: day,
   evidence: Schema.Struct({ derivativeId: digestSchema, startByte: offset, endByte: offset }),
 });
-const publicationDateRecord = Schema.Struct({
+export const publicationDateRecord = Schema.Struct({
   version: Schema.Literal(2),
   kind: Schema.Literal("source-asserted"),
   semanticReview: Schema.Literal("unreviewed"),
@@ -35,6 +35,7 @@ export const publicationDateFilterSchema = Schema.Struct({
   through: Schema.optionalKey(day),
 }).check(Schema.makeFilter(({ from, through }) =>
   (from !== undefined || through !== undefined) && (from === undefined || through === undefined || from <= through),
+  { toJsonSchema: () => ({ anyOf: [{ required: ["from"] }, { required: ["through"] }] }) },
 ));
 export type PublicationDateFilter = typeof publicationDateFilterSchema.Type;
 export type PublicationDateInput = typeof publicationDateInputSchema.Type;

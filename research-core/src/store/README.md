@@ -11,7 +11,7 @@ Acquisition owns the identity of the executable that actually ran.
 derivatives. Each nonblank line yields one passage, with long lines broken
 at UTF-8 boundaries. `querySourceIndex` searches a literal FTS5 phrase with
 optional source, revision, derivative and extractor filters. An optional
-store-only third argument applies publication-date bounds. Missing and stale indexes
+third argument applies publication-date bounds. Missing and stale indexes
 return explicit states. Rebuild replaces the index atomically and never
 alters source records.
 
@@ -49,19 +49,18 @@ If a concurrent date publication changes the matching set, retry the query.
 
 Existing packets and SQLite indexes open without migration. Adding a date
 leaves the raw revision, derivative and passage locators intact. The public
-base query schema and passage result shape stay stable. To expose dates in
-the registry, add an optional field using `publicationDateFilterSchema` and
-forward it as the third argument.
+passage result shape stays stable. Both the CLI and stdio MCP expose
+`record-publication-date` with `{directory, revisionId, publicationDate, evidence}`.
+Use the locator from a matching `query` or `read` result to supply
+`evidence: {derivativeId, startByte, endByte}`. For CLI calls with nested
+fields, pass the object using `--input-json`. The public `query` accepts the
+optional `publication: {from?, through?}` object from the same schema.
 
-For R6, fill `RevisionDates.publicationDate` from
-`(await readSourcePublicationDate(packet, revisionId))?.publicationDate ?? null`.
-Fill `retrievalDate` only from a separately declared, verified retrieval
-observation tied to the cited revision and acquisition. The current Onefile
-receipt supplies `capturedAtMs` for capture. Keep that as capture evidence,
-and keep `claim.eventDate` as the topic event. This store adds no retrieval
-receipt or capture field to the public timeline. A Fenpack fixture with a
-documented capture day and no retrieval observation should still render
-retrieval as unknown.
+Export rechecks the publication assertion. Timeline rows show the
+source-asserted `publication` day, Onefile `capture` instant, separately
+verified `retrieval` day and the claim's topic `event` day. The current
+Onefile route renders retrieval as unknown. It checks the capture receipt
+against the timestamp in the verified derivative.
 
 ## Verification cost
 
@@ -86,7 +85,12 @@ identity and exact `passage` with the citation. FTS5 positions alone cannot
 verify a citation.
 
 Evidence assembly uses the derivative identity and quoted bytes together
-with their raw revision provenance for verification and grouping.
+with their raw revision provenance for verification and grouping. Validated
+full-prose witnesses can group mirrors across different archive wrappers.
+`verify` reports whether all cited derivatives have such witnesses, and each
+exported citation shows its witness status. Group counts measure mechanical
+copies. Editorial independence requires separate review. Damaged capture
+or copy receipts return `content-copy-indeterminate` without group counts.
 
 ```sh
 pnpm exec vitest run research-core/test --maxWorkers=1

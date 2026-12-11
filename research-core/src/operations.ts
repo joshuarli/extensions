@@ -4,6 +4,9 @@ import { hostImportSchema, MAX_IMPORT_SIZE } from "../../research-search/src/sea
 import { IngestResult, ImportResult, ingestOffline, readHostSearch, saveHostSearch } from "./offline-acquire.ts";
 import { Claim, Passage, Range, Report, Verified, checkPassageProvenance, exportClaim, exportPacketViews, saveClaim, verifyClaim } from "./offline-evidence.ts";
 import { invalidInput as rejectInput, line, OfflineError, RecordId } from "./offline-records.ts";
+import {
+  publicationDateFilterSchema, publicationDateInputSchema, publicationDateRecord, recordSourcePublicationDate,
+} from "./store/publication-dates.ts";
 import { querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
 import { readSourceDerivativePassage } from "./store/source-revisions.ts";
 import {
@@ -161,15 +164,35 @@ export const researchOperations = [
     handler: ({ directory }) => packetEffect(() => rebuildSourceIndex(directory)),
   }),
   defineResearchOperation({
+    id: "record-publication-date",
+    description: "Record a source-asserted publication day from one complete canonical line in the same raw revision.",
+    input: Schema.Struct({ ...Directory, ...publicationDateInputSchema.fields }),
+    output: publicationDateRecord,
+    effect: "write",
+    limits: {},
+    examples: [{ ...exampleDirectory, revisionId: exampleDigest, publicationDate: "2001-04-14",
+      evidence: { derivativeId: exampleDigest, startByte: 240, endByte: 261 } }],
+    handler: ({ directory, ...assertion }) => packetEffect(async () => {
+      await openPacket(directory);
+      return recordSourcePublicationDate(directory, assertion).catch(() => {
+        throw new OfflineError({ kind: "execution", code: "evidence-invalid",
+          message: "Use the complete labeled publication line from the same raw revision and check for an existing conflicting assertion." });
+      });
+    }),
+  }),
+  defineResearchOperation({
     id: "query",
-    description: "Find canonical derivative passages. An empty complete result means no match.",
-    input: Schema.Struct({ ...Directory, ...sourceIndexQuerySchema.fields }),
+    description: "Find canonical derivative passages, with optional inclusive publication bounds. An empty complete result means no match.",
+    input: Schema.Struct({
+      ...Directory, ...sourceIndexQuerySchema.fields, publication: Schema.optionalKey(publicationDateFilterSchema),
+    }),
     output: queryOutput,
     effect: "read",
     limits: {},
-    examples: [{ ...exampleDirectory, text: "bzip" }],
-    handler: ({ directory, ...input }) => packetEffect(async () => {
-      const result = await querySourceIndex(directory, input);
+    examples: [{ ...exampleDirectory, text: "bzip" }, { ...exampleDirectory, text: "bzip", sourceId: exampleDigest,
+      publication: { from: "2001-04-01", through: "2001-04-30" }, limit: 1 }],
+    handler: ({ directory, publication, ...input }) => packetEffect(async () => {
+      const result = await querySourceIndex(directory, input, publication);
       return result.kind === "complete" ? { ...result, passages: result.passages.map(checkPassageProvenance) } : result;
     }),
   }),

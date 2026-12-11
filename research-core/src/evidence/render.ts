@@ -8,6 +8,7 @@ export type RenderInput = {
   claims: readonly ClaimDescription[];
   revisions: readonly RevisionDates[];
   copyWitnesses?: ReadonlySet<string>;
+  captures?: ReadonlyMap<string, string>;
 };
 export type RenderResult = { ok: true; report: string; timeline: string } | { ok: false; reason: string };
 
@@ -31,6 +32,11 @@ export const isEvidenceDate = (value: string | null): boolean => {
 // inert plain text even if a consumer mistakenly inserts it into HTML/Markdown.
 const safe = (value: string): string => '"' + value.replace(/[^A-Za-z0-9 .,;:-]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")) + '"';
 const showDate = (value: string | null): string => value ?? "unknown";
+const isCaptureInstant = (value: string): boolean => {
+  if (typeof value !== "string" || !/^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)) return false;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString() === value;
+};
 const fail = (reason: string): RenderResult => ({ ok: false, reason });
 
 /** A deterministic view only; neither records nor semantic judgments are created. */
@@ -75,12 +81,15 @@ export function renderEvidence(input: RenderInput): RenderResult {
       if (!ref || !text(ref.sourceId) || !text(ref.revisionId) || !text(ref.derivativeId) || !/^[a-f0-9]{64}$/.test(ref.rawSha256) || !text(ref.origin) || !text(ref.group) || !text(ref.passage) || !/^[a-f0-9]{64}$/.test(ref.sha256) || !Number.isSafeInteger(ref.startByte) || !Number.isSafeInteger(ref.endByte) || ref.startByte < 0 || ref.startByte >= ref.endByte || (ref.relation !== "supports" && ref.relation !== "opposes")) return fail("invalid-verification");
       const dates = revisions.get(ref.revisionId);
       const copyWitness = input.copyWitnesses?.has(ref.derivativeId) ? "verified" : "unknown";
-      const rendered = `claim=${safe(claim.id)} text=${safe(claim.text)} event=${showDate(claim.eventDate)} relation=${ref.relation} source=${safe(ref.sourceId)} revision=${safe(ref.revisionId)} derivative=${safe(ref.derivativeId)} raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte}) origin=${safe(ref.origin)} copy-group=${safe(ref.group)} copy-witness=${copyWitness} publication=${showDate(dates?.publicationDate ?? null)} retrieval=${showDate(dates?.retrievalDate ?? null)} passage=${safe(ref.passage)}`;
+      const capture = input.captures?.get(ref.derivativeId);
+      if (capture !== undefined && !isCaptureInstant(capture)) return fail("invalid-capture");
+      const rendered = `claim=${safe(claim.id)} text=${safe(claim.text)} event=${showDate(claim.eventDate)} relation=${ref.relation} source=${safe(ref.sourceId)} revision=${safe(ref.revisionId)} derivative=${safe(ref.derivativeId)} raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte}) origin=${safe(ref.origin)} copy-group=${safe(ref.group)} copy-witness=${copyWitness} publication=${showDate(dates?.publicationDate ?? null)} retrieval=${showDate(dates?.retrievalDate ?? null)} capture=${capture ?? "unknown"} passage=${safe(ref.passage)}`;
       rows.push({ event: claim.eventDate, claim: claim.id, rendered });
     }
   }
   const header = input.verification.ok
-    ? VERIFIED_VIEW_HEADER + "Copy groups are mechanical. Editorial independence remains unreviewed.\n"
+    ? VERIFIED_VIEW_HEADER + "Copy groups are mechanical. Editorial independence remains unreviewed.\n" +
+      "Publication is source-asserted. Capture records the archive's timestamp. Retrieval requires separate evidence. Event is the claim's topic date.\n"
     : "Mechanical integrity: unverified" + viewHeaderSuffix;
   const report = header + [...rows].sort((a, b) => compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";
   const timeline = header + [...rows].sort((a, b) => compare(a.event ?? "9999-99-99", b.event ?? "9999-99-99") || compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";

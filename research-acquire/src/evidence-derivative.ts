@@ -61,6 +61,7 @@ export const EVIDENCE_DERIVATIVE_LIMITS = Object.freeze({
 
 const limits = EVIDENCE_DERIVATIVE_LIMITS;
 const extractedTextHeading = "## Extracted text";
+const captureLabel = "Captured at: ";
 const selectedMediaHeading = "## Selected media";
 const unresolvedHeading = "## Unresolved at capture";
 const noText = "Extracted text is unavailable.";
@@ -82,6 +83,15 @@ function markdownText(value: string, label: string, maxBytes: number = limits.fi
 
 function inlineText(value: string, label: string): string {
   return markdownText(value, label).replace(/[\n\t]/gu, " ");
+}
+
+/** Read the receipt timestamp only if it agrees with the canonical projection. */
+export function verifiedCaptureInstant(markdown: Buffer, capturedAtMs: number): string | null {
+  const date = new Date(capturedAtMs);
+  if (!Number.isFinite(date.valueOf())) return null;
+  const instant = date.toISOString();
+  const boundary = "\n" + captureLabel + instant + "\n\n" + extractedTextHeading + "\n\n";
+  return markdown.includes(boundary) ? instant : null;
 }
 
 /** Verify recorded offsets against the renderer's literal boundaries.
@@ -183,7 +193,7 @@ export async function buildEvidenceDerivative(
     `# ${title || "Evidence"}`, "", "## Provenance", "",
     `Requested URL: ${requestedUrl === null ? "Unknown" : inlineText(requestedUrl, "Requested URL")}`,
     `Saved URL: ${inlineText(finalUrl, "Saved URL")}`,
-    `Captured at: ${new Date(capturedAtMs).toISOString()}`, "",
+    captureLabel + new Date(capturedAtMs).toISOString(), "",
     extractedTextHeading, "",
   ];
   const startByte = Buffer.byteLength(lines.join("\n")) + 1;

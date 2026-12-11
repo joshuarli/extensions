@@ -124,7 +124,7 @@ describe("dl research and the MCP stdio peer", () => {
     const listed = await mcp.listTools(undefined, shortDeadline);
     expect(record(["schema"], 0)).toEqual(listed);
     expect(listed.tools.map((tool) => tool.name)).toEqual([
-      "init", "status", "import-search", "read-search", "ingest-onefile", "reindex", "query",
+      "init", "status", "import-search", "read-search", "ingest-onefile", "reindex", "record-publication-date", "query",
       "read", "claim", "verify", "export", "fetch", "search",
     ]);
     const init = listed.tools.find((tool) => tool.name === "init")!;
@@ -149,6 +149,19 @@ describe("dl research and the MCP stdio peer", () => {
     expect(validExport({ directory: "packet", writeViews: true }).valid).toBe(true);
     expect(validExport({ directory: "packet", writeViews: false }).valid).toBe(false);
     expect(validExport({ directory: "packet", writeViews: "true" }).valid).toBe(false);
+    const annotation = listed.tools.find((tool) => tool.name === "record-publication-date")!;
+    const query = listed.tools.find((tool) => tool.name === "query")!;
+    expect(annotation.annotations?.readOnlyHint).toBe(false);
+    expect(query.annotations?.readOnlyHint).toBe(true);
+    for (const tool of [annotation, query]) {
+      const valid = validatorFor(tool.inputSchema);
+      const examples = Schema.decodeUnknownSync(Schema.Array(Schema.Unknown))(tool.inputSchema["examples"]);
+      expect(examples.length).toBeGreaterThan(0);
+      for (const example of examples) expect(valid(example).valid).toBe(true);
+    }
+    const validQuery = validatorFor(query.inputSchema);
+    expect(validQuery({ directory: "packet", text: "bzip", publication: {} }).valid).toBe(false);
+    expect(validQuery({ directory: "packet", text: "bzip", publication: { from: "2001-04-01", extra: true } }).valid).toBe(false);
   });
 
   it("runs the documented init and status examples across both transports", async () => {

@@ -46,16 +46,24 @@ Successful results use `ok: true`.
    `startByte`, `endByte`, and `passage` into each reference. Add
    `relation: "supports"` or `relation: "opposes"` based on the passage in
    context. `rawSha256` identifies the original bytes. The second hash and
-   range identify the derivative. Keep event, publication, and retrieval
-   dates distinct. Send `eventDate: null` when the event is undated. The
-   current public query schema has no date bounds.
+   range identify the derivative. Send `eventDate: null` when the topic
+   event is undated. For a source-asserted publication day, pass
+   `revisionId`, `publicationDate`, and the complete labeled line's
+   `evidence: {derivativeId, startByte, endByte}` to
+   `record-publication-date`. Use the locator from the same raw revision.
+   Leave ambiguous or missing publication dates unknown. Use
+   `publication: {from?, through?}` on `query` for inclusive ISO day bounds,
+   optionally with `sourceId`. Pass nested inputs with CLI `--input-json`.
 5. **Verify and export.** Run `verify` for each material claim. Review whether
    the passage actually supports or opposes it, and inspect origin and copy
-   groups before counting corroboration. Distinct groups do not establish
-   independent authorship. Report contradictions, missing evidence, and
-   semantic judgments that remain open. Use `export` with a claim ID to
-   receive its report and timeline as text. Write down the packet path and
-   the outcome for the next reader.
+   groups before counting corroboration. Treat unknown `copyWitnessCoverage`
+   as unresolved and review editorial independence separately. If
+   `content-copy-indeterminate` occurs, restore the cited receipt before
+   using group counts. Report contradictions and open semantic judgments.
+   Use `export` with a claim ID to receive its report and timeline as text.
+   The timeline shows separate publication, capture, retrieval, and event
+   fields. Retrieval stays unknown for a Onefile with only a capture
+   timestamp. Write down the packet path and outcome for the next reader.
 6. **Resume with changed evidence only.** Use `status`, `read-search`, and
    saved claim IDs to reopen work. Consult recorded raw hashes before
    re-ingesting local artifacts. Acquire new or changed material within the
