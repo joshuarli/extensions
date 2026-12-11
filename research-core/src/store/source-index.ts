@@ -5,6 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { Option, Schema } from "effect";
 import { maxCodePoints, STRICT_FIELDS } from "../contract.ts";
 import {
+  publicationDateFilterSchema, readPublicationDateRecord, verifyPublicationDate,
+  type PublicationDateFilter, type SourcePublicationDate,
+} from "./publication-dates.ts";
+import {
   checkedDirectory, derivativePassage, listSourceDerivatives, maxDerivativePassageBytes,
   readSourceDerivative, sourceDirectory, sourceExtractorSchema, type DerivativePassage, type LoadedDerivative,
 } from "./source-revisions.ts";
@@ -30,6 +34,7 @@ export const sourceIndexQuerySchema = Schema.Struct({
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))),
 });
 const decodeQuery = Schema.decodeUnknownOption(sourceIndexQuerySchema, STRICT_FIELDS);
+const decodePublicationFilter = Schema.decodeUnknownOption(publicationDateFilterSchema, STRICT_FIELDS);
 
 export type SourceIndexQuery = typeof sourceIndexQuerySchema.Type;
 export type SourceIndexResult =
@@ -57,7 +62,9 @@ function* passages(loaded: LoadedDerivative): Generator<DerivativePassage> {
   }
 }
 
-async function* canonicalPassages(packetRoot: string, ids: string[]): AsyncGenerator<DerivativePassage> {
+async function* canonicalPassages(
+  packetRoot: string, ids: string[], inspect?: (loaded: LoadedDerivative) => void,
+): AsyncGenerator<DerivativePassage> {
   let count = 0;
   let rawBytes = 0;
   let textBytes = 0;
@@ -67,6 +74,7 @@ async function* canonicalPassages(packetRoot: string, ids: string[]): AsyncGener
     rawBytes += loaded.source.byteLength;
     textBytes += loaded.derivative.byteLength;
     if (rawBytes > maxRawBytes || textBytes > maxTextBytes) throw new Error("Index corpus exceeds the byte budget");
+    inspect?.(loaded);
     for (const passage of passages(loaded)) {
       if (++count > maxPassages) throw new Error("Index corpus exceeds the passage budget");
       yield passage;
@@ -148,7 +156,7 @@ function exactText(value: unknown, expected: string): boolean {
 }
 
 async function checkCoverage(
-  database: DatabaseSync, root: string, ids: string[], hitIds: string[],
+  database: DatabaseSync, root: string, ids: string[], hitIds: string[], inspect?: (loaded: LoadedDerivative) => void,
 ): Promise<DerivativePassage[]> {
   const rows = database.prepare(`
     SELECT ${coverageColumns},
@@ -160,7 +168,7 @@ async function checkCoverage(
   const verified = new Map<string, DerivativePassage>();
   // Prove the whole row set, even when the search found no hits or reached its limit.
   try {
-    for await (const match of canonicalPassages(root, ids)) {
+    for await (const match of canonicalPassages(root, ids, inspect)) {
       const row = rows.next();
       if (row.done || !exactText(row.value["passageId"], match.passageId) ||
           !exactText(row.value["derivativeId"], match.derivativeId) ||
@@ -184,10 +192,56 @@ async function checkCoverage(
   });
 }
 
+async function filterPublicationDates(
+  directory: string, hits: { passageId: string; revisionId: string }[], bounds: PublicationDateFilter,
+) {
+  const revisions = new Set(hits.map(({ revisionId }) => revisionId));
+  if (revisions.size > maxDerivatives) throw new Error("Too many source revisions to filter");
+  const records = new Map<string, SourcePublicationDate | null>();
+  const unverified = new Map<string, SourcePublicationDate>();
+  for (const id of revisions) {
+    const record = await readPublicationDateRecord(directory, id);
+    records.set(id, record);
+    if (record !== null) {
+      const { derivativeId } = record.evidence;
+      if (unverified.has(derivativeId)) throw new Error("Publication date evidence has conflicting revision identities");
+      unverified.set(derivativeId, record);
+    }
+  }
+
+  const { from, through } = bounds;
+  return {
+    hits: hits.filter(({ revisionId }) => {
+      const date = records.get(revisionId)?.publicationDate;
+      return date !== undefined && (from === undefined || date >= from) && (through === undefined || date <= through);
+    }),
+    inspect(loaded: LoadedDerivative) {
+      const id = loaded.derivative.derivativeId;
+      const record = unverified.get(id);
+      if (record === undefined) return;
+      verifyPublicationDate(record, loaded);
+      unverified.delete(id);
+    },
+    async confirm() {
+      if (unverified.size > 0) throw new Error("Missing canonical publication date evidence");
+      for (const [id, record] of records) {
+        if (JSON.stringify(await readPublicationDateRecord(directory, id)) !== JSON.stringify(record)) {
+          throw new Error("Publication dates changed during query; retry");
+        }
+      }
+    },
+  };
+}
+
 /** Search one read-only SQLite snapshot, with native FTS integrity and independently verified canonical coverage. */
-export async function querySourceIndex(packetRoot: string, input: SourceIndexQuery): Promise<SourceIndexResult> {
+export async function querySourceIndex(
+  packetRoot: string, input: SourceIndexQuery, publicationFilter?: PublicationDateFilter,
+): Promise<SourceIndexResult> {
   const decoded = decodeQuery(input);
   if (Option.isNone(decoded)) throw new Error("Invalid source index query");
+  const dates = publicationFilter === undefined ? undefined : decodePublicationFilter(publicationFilter);
+  if (dates !== undefined && Option.isNone(dates)) throw new Error("Invalid publication date filter");
+  const bounds = dates === undefined ? undefined : { ...dates.value };
   const { text, sourceId = null, revisionId = null, derivativeId = null, extractor, limit = 10 } = decoded.value;
   const name = extractor?.name ?? null;
   const version = extractor?.version ?? null;
@@ -222,18 +276,24 @@ export async function querySourceIndex(packetRoot: string, input: SourceIndexQue
     }
     const phrase = '"' + text.trim().replaceAll('"', '""') + '"';
     const hits = database.prepare(`
-      SELECT CASE WHEN octet_length(passageId) = 64 THEN passageId END AS passageId FROM passages
+      SELECT CASE WHEN octet_length(passageId) = 64 THEN passageId END AS passageId,
+        CASE WHEN octet_length(revisionId) = 64 THEN revisionId END AS revisionId FROM passages
       WHERE passages MATCH ? AND (? IS NULL OR sourceId = ?) AND (? IS NULL OR revisionId = ?)
         AND (? IS NULL OR derivativeId = ?) AND (? IS NULL OR extractorName = ?)
         AND (? IS NULL OR extractorVersion = ?)
       ORDER BY bm25(passages), passageId LIMIT ?
-    `).all(phrase, sourceId, sourceId, revisionId, revisionId, derivativeId, derivativeId, name, name, version, version, limit);
-    const hitIds = hits.map((hit) => {
-      const id = hit["passageId"];
-      if (typeof id !== "string") throw new Error("Invalid source index locator");
-      return id;
+    `).all(phrase, sourceId, sourceId, revisionId, revisionId, derivativeId, derivativeId, name, name, version, version,
+      bounds === undefined ? limit : maxPassages + 1);
+    if (hits.length > maxPassages) throw new Error("Source index exceeds the passage budget");
+    const locators = hits.map(({ passageId, revisionId }) => {
+      if (typeof passageId !== "string" || typeof revisionId !== "string") throw new Error("Invalid source index locator");
+      return { passageId, revisionId };
     });
-    const passages = await checkCoverage(database, root, ids, hitIds);
+    // Filter before the public limit. Dates come from canonical receipts, so the SQLite format stays unchanged.
+    const dated = bounds === undefined ? undefined : await filterPublicationDates(directory, locators, bounds);
+    const hitIds = (dated?.hits ?? locators).slice(0, limit).map(({ passageId }) => passageId);
+    const passages = await checkCoverage(database, root, ids, hitIds, dated?.inspect);
+    await dated?.confirm();
     if (inventoryId(await listSourceDerivatives(directory, maxDerivatives)) !== expectedInventory) {
       return { kind: "index-stale" };
     }
