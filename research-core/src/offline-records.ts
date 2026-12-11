@@ -26,7 +26,7 @@ export function invalidInput(message: string): never {
   throw new OfflineError({ kind: "usage", code: "invalid-input", message });
 }
 
-type Collection = "host-imports" | "captures" | "claims";
+type Collection = "host-imports" | "captures" | "claims" | "content-copies";
 const decodeId = Schema.decodeUnknownSync(RecordId);
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 export const maxReceiptBytes = 2 * 1024 * 1024;

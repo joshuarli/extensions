@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { buildPolyglot, type PolyglotResource } from "../../onefile-core/src/polyglot.ts";
-import { buildEvidenceDerivative, EVIDENCE_DERIVATIVE_LIMITS as limits } from "../src/evidence-derivative.ts";
+import { buildEvidenceDerivative, EVIDENCE_DERIVATIVE_LIMITS as limits, matchesContentCopy } from "../src/evidence-derivative.ts";
 import { ingestOnefileArchive } from "../src/onefile-ingestion.ts";
 
 const png = Buffer.from(
@@ -76,6 +76,22 @@ test("renders supplied text and selected raster pixels while preserving the orig
   assert.equal(encoded.length, endOfPixels + 16);
   assert.deepEqual(artifact.archiveBytes, bytes);
   assert.deepEqual(artifact.localizedMedia[0]?.data, Uint8Array.from(archivedPng));
+  assert(view.contentCopy);
+  assert(matchesContentCopy(Buffer.from(view.markdown), view.contentCopy));
+});
+
+test("includes literal headings in a full-prose witness", async () => {
+  const { artifact } = source([]);
+  const view = await buildEvidenceDerivative(artifact, {
+    title: "## Extracted text",
+    text: "Café notes\n\n## Unresolved at capture\n\nThe gardeners stayed.",
+  });
+  const bytes = Buffer.from(view.markdown);
+  const copy = view.contentCopy;
+  assert(copy);
+  assert(matchesContentCopy(bytes, copy));
+  assert.equal(bytes.subarray(copy.startByte, copy.endByte).toString("utf8"),
+    "Café notes\n\n&#35;&#35; Unresolved at capture\n\nThe gardeners stayed&#46;");
 });
 
 test("treats HTML, Markdown, entity text, and URL-like fields as literal data", async () => {
@@ -113,6 +129,7 @@ test("defers missing, mislabelled, and malformed media without fetching or expos
     "unsupported raster format", "invalid PNG raster or dimensions", "not captured", "not captured",
   ]);
   assert.match(view.markdown, /Extracted text is unavailable/u);
+  assert.equal(view.contentCopy, null);
   assert.match(view.markdown, /Deferred media:/u);
   assert.doesNotMatch(view.markdown, /!\[|https:\/\//u);
 });

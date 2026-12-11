@@ -7,6 +7,7 @@ import { cliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
 import { extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { provenanceUrl, candidateUrl } from "../../research-search/src/url.ts";
 import { hostImportSchema, importHostSearch, type SearchResult } from "../../research-search/src/search.ts";
+import { writeContentCopy } from "./content-copy.ts";
 import { OfflineError, invalidInput, readRecord, sha256, writeRecord } from "./offline-records.ts";
 import { archiveSourceDerivative, archiveSourceRevision, derivativeSchema, readBounded, revisionSchema, sourceDirectory } from "./store/source-revisions.ts";
 
@@ -97,6 +98,7 @@ export async function ingestOffline(directory: string, archive: string, requeste
     unresolvedAtCapture: inert.unresolvedAtCapture, deferredMedia: inert.deferredMedia.length,
   };
   await writeRecord(directory, "captures", derivative.derivativeId, capture);
+  await writeContentCopy(directory, derivative, inert.contentCopy);
   return { revision, derivative, capture };
 }
 

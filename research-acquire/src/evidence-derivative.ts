@@ -31,8 +31,16 @@ export type DecodeEvidencePng = (
 type MediaFailure = "not captured" | "PNG input limit exceeded" | "unsupported raster format" |
   "PNG decoder unavailable" | "invalid PNG raster or dimensions" | "media output limit exceeded" | UnavailableMedia;
 
+/** The full bounded prose as escaped by this renderer, within the canonical Markdown. */
+export interface ContentCopyWitness {
+  contentSha256: string;
+  startByte: number;
+  endByte: number;
+}
+
 export interface EvidenceDerivative {
   markdown: string;
+  contentCopy: ContentCopyWitness | null;
   provenance: EvidenceSource["provenance"];
   media: { path: string; mime: "image/png"; bytes: Uint8Array }[];
   deferredMedia: { entryName: string; reason: MediaFailure }[];
@@ -52,6 +60,10 @@ export const EVIDENCE_DERIVATIVE_LIMITS = Object.freeze({
 });
 
 const limits = EVIDENCE_DERIVATIVE_LIMITS;
+const extractedTextHeading = "## Extracted text";
+const selectedMediaHeading = "## Selected media";
+const unresolvedHeading = "## Unresolved at capture";
+const noText = "Extracted text is unavailable.";
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const pngDecodeLimits = Object.freeze({ maxDimension: limits.maxDimension, maxPixels: limits.maxPixels });
 
@@ -70,6 +82,25 @@ function markdownText(value: string, label: string, maxBytes: number = limits.fi
 
 function inlineText(value: string, label: string): string {
   return markdownText(value, label).replace(/[\n\t]/gu, " ");
+}
+
+/** Verify recorded offsets against the renderer's literal boundaries.
+ * Escaped user fields cannot emit a literal Markdown heading.
+ */
+export function matchesContentCopy(markdown: Buffer, witness: ContentCopyWitness): boolean {
+  const marker = "\n\n" + extractedTextHeading + "\n\n";
+  const heading = markdown.indexOf(marker);
+  if (heading < 0 || markdown.at(-1) !== 10) return false;
+  const startByte = heading + marker.length;
+  const footer = markdown.indexOf("\n\n## ", startByte);
+  const endByte = footer < 0 ? markdown.length - 1 : footer;
+  if (startByte !== witness.startByte || endByte !== witness.endByte || startByte >= endByte) return false;
+  if (footer >= 0 && ![selectedMediaHeading, unresolvedHeading].some((label) =>
+    markdown.toString("utf8", footer + 2, footer + 3 + label.length) === label + "\n")) return false;
+  const body = markdown.subarray(startByte, endByte);
+  const text = body.toString("utf8");
+  return text !== noText && text.trim().length > 0 &&
+    createHash("sha256").update(body).digest("hex") === witness.contentSha256;
 }
 
 function pngChunk(type: string, data: Uint8Array): Buffer {
@@ -151,13 +182,20 @@ export async function buildEvidenceDerivative(
     `Requested URL: ${requestedUrl === null ? "Unknown" : inlineText(requestedUrl, "Requested URL")}`,
     `Saved URL: ${inlineText(finalUrl, "Saved URL")}`,
     `Captured at: ${new Date(capturedAtMs).toISOString()}`, "",
-    "## Extracted text", "", text.trim() ? text : "Extracted text is unavailable.",
+    extractedTextHeading, "",
   ];
+  const startByte = Buffer.byteLength(lines.join("\n")) + 1;
+  const contentCopy = text.trim() ? {
+    contentSha256: createHash("sha256").update(text).digest("hex"),
+    startByte,
+    endByte: startByte + Buffer.byteLength(text),
+  } : null;
+  lines.push(contentCopy === null ? noText : text);
   const media = new Map<string, EvidenceDerivative["media"][number]>();
   const deferredMedia: EvidenceDerivative["deferredMedia"] = [];
   const archived = new Map(source.localizedMedia.map(({ name, data }) => [name, data]));
   let mediaBytes = 0;
-  if (selected.length > 0) lines.push("", "## Selected media");
+  if (selected.length > 0) lines.push("", selectedMediaHeading);
   for (const { entryName, label, alt, unavailable } of selected) {
     const bytes = archived.get(entryName);
     const png = unavailable ?? (bytes === undefined ? "not captured" : await normalizeMedia(bytes, decodePng));
@@ -184,11 +222,11 @@ export async function buildEvidenceDerivative(
 
   const unresolvedAtCapture = source.deferredResources?.length ?? null;
   if (unresolvedAtCapture === null) {
-    lines.push("", "## Unresolved at capture", "", "Unresolved resources were not recorded in the source archive.");
+    lines.push("", unresolvedHeading, "", "Unresolved resources were not recorded in the source archive.");
   } else if (unresolvedAtCapture > 0) {
-    lines.push("", "## Unresolved at capture", "", `${unresolvedAtCapture} resource(s) remain unresolved in the source archive.`);
+    lines.push("", unresolvedHeading, "", `${unresolvedAtCapture} resource(s) remain unresolved in the source archive.`);
   }
   const markdown = lines.join("\n") + "\n";
   if (Buffer.byteLength(markdown) > limits.markdownBytes) throw new RangeError("Markdown exceeds the evidence byte limit");
-  return { markdown, provenance, media: [...media.values()], deferredMedia, unresolvedAtCapture };
+  return { markdown, contentCopy, provenance, media: [...media.values()], deferredMedia, unresolvedAtCapture };
 }
