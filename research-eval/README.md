@@ -35,8 +35,11 @@ snapshot `ce73fe64874a2bc4132b7382b701ece71564ed05` reports two supporting
 copy groups for one author and its mirror. The fixture requires one. The
 text is byte-identical before capture, and the real Onefile wrappers differ
 because they carry different source URLs. The export timeline also leaves
-documented publication and capture dates unknown. Both discrepancies retain
-the **not-qualified** verdict.
+source-labeled publication days unknown. The ingestion receipt and canonical
+derivative retain the original capture timestamp. Retrieval stays unknown
+because the offline fixture supplies no independently observed retrieval
+timestamp. The copy-group and publication discrepancies retain the
+**not-qualified** verdict.
 
 ## Remaining acceptance
 
@@ -49,8 +52,8 @@ query before interpreting empty results.
    the integrated operations using the first four named fixtures. Assert
    actual calls and returned identities, not only expected JSON. `release-date`
    retains author support and chronicle opposition; author and identical mirror
-   count as one origin, not two. `undated` has unknown publication date even
-   though its retrieval date is known. Resolve every citation against its exact
+   count as one origin, not two. `undated` has a known capture timestamp and
+   unknown publication and retrieval dates. Resolve every citation against its exact
    source, raw revision, derivative, digest, half-open byte range and text;
    independently review whether each passage actually supports or opposes the
    claim. Verify the safe output does not execute or embed archived content.
@@ -71,18 +74,50 @@ query before interpreting empty results.
    derivative and unlinked claim; each must fail closed or remain explicitly
    unverified. An ordinary positive control must pass through the same path.
 4. **Review and handoff.** Check safe report and timeline preserve support and
-   opposition, original-versus-mirror identity, all three date meanings and
+   opposition, original-versus-mirror identity, separation of publication,
+   capture, retrieval, and claim-event dates, and
    unresolved semantics. Repeat identical inputs for byte-identical output.
    A blind reviewer checks claims against passages without the bzip scout's
    conclusions. Report capability gaps and actual counts, not a successful
    live pilot.
 
-The same-revision control needs two independently produced text derivatives
-of one raw archive. This replay uses one qualified extraction pair. An
-additional qualified extractor that yields genuinely different text, or a
-reviewed offline derivative input, is needed to complete that control. The
-driver currently compares all available locator results and reports that
-separate prerequisite.
+## Same raw revision control
+
+Run this independently of the mirror and timeline checks:
+
+```sh
+node research-eval/journey.mjs --same-revision
+```
+
+The control first uses the primary `RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC`
+pair. To attempt qualification, supply a second qualified pair as
+`R7_ALTERNATE_DEFUDDLE` and `R7_ALTERNATE_PANDOC` with both paths absolute.
+Set `R7_ALTERNATE_PROVENANCE` to the documented source revision or release
+and build information for that pair. One executable may be shared. The driver
+hashes the actual images independently and compares their combined digest
+with the producer fingerprint returned by each public ingestion call.
+
+Both producers receive the same local Onefile bytes and the same requested
+and saved URL. The extracted prose itself must differ after disregarding
+whitespace. Copying an executable or changing provenance text alone cannot
+qualify the control. The claim keeps both byte-range locators and must verify
+as one supporting group. The unmodified source blob and both locators are
+checked again after removing the input archive and moving the packet. These
+checks use fresh CLI and MCP processes with extractor configuration removed.
+
+Exit 0 qualifies this control only. Missing alternate artifacts, identical
+executable images, or equivalent extracted prose produce a
+`not-qualified` verdict and exit 2. Any available locator checks still run.
+
+The current Cloud lane has the qualified Defuddle source tree at
+`9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and Pandoc 3.1.11.1. The cached
+pre-sidecar Defuddle build at `20c925702085702fc21a143831e49b08b2933d22`
+was used as a text-only historical diagnostic. Both builds returned the same
+extracted-text SHA-256
+`489df7e02e43994fffe57d9afb06aa293b850c76c0c4cc0e1bd16c509f22b4d8`
+and distinct derivative IDs. Both IDs survived a move and resolved as one
+supporting group. The remaining input is a second qualified producer that
+yields demonstrably different prose from the same archive.
 
 This run covers the synthetic offline pilot. The real browser and capture,
 live bzip research, and full R7 gate remain open. The
