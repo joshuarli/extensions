@@ -6,10 +6,15 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
 
 ## Status
 
-- Research prototype: R0 baseline and reconciliation, then the R1 registry. The
-  remote starting ref `e02a17d` contained the plan only. Reuse the existing Onefile,
-  CLI and SQLite seams; unpublished work outside accessible checkouts is not yet
-  verified.
+- R1 [shared registry](https://github.com/joshuarli/extensions/commit/f91576113d1b630d0529c6c9a9e79e3fe1cdaea7)
+  integrated on this campaign after independent Cloud typecheck, five contract
+  tests and 29 Onefile/SQLite seam tests. `init` creates a portable packet;
+  `status` reopened the same ID after moving the packet in a fresh Node process.
+  R2 now derives both transports from this registry. R3–R5 proceed independently.
+- The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
+  R0 run passed 302 tests with two skips and one inherited Instagram timeout;
+  a narrower run reproduced a base64 subprocess timeout on the untouched
+  baseline. Neither timeout was waived or represented as a passing full suite.
 - R0 [owned browser setup](https://github.com/joshuarli/extensions/tree/review/research-cloud-browser)
   verified and staged Helium `0.20.3.1-r6` on Linux x86-64. Cold setup took 14.8 s;
   warm verification took 4.7 s with no download. Tamper checks passed. Actual
