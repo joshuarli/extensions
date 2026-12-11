@@ -36,7 +36,7 @@ export interface EvidenceDerivative {
   provenance: EvidenceSource["provenance"];
   media: { path: string; mime: "image/png"; bytes: Uint8Array }[];
   deferredMedia: { entryName: string; reason: MediaFailure }[];
-  unresolvedAtCapture: number;
+  unresolvedAtCapture: number | null;
 }
 
 export const EVIDENCE_DERIVATIVE_LIMITS = Object.freeze({
@@ -182,8 +182,10 @@ export async function buildEvidenceDerivative(
     lines.push("", `![${alt}](${path})`);
   }
 
-  const unresolvedAtCapture = source.deferredResources.length;
-  if (unresolvedAtCapture > 0) {
+  const unresolvedAtCapture = source.deferredResources?.length ?? null;
+  if (unresolvedAtCapture === null) {
+    lines.push("", "## Unresolved at capture", "", "Unresolved resources were not recorded in the source archive.");
+  } else if (unresolvedAtCapture > 0) {
     lines.push("", "## Unresolved at capture", "", `${unresolvedAtCapture} resource(s) remain unresolved in the source archive.`);
   }
   const markdown = lines.join("\n") + "\n";
