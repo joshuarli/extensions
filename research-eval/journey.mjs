@@ -87,6 +87,36 @@ function packetRoutes(cwd, packet, call, producers = tools) {
   };
 }
 
+async function checkPacketViews(directory, routes, exportTool, claimIds, report) {
+  const readViews = async () => ({
+    report: await readFile(join(directory, "report.md"), "utf8"),
+    timeline: await readFile(join(directory, "timeline.md"), "utf8"),
+  });
+  const input = { writeViews: true };
+  if (exportTool.inputSchema.properties?.writeViews?.type !== "boolean") {
+    const before = await readViews();
+    const result = await routes.both("export", input, 2);
+    assert.equal(result.code, "invalid-input");
+    assert.deepEqual(await readViews(), before);
+    report.verified.push("unavailable packet-view refresh rejects on both routes and preserves the existing view bytes");
+    report.blockers.push("Public export has not exposed packet-wide view refresh.");
+    return;
+  }
+  const views = await routes.cli("export", input);
+  assert.deepEqual(await readViews(), views);
+  // These are generated files in the disposable packet. Start the peer
+  // refresh from missing destinations so it must publish both outputs.
+  await rm(join(directory, "report.md"));
+  await rm(join(directory, "timeline.md"));
+  assert.deepEqual(await routes.mcp("export", input), views);
+  assert.deepEqual(await readViews(), views);
+  for (const id of claimIds) {
+    assert.ok(views.report.includes(`claim="${id}"`), id);
+    assert.ok(views.timeline.includes(`claim="${id}"`), id);
+  }
+  report.verified.push("both routes persist the same packet-wide report and timeline containing the original and resumed claims");
+}
+
 async function publicPacketChecks(root, report, fixture) {
   const discovery = cliRecord(root, ["schema"]);
   assert.ok(Array.isArray(discovery.tools), "CLI schema must contain tools");
@@ -100,7 +130,7 @@ async function publicPacketChecks(root, report, fixture) {
   const missing = required.filter((name) => !report.advertisedOperations.includes(name));
   if (missing.length > 0) {
     report.blockers.push(`Missing public operations: ${missing.join(", ")}`);
-    return;
+    return false;
   }
 
   const question = "What do the synthetic Fenpack sources say about release timing and block checksums?";
@@ -139,8 +169,12 @@ async function publicPacketChecks(root, report, fixture) {
     assert.deepEqual(await call("status", oldPath), missingPacket);
     assert.deepEqual(await readFile(join(destination, "packet", "manifest.json")), manifest);
     report.verified.push("fresh processes reopen the moved packet with identical manifest bytes and reject its old path");
-    await evidence.resume(packetRoutes(destination, packet, call), destination);
+    const routes = packetRoutes(destination, packet, call);
+    const claimIds = await evidence.resume(routes, destination);
+    const exportTool = discovery.tools.find(({ name }) => name === "export");
+    await checkPacketViews(join(destination, packet.directory), routes, exportTool, claimIds, report);
   });
+  return true;
 }
 
 const report = {
@@ -172,7 +206,15 @@ try {
     report.control = "same-raw-revision";
     await sameRevision({ root, fixture, report, primary: tools, cliCall, withPacket });
   } else {
-    await publicPacketChecks(root, report, fixture);
+    if (await publicPacketChecks(root, report, fixture)) {
+      const identityRoot = join(root, "identity");
+      await mkdir(identityRoot);
+      const identity = { verified: [], blockers: [] };
+      report.identity = identity;
+      await sameRevision({ root: identityRoot, fixture, report: identity, primary: tools, cliCall, withPacket });
+      report.verified.push(...identity.verified);
+      report.blockers.push(...identity.blockers);
+    }
   }
   if (!measure && report.blockers.length === 0) report.status = "qualified";
 } catch (error) {
