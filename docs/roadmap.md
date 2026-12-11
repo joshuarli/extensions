@@ -29,8 +29,8 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   research egress.
 - On candidate `da7ebe77d88778f5ce440e3bed8bc22d502689cf`, the author reports
   the normal `pnpm run check` passed 875 tests, skipped two Chromium tests and
-  failed none. The seed fixture fix passed independent focused review; separate
-  parity review is pending. The earlier independent offline Fenpack replay and
+  failed none. The seed fixture fix and parity tests both passed independent
+  focused review. The earlier independent offline Fenpack replay and
   local owned-tool provenance/no-network observation passed. Offline checks are
   green on this candidate only; full R8 and live campaign acceptance remain open.
 - The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
