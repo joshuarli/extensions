@@ -68,7 +68,10 @@ views, use `dl research export --directory packet --write-views` or pass
 operation verifies all published claims and renders both outputs before
 replacing either file. An optional claim ID must exist and does not filter a
 view refresh. The returned report and timeline are the bytes written to
-`report.md` and `timeline.md`.
+`report.md` and `timeline.md`. A refresh exclusively holds the packet's
+`.packet-views.lock` from the first claim read through both replacements.
+Concurrent CLI or MCP refreshes receive `views-busy`. Return-only exports do
+not require the guard.
 
 Both destinations must be missing, original packet templates, or previously
 generated verified views. A symlink or unrelated content is refused. If
@@ -76,7 +79,11 @@ evidence fails verification, export leaves the existing views and canonical
 records intact. File replacements are atomic individually. An interruption
 between replacements can leave views from different refreshes. If the second
 replacement fails, export reports `views-partial`. Regenerate both views
-from the canonical packet after resolving the destination issue.
+from the canonical packet after resolving the destination issue. If a writer
+was interrupted and left its guard, first confirm no refresh is active.
+Then remove the abandoned `.packet-views.lock` and run the refresh again.
+The guard coordinates research export writers. Keep manual moves and edits
+outside an active refresh.
 
 Capture completeness remains unknown. An unrecorded unresolved-resource
 count is `null`; a recorded empty list is zero. This registry path preserves

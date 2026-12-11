@@ -4,7 +4,7 @@ import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
 import { EVIDENCE_LIMITS, verifyEvidence, type EvidenceSource, type VerifiedClaim } from "./evidence/verify.ts";
 import { DateOnly, Digest, line, listRecordIds, OfflineError, readRecord, RecordId, sha256, writeRecord } from "./offline-records.ts";
-import { publishPacketViews } from "./packet-views.ts";
+import { writePacketViews } from "./packet-views.ts";
 import { maxDerivativeBytes, maxDerivativePassageBytes, readSourceDerivative, sourceExtractorSchema } from "./store/source-revisions.ts";
 
 const byteOffset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxDerivativeBytes }));
@@ -134,22 +134,22 @@ export async function exportClaim(directory: string, id: string): Promise<typeof
 }
 
 export async function exportPacketViews(directory: string, id?: string): Promise<typeof Report.Type> {
-  const ids = await listRecordIds(directory, "claims", EVIDENCE_LIMITS.claims).catch(() => badEvidence(
-    "The packet claim inventory could not be read within its limits.",
-  ));
-  if (id !== undefined && !ids.includes(id)) throw new OfflineError({ kind: "execution", code: "record-not-found",
-    message: "Select an existing claim ID or omit the ID for packet views." });
-  const claims: ClaimInput[] = [];
-  let references = 0;
-  for (const claimId of ids) {
-    const claim = await loadClaim(directory, claimId).catch(() => badEvidence(
-      "A stored claim could not be read or validated.",
+  return writePacketViews(directory, async (root) => {
+    const ids = await listRecordIds(root, "claims", EVIDENCE_LIMITS.claims).catch(() => badEvidence(
+      "The packet claim inventory could not be read within its limits.",
     ));
-    references += claim.references.length;
-    if (references > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
-    claims.push(claim);
-  }
-  const rendered = await renderClaims(directory, claims);
-  await publishPacketViews(directory, rendered);
-  return rendered;
+    if (id !== undefined && !ids.includes(id)) throw new OfflineError({ kind: "execution", code: "record-not-found",
+      message: "Select an existing claim ID or omit the ID for packet views." });
+    const claims: ClaimInput[] = [];
+    let references = 0;
+    for (const claimId of ids) {
+      const claim = await loadClaim(root, claimId).catch(() => badEvidence(
+        "A stored claim could not be read or validated.",
+      ));
+      references += claim.references.length;
+      if (references > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
+      claims.push(claim);
+    }
+    return renderClaims(root, claims);
+  });
 }

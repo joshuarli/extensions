@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { VERIFIED_VIEW_HEADER } from "../src/evidence/render.ts";
 import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT, createPacket } from "../src/packet.ts";
-import { publishPacketViews } from "../src/packet-views.ts";
+import { PACKET_VIEW_GUARD, writePacketViews } from "../src/packet-views.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -25,15 +25,18 @@ it("reports a partial update after the first rename and can regenerate both view
       if (destination === join(packet, PACKET_LAYOUT.timeline)) throw new Error("Injected second rename failure");
       await real.rename(source, destination);
     });
-    await expect(publishPacketViews(packet, views)).rejects.toMatchObject({ failure: { code: "views-partial" } });
+    await expect(writePacketViews(packet, async () => views)).rejects.toMatchObject({ failure: { code: "views-partial" } });
     await expect(readFile(join(packet, PACKET_LAYOUT.report), "utf8")).resolves.toBe(views.report);
     await expect(readFile(join(packet, PACKET_LAYOUT.timeline), "utf8")).resolves.toBe(INITIAL_PACKET_VIEWS[PACKET_LAYOUT.timeline]);
-    expect((await readdir(packet)).filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
+    const entries = await readdir(packet);
+    expect(entries).not.toContain(PACKET_VIEW_GUARD);
+    expect(entries.filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
 
     vi.mocked(rename).mockImplementation(real.rename);
-    await publishPacketViews(packet, views);
+    await writePacketViews(packet, async () => views);
     await expect(readFile(join(packet, PACKET_LAYOUT.report), "utf8")).resolves.toBe(views.report);
     await expect(readFile(join(packet, PACKET_LAYOUT.timeline), "utf8")).resolves.toBe(views.timeline);
+    expect(await readdir(packet)).not.toContain(PACKET_VIEW_GUARD);
   } finally {
     vi.mocked(rename).mockImplementation(real.rename);
     await rm(root, { recursive: true, force: true });

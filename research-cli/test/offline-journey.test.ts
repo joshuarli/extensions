@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
+import { existsSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -33,9 +34,10 @@ function object(input: unknown): Record<string, unknown> {
 async function journey(root: string, env: Record<string, string>, prove: (tools: {
   cli: (name: string, input: object, exit?: number) => Promise<unknown>;
   cliFlags: (name: string, args: string[], exit?: number) => Promise<unknown>;
+  observeCli: (name: string, args: string[]) => Promise<{ code: unknown; outcome: Record<string, unknown> }>;
   mcp: (name: string, input: Record<string, unknown>, error?: boolean) => Promise<unknown>;
   restart: () => Promise<void>;
-}) => Promise<void>) {
+}) => Promise<void>, serverPreload?: string) {
   const diagnostics: string[] = [];
   const protocol: Error[] = [];
   let client: Client | undefined;
@@ -45,13 +47,14 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
     client = new Client({ name: "offline-research-replay", version: "1.0.0" });
     client.onerror = (error) => { protocol.push(error); };
     const transport = new StdioClientTransport({
-      command: process.execPath, args: [server], cwd: root, stderr: "pipe", env: { HOME: root, ...env },
+      command: process.execPath, args: serverPreload ? ["--import", serverPreload, server] : [server],
+      cwd: root, stderr: "pipe", env: { HOME: root, ...env },
     });
     transport.stderr?.on("data", (chunk: Buffer) => { diagnostics.push(chunk.toString()); });
     await client.connect(transport, deadline);
   }
 
-  async function cliFlags(name: string, args: string[], exit = 0) {
+  async function observeCli(name: string, args: string[]) {
     const { stdout, stderr, code } = await run(process.execPath, [cli, "research", name, ...args], {
       cwd: root, env: { HOME: root, ...env }, ...deadline,
     }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }), (error: unknown) => {
@@ -59,13 +62,18 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
       if (typeof failure["stdout"] !== "string" || typeof failure["stderr"] !== "string") throw error;
       return { stdout: failure["stdout"], stderr: failure["stderr"], code: failure["code"] };
     });
-    expect(code).toBe(exit);
-    if (exit === 0) expect(stderr).toBe("");
+    if (code === 0) expect(stderr).toBe("");
     else expect(stderr).toMatch(/^dl research[^\n]*: /);
     const lines = stdout.trimEnd().split("\n");
     expect(lines).toHaveLength(1);
     const outcome = object(JSON.parse(lines[0]!));
-    expect(outcome["ok"]).toBe(exit === 0);
+    expect(outcome["ok"]).toBe(code === 0);
+    return { code, outcome };
+  }
+
+  async function cliFlags(name: string, args: string[], exit = 0) {
+    const { code, outcome } = await observeCli(name, args);
+    expect(code).toBe(exit);
     return outcome[exit === 0 ? "result" : "error"];
   }
 
@@ -74,6 +82,7 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
     await prove({
       cli: (name, input, exit) => cliFlags(name, ["--input-json", JSON.stringify(input)], exit),
       cliFlags,
+      observeCli,
       mcp: async (name, input, error = false) => {
         if (client === undefined) throw new Error("MCP client is unavailable");
         const result = await client.callTool({ name, arguments: input }, undefined, deadline);
@@ -359,8 +368,132 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
       expect(await tools.cliFlags("export", ["--directory", moved, "--write-views"], 1)).toEqual(failure);
       expect(await viewContents(moved)).toEqual(refreshed);
       expect(await canonicalSnapshot(moved)).toEqual(corrupted);
-      expect((await readdir(moved)).filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
+      const entries = await readdir(moved);
+      expect(entries).not.toContain(".packet-views.lock");
+      expect(entries.filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
     });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+function waitForFile(path: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const watcher = watch(dirname(path), check);
+    const timeout = setTimeout(() => finish(new Error("The export did not reach the rename barrier.")), 10_000);
+    function finish(error?: Error) {
+      clearTimeout(timeout);
+      watcher.close();
+      if (error) reject(error);
+      else resolve();
+    }
+    function check() {
+      if (existsSync(path)) finish();
+    }
+    watcher.once("error", finish);
+    check();
+  });
+}
+
+it("serializes overlapping stdio MCP and CLI refreshes around a canonical claim change", { timeout: 60_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-view-writers-"));
+  const directory = join(root, "packet");
+  const ready = join(root, "first-at-timeline");
+  const release = join(root, "release-first");
+  const preload = join(root, "pause-timeline.mjs");
+  const guard = join(directory, ".packet-views.lock");
+  const request = { directory, writeViews: true };
+  const flags = ["--directory", directory, "--write-views"];
+  const secondId = "second-generation";
+  try {
+    // Pause only the real MCP process, and only inside its first timeline rename.
+    await writeFile(preload, `
+      import { existsSync, watch } from "node:fs";
+      import fs from "node:fs/promises";
+      import { syncBuiltinESMExports } from "node:module";
+      const rename = fs.rename;
+      let paused = false;
+      fs.rename = async (source, destination) => {
+        if (!paused && destination === ${JSON.stringify(join(directory, PACKET_LAYOUT.timeline))}) {
+          paused = true;
+          await fs.writeFile(${JSON.stringify(ready)}, "");
+          await new Promise((resolve, reject) => {
+            const watcher = watch(${JSON.stringify(root)}, check);
+            const timer = setTimeout(() => finish(new Error("The test did not release the rename barrier.")), 15000);
+            function finish(error) {
+              clearTimeout(timer);
+              watcher.close();
+              if (error) reject(error); else resolve();
+            }
+            function check() {
+              if (existsSync(${JSON.stringify(release)})) finish();
+            }
+            watcher.once("error", finish);
+            check();
+          });
+        }
+        return rename(source, destination);
+      };
+      syncBuiltinESMExports();
+    `);
+    await journey(root, {}, async (tools) => {
+      await tools.cli("init", { directory, question: "What did the witnesses see?" });
+      const source = await seedPassage(directory, "views-race", "The witness reported a visible signal.");
+      const locator = { directory, derivativeId: source.derivativeId, startByte: 0, endByte: source.byteLength };
+      const reference = citation(Schema.decodeUnknownSync(Passage)(await tools.mcp("read", locator)), "supports");
+      const claim = { directory, id: "first-generation", text: "The first claim.", eventDate: null, references: [reference] };
+      await tools.cli("claim", claim);
+
+      const firstRefresh = tools.mcp("export", request).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      let contender;
+      try {
+        await waitForFile(ready);
+        await tools.cli("claim", { ...claim, id: secondId, text: "The later claim." });
+        contender = await tools.observeCli("export", flags);
+      } finally {
+        await writeFile(release, "");
+        await firstRefresh;
+      }
+
+      const first = await firstRefresh;
+      if (!first.ok) throw first.error;
+      const afterFirst = await viewContents(directory);
+      if (contender.code === 0) {
+        const marker = `claim="${secondId}"`;
+        throw new Error(`Both writers returned success. Second claim in final report: ${afterFirst.report.includes(marker)}; in final timeline: ${afterFirst.timeline.includes(marker)}.`);
+      }
+      expect(contender).toMatchObject({ code: 1, outcome: { ok: false, error: { code: "views-busy" } } });
+      expect(afterFirst).toEqual(first.value);
+      expect(afterFirst.report).not.toContain(secondId);
+      expect(await readdir(directory)).not.toContain(".packet-views.lock");
+
+      const second = Schema.decodeUnknownSync(Report)(await tools.cliFlags("export", flags));
+      expect(second.report).toContain(`claim="${secondId}"`);
+      expect(second.timeline).toContain(`claim="${secondId}"`);
+      expect(await viewContents(directory)).toEqual(second);
+      expect(await readdir(directory)).not.toContain(".packet-views.lock");
+
+      // A guard left by a dead writer is indistinguishable from a live one.
+      await writeFile(guard, "", { flag: "wx" });
+      const stale = await tools.mcp("export", request, true);
+      expect(stale).toMatchObject({
+        code: "views-busy",
+        message: expect.stringContaining("only after confirming no writer is active"),
+      });
+      expect(await tools.cliFlags("export", flags, 1)).toEqual(stale);
+      expect(await readFile(guard, "utf8")).toBe("");
+      expect(await viewContents(directory)).toEqual(second);
+      expect(await tools.mcp("export", { directory, id: secondId })).toMatchObject({
+        report: expect.stringContaining(`claim="${secondId}"`),
+      });
+      // The test created this abandoned guard and knows no writer holds it.
+      await unlink(guard);
+      expect(await tools.mcp("export", request)).toEqual(second);
+      expect(await readdir(directory)).not.toContain(".packet-views.lock");
+    }, preload);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

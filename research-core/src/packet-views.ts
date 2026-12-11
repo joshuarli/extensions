@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { lstat, open, rename, unlink } from "node:fs/promises";
+import { lstat, open, rename, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { MAX_VIEW_BYTES, VERIFIED_VIEW_HEADER } from "./evidence/render.ts";
 import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT, PacketError } from "./packet.ts";
 import { checkedDirectory, readBounded, sourceDirectory } from "./store/source-revisions.ts";
 
+export const PACKET_VIEW_GUARD = ".packet-views.lock";
+const guardBusy = `Packet view refresh is busy. If a writer exited without releasing the guard, remove ${PACKET_VIEW_GUARD} only after confirming no writer is active.`;
 const header = Buffer.from(VERIFIED_VIEW_HEADER);
 
 async function checkDestination(path: string, template: string): Promise<Buffer | null> {
@@ -30,9 +32,50 @@ function sameContent(before: Buffer | null, after: Buffer | null): boolean {
   return before === null || after === null ? before === after : before.equals(after);
 }
 
-/** Both views have already been rendered from verified canonical evidence. */
-export async function publishPacketViews(directory: string, rendered: { report: string; timeline: string }): Promise<void> {
+type RenderedViews = { report: string; timeline: string };
+
+async function confirmGuard(path: string, guard: FileHandle): Promise<void> {
+  const held = await guard.stat();
+  const current = await lstat(path).catch(() => null);
+  if (current?.dev !== held.dev || current.ino !== held.ino) throw new PacketError("views-busy", guardBusy);
+}
+
+/** Serialize canonical reads and both view replacements for writers using this packet. */
+export async function writePacketViews(
+  directory: string, render: (root: string) => Promise<RenderedViews>,
+): Promise<RenderedViews> {
   const root = dirname(await sourceDirectory(directory));
+  const path = join(root, PACKET_VIEW_GUARD);
+  const guard = await open(path, "wx", 0o600).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+      throw new PacketError("views-busy", guardBusy);
+    }
+    throw error;
+  });
+  let published = false;
+  try {
+    const rendered = await render(root);
+    await confirmGuard(path, guard);
+    await publishPacketViews(root, rendered);
+    published = true;
+    return rendered;
+  } finally {
+    try {
+      try {
+        await confirmGuard(path, guard);
+        await unlink(path);
+      } finally {
+        await guard.close();
+      }
+    } catch {
+      // Preserve a verification or partial-publication error. A leftover guard remains busy.
+      if (published) throw new PacketError("view-write-failed",
+        `Both views were replaced, but guard release could not be confirmed. Remove a leftover ${PACKET_VIEW_GUARD} only after confirming no writer is active.`);
+    }
+  }
+}
+
+async function publishPacketViews(root: string, rendered: RenderedViews): Promise<void> {
   const views = (["report", "timeline"] as const).map((key) => {
     const name = PACKET_LAYOUT[key];
     return { name, destination: join(root, name), bytes: Buffer.from(rendered[key]), template: INITIAL_PACKET_VIEWS[name] };
