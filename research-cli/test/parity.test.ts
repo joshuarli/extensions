@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   MAX_DIRECTORY_LENGTH, MAX_QUESTION_LENGTH, PacketDirectorySchema, ResearchQuestionSchema,
 } from "../../research-core/src/contract.ts";
+import { createPacket } from "../../research-core/src/packet.ts";
 
 const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
 const server = fileURLToPath(new URL("../../research-mcp/src/stdio.ts", import.meta.url));
@@ -172,12 +173,16 @@ describe("dl research and the MCP stdio peer", () => {
     expect(validQueryOutput({ ok: true, result: { kind: "index-missing", publicationCoverage: coverage } }).valid).toBe(false);
   });
 
-  it("runs the documented init and status examples across both transports", async () => {
+  it("creates through the documented CLI init and reopens through MCP", async () => {
     const mcp = await connect();
     const original = record(["--json", "init", "--input-json", JSON.stringify({ directory: "packet", question })], 0);
     expect(original).toMatchObject({ ok: true, result: { question, version: 1, packetId: expect.any(String) } });
     expect(await call(mcp, "status", { directory: "packet" })).toEqual(original);
-    expect(record(["status", "--input-json", '{"directory":"packet"}'], 0)).toEqual(original);
+  });
+
+  it("runs the documented CLI JSON status example against a saved packet", async () => {
+    const packet = await createPacket(join(directory, "packet"), question);
+    expect(record(["status", "--input-json", '{"directory":"packet"}'], 0)).toEqual({ ok: true, result: packet });
   });
 
   it("creates through MCP and reopens through CLI with field options", async () => {
