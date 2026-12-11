@@ -34,7 +34,7 @@ for (const [layout, build] of [["appended", buildPolyglot], ["inline", buildInli
     const expected = build(request).fileBytes;
     const input = Buffer.from(expected);
     const result = ingestOnefileArchive(input, requestedUrl);
-    assert(result.ok, result.ok ? undefined : result.message);
+    if (!result.ok) assert.fail(result.message);
     input.fill(0);
     assert.deepEqual(result.value.archiveBytes, expected);
     assert.deepEqual(result.value.provenance, { requestedUrl, finalUrl, capturedAtMs });

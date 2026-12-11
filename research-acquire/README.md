@@ -19,6 +19,13 @@ separate qualification.
 
 ## Replay
 
+With the repository's frozen Node/pnpm setup, the scoped static checks are:
+
+```sh
+pnpm exec tsrs --noEmit -p research-acquire/tsconfig.json
+pnpm exec oxlint --type-aware --threads=1 --tsconfig research-acquire/tsconfig.json research-acquire
+```
+
 Use Node 24, a local Pandoc with `--sandbox` support, and a trusted Sharp
 installation. The last two are qualification helpers supplied by the caller.
 Build from a clean detached Defuddle checkout at
