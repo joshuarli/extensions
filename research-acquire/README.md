@@ -1,4 +1,6 @@
-# Offline Onefile evidence
+# Offline acquisition evidence
+
+## Onefile
 
 Pass appended Onefile bytes and a trusted local Defuddle executor to
 `extractOnefileEvidence`. The executor gets a copy and returns a plain-text
@@ -14,10 +16,10 @@ sidecars, unmatched bytes, unsupported raster formats, and invalid PNGs. Capture
 failures remain separately recorded even when Defuddle removes the corresponding
 elements. Defuddle deduplicates identical sidecars; the adapter uses the first
 matching archive entry as its label. Inline ZIP Onefile remains supported by
-ingestion alone. PDF, live capture, registry wiring, and persistence have
-separate qualification.
+ingestion alone. Live capture, registry wiring, and persistence have separate
+qualification.
 
-## Replay
+### Onefile replay
 
 Use Node 24, a local Pandoc with `--sandbox` support, and a trusted Sharp
 installation. The last two are qualification helpers supplied by the caller.
@@ -54,3 +56,45 @@ with writes limited to the private run directories and cleanup complete.
 It showed zero IPv4/IPv6 socket calls. Pandoc attempted local Unix NSS socket
 lookups that returned `ENOENT`. Without the four `R3_*` inputs, the suite
 skips the real process test and runs the in-process controls.
+
+## PDF
+
+`extractPdfEvidence` accepts local bytes. For bounded inputs it returns an owned
+copy, its SHA-256, the pinned extractor identity, and an extraction outcome.
+Inputs larger than 8 MiB stay with the caller. Text is limited to 64 pages and
+64 KiB of UTF-8, including page separators. Locator page numbers are one-based.
+Byte ranges are half-open offsets in the combined UTF-8 text, excluding
+separators. Use the page number to locate the original PDF page.
+
+The worker reads through pypdf's strict reader. It distinguishes a missing
+final EOF marker, unsupported header or encryption, budget limits, and parser
+failure. Parser warnings fail the extraction. An `image-only` outcome means
+there is no extractable text and a direct raster paint was detected on every
+page. Other textless results are `no-text`. Raster pixels and embedded actions
+are left untouched. PDF bytes and extracted text remain source data.
+
+### PDF replay
+
+Run `node --test research-acquire/test/pdf-evidence.test.ts` on the managed
+Linux x86-64 Cloud runtime. The extractor is bundled CPython 3.12.14 with
+pypdf 6.21.4. Its installed source pin is
+`b94ab71fd0e7d30d63b7c9a995cc06af016ef5e4736ad6f753b4112813c50ec1`.
+The worker hashes sorted pypdf `.py` paths and contents before import and
+starts with a private empty bytecode path. There is no package install.
+
+The committed fixtures are synthetic. `pdf-text.pdf` includes a Unicode
+character across the locator checks and a synthetic document JavaScript
+action. Its SHA-256 is
+`68fc7de3e781103eca630ef98a592d2fe2bfc476b53dde622b887c4c2319a997`.
+`pdf-image-only.pdf` contains a synthetic raster and hashes to
+`11eb7b00cd29741e46ebfc13227d65b4a1b6c0e2050e3a02da5d0fb29dfd4eb8`.
+
+The path uses fixed command arguments and pipes. Setpriv installs a kernel
+seccomp filter before Python starts. The worker has a five-second wall
+deadline, CPU and address-space limits, and a Python audit policy for its
+filesystem access. A trace on this worker confirmed the filter was installed,
+zero worker socket calls, and a single scratch filter write per worker. Node
+used local Unix socket pairs for child stdio. A bad source hash was rejected
+before import, and an encrypted synthetic PDF returned `unsupported`.
+Bubblewrap cannot set up its UID map here and Landlock returns `ENOSYS`.
+Admission of hostile downloads needs an independent filesystem sandbox.
