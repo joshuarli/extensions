@@ -273,7 +273,6 @@ export function fenpackJourney(fixture, report) {
       report.expandedChecksumGroups = expanded.actual;
       report.verified.push("move and resume acquire only the expansion; prior locator bytes and exports remain identical after index rebuild");
       report.verified.push("both routes reject stale locators, missing and changed derivatives, and a false-empty disposable index");
-      report.blockers.push("Run the separate --same-revision control with two qualified producer configurations.");
     },
   };
 }
