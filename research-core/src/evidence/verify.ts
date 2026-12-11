@@ -21,8 +21,10 @@ export type EvidenceReference = {
 };
 export type EvidenceClaim = { id: string; references: readonly EvidenceReference[] };
 export type EvidenceInput = { sources: readonly EvidenceSource[]; claims: readonly EvidenceClaim[] };
-/** A trusted identity check may also provide the digest from a verified content-copy record. */
-export type EvidenceIdentity = boolean | { contentSha256: string };
+/** A trusted identity check can provide a verified content digest or forward
+ * an indeterminate read to prevent the verifier from issuing group counts.
+ */
+export type EvidenceIdentity = boolean | { contentSha256: string } | { kind: "indeterminate" };
 export type VerifiedClaim = {
   id: string;
   semanticReview: "unreviewed";
@@ -66,7 +68,9 @@ export function verifyEvidence(input: EvidenceInput, sha256: (bytes: Uint8Array)
     try {
       const identity = verifyIdentity({ ...entry.source, bytes: Uint8Array.from(entry.bytes) });
       if (identity !== true) {
-        if (!identity || typeof identity.contentSha256 !== "string" || !hashPattern.test(identity.contentSha256)) {
+        if (!identity || typeof identity !== "object") return fail("invalid-identity", id);
+        if ("kind" in identity && identity.kind === "indeterminate") return fail("content-copy-indeterminate", id);
+        if (!("contentSha256" in identity) || typeof identity.contentSha256 !== "string" || !hashPattern.test(identity.contentSha256)) {
           return fail("invalid-identity", id);
         }
         entry.contentSha256 = identity.contentSha256;

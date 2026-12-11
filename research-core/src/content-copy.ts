@@ -3,35 +3,85 @@ import { matchesContentCopy, type ContentCopyWitness } from "../../research-acqu
 import { Digest, readRecord, writeRecord } from "./offline-records.ts";
 import type { LoadedDerivative, SourceDerivative } from "./store/source-revisions.ts";
 
-const ContentCopyRecord = Schema.Struct({
-  version: Schema.Literal(1),
+const bindingFields = {
   sourceId: Digest,
   revisionId: Digest,
   rawSha256: Digest,
   derivativeId: Digest,
   sha256: Digest,
+};
+const witnessFields = {
   contentSha256: Digest,
   startByte: Schema.Int,
   endByte: Schema.Int,
-});
+};
+const captureFields = {
+  requestedUrl: Schema.NullOr(Schema.String),
+  finalUrl: Schema.String,
+  capturedAtMs: Schema.Int,
+  completeness: Schema.Literal("unknown"),
+  unresolvedAtCapture: Schema.NullOr(Schema.Int),
+  deferredMedia: Schema.Int,
+};
+// Keep the public ingest response at v1. The private stored capture can carry its own proof.
+export const CaptureReceipt = Schema.Struct({ version: Schema.Literal(1), ...captureFields });
+const StoredCapture = Schema.Union([
+  CaptureReceipt,
+  Schema.Struct({
+    version: Schema.Literal(2), ...captureFields, ...bindingFields,
+    contentCopy: Schema.NullOr(Schema.Struct(witnessFields)),
+  }),
+]);
+const PrototypeCopy = Schema.Struct({ version: Schema.Literal(1), ...bindingFields, ...witnessFields });
 
-/** Called by production ingestion with the witness emitted alongside the archived derivative. */
-export async function writeContentCopy(directory: string, derivative: SourceDerivative, witness: ContentCopyWitness | null): Promise<void> {
-  if (witness === null) return;
+function binding(derivative: SourceDerivative) {
   const { sourceId, revisionId, rawSha256, derivativeId, sha256 } = derivative;
-  await writeRecord(directory, "content-copies", derivativeId, {
-    version: 1, sourceId, revisionId, rawSha256, derivativeId, sha256, ...witness,
-  });
+  return { sourceId, revisionId, rawSha256, derivativeId, sha256 };
 }
 
-/** Only pass a canonical load from readSourceDerivative. Older or conflicting records
- * contribute no content-copy witness and keep their existing citation identities.
- */
-export async function readContentCopy(directory: string, { derivative, bytes }: LoadedDerivative): Promise<string | null> {
-  if (derivative.extractor.name !== "defuddle-pandoc") return null;
+function isBound(record: ReturnType<typeof binding>, derivative: SourceDerivative): boolean {
   const { sourceId, revisionId, rawSha256, derivativeId, sha256 } = derivative;
-  const record = await readRecord(directory, "content-copies", derivativeId, ContentCopyRecord).catch(() => null);
-  if (record === null || record.sourceId !== sourceId || record.revisionId !== revisionId || record.rawSha256 !== rawSha256 ||
-      record.derivativeId !== derivativeId || record.sha256 !== sha256 || !matchesContentCopy(bytes, record)) return null;
+  return record.sourceId === sourceId && record.revisionId === revisionId && record.rawSha256 === rawSha256 &&
+    record.derivativeId === derivativeId && record.sha256 === sha256;
+}
+
+/** New captures publish their evidence together in one immutable record.
+ * A v1 replay must keep the old receipt byte-for-byte at its existing key.
+ */
+export async function writeCaptureReceipt(
+  directory: string, derivative: SourceDerivative, capture: typeof CaptureReceipt.Type, witness: ContentCopyWitness | null,
+): Promise<void> {
+  const id = derivative.derivativeId;
+  const existing = await readRecord(directory, "captures", id, StoredCapture);
+  const record = existing?.version === 1 ? capture : { ...capture, version: 2, ...binding(derivative), contentCopy: witness };
+  await writeRecord(directory, "captures", id, record);
+}
+
+type Indeterminate = {
+  kind: "indeterminate";
+  reason: "capture-missing" | "capture-unreadable" | "capture-mismatch" | "witness-unreadable" | "witness-mismatch";
+};
+export type ContentCopyRead = string | null | Indeterminate;
+const indeterminate = (reason: Indeterminate["reason"]): Indeterminate => ({ kind: "indeterminate", reason });
+
+/** Only pass a canonical load from readSourceDerivative. An indeterminate result
+ * must block grouping. A v1 receipt with no sidecar has unknown copy status:
+ * v1 cannot tell whether it ever had a witness.
+ */
+export async function readContentCopy(directory: string, { derivative, source, bytes }: LoadedDerivative): Promise<ContentCopyRead> {
+  if (derivative.extractor.name !== "defuddle-pandoc") return null;
+  const id = derivative.derivativeId;
+  const capture = await readRecord(directory, "captures", id, StoredCapture).catch(() => indeterminate("capture-unreadable"));
+  if (capture === null) return indeterminate("capture-missing");
+  if ("kind" in capture) return capture;
+  if (capture.finalUrl !== source.sourceUrl) return indeterminate("capture-mismatch");
+  if (capture.version === 2) {
+    if (!isBound(capture, derivative)) return indeterminate("capture-mismatch");
+    if (!matchesContentCopy(bytes, capture.contentCopy)) return indeterminate("witness-mismatch");
+    return capture.contentCopy?.contentSha256 ?? null;
+  }
+  const record = await readRecord(directory, "content-copies", id, PrototypeCopy).catch(() => indeterminate("witness-unreadable"));
+  if (record === null || "kind" in record) return record;
+  if (!isBound(record, derivative) || !matchesContentCopy(bytes, record)) return indeterminate("witness-mismatch");
   return record.contentSha256;
 }
