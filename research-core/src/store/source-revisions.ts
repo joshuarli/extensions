@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, mkdir, open, realpath, unlink, type FileHandle } from "node:fs/promises";
+import { link, mkdir, open, opendir, realpath, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
 import { PacketDirectorySchema, STRICT_FIELDS } from "../contract.ts";
 import { openPacket, PACKET_LAYOUT } from "../packet.ts";
 
 export const maxSourceBytes = 32 * 1024 * 1024;
+export const maxDerivativeBytes = 4 * 1024 * 1024;
+export const maxDerivativePassageBytes = 4096;
 const maxUrlBytes = 4096;
 const maxRecordBytes = 2 * maxUrlBytes;
 const maxPassageBytes = 8192;
@@ -68,7 +70,7 @@ function describe(url: string, sha256: string, byteLength: number): SourceRevisi
   return { version: 1, sourceId, sourceUrl: url, revisionId, sha256, byteLength };
 }
 
-function encodeRevision(revision: SourceRevision): Buffer {
+function encodeRecord(revision: SourceRevision | SourceDerivative): Buffer {
   return Buffer.from(JSON.stringify(revision) + "\n");
 }
 
@@ -76,7 +78,7 @@ function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-async function checkedDirectory(path: string, sync = false): Promise<void> {
+export async function checkedDirectory(path: string, sync = false): Promise<void> {
   const file = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
     if (sync) await file.sync();
@@ -85,7 +87,7 @@ async function checkedDirectory(path: string, sync = false): Promise<void> {
   }
 }
 
-async function sourceDirectory(packetRoot: string): Promise<string> {
+export async function sourceDirectory(packetRoot: string): Promise<string> {
   const root = resolve(decodePacketDirectory(packetRoot));
   if (root !== await realpath(root)) throw new Error("Packet path must resolve without symlinks");
   await openPacket(root);
@@ -178,7 +180,7 @@ export async function archiveSourceRevision(packetRoot: string, input: ArchiveSo
   await ensureDirectory(blobs);
   await ensureDirectory(revisions);
   await publish(join(blobs, sha256), bytes, maxSourceBytes);
-  await publish(join(revisions, revision.revisionId + ".json"), encodeRevision(revision), maxRecordBytes);
+  await publish(join(revisions, revision.revisionId + ".json"), encodeRecord(revision), maxRecordBytes);
   return revision;
 }
 
@@ -203,7 +205,7 @@ export async function readSourceRevision(packetRoot: string, revisionId: string)
   const revision = decodeRevision(json);
   const url = sourceUrl(revision.sourceUrl);
   const expected = describe(url, digest(revision.sha256), revision.byteLength);
-  if (revisionId !== expected.revisionId || !record.equals(encodeRevision(expected)) ||
+  if (revisionId !== expected.revisionId || !record.equals(encodeRecord(expected)) ||
       !Number.isSafeInteger(revision.byteLength) || revision.byteLength < 0 || revision.byteLength > maxSourceBytes) {
     throw new Error("Invalid immutable source revision");
   }
@@ -234,4 +236,153 @@ export async function readSourcePassage(packetRoot: string, range: PassageRange)
   const text = utf8.decode(source.bytes.subarray(startByte, endByte));
   const passageId = hash("research-passage-v1\0" + revisionId + ":" + startByte + ":" + endByte);
   return { passageId, range: { revisionId, startByte, endByte }, text };
+}
+
+export const sourceExtractorSchema = Schema.Struct({
+  name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u)),
+  version: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$/u)),
+});
+const derivativeSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  derivativeId: Schema.String,
+  sourceId: Schema.String,
+  revisionId: Schema.String,
+  rawSha256: Schema.String,
+  sha256: Schema.String,
+  byteLength: Schema.Number,
+  extractor: sourceExtractorSchema,
+});
+const decodeDerivative = Schema.decodeUnknownSync(derivativeSchema, STRICT_FIELDS);
+const decodeExtractor = Schema.decodeUnknownSync(sourceExtractorSchema, STRICT_FIELDS);
+
+export type SourceDerivative = typeof derivativeSchema.Type;
+export type ArchiveDerivative = {
+  revisionId: string;
+  rawSha256: string;
+  expectedSha256: string;
+  extractor: SourceDerivative["extractor"];
+  bytes: Uint8Array;
+};
+export type LoadedDerivative = { derivative: SourceDerivative; source: SourceRevision; bytes: Buffer };
+export type DerivativeRange = { derivativeId: string; startByte: number; endByte: number };
+
+function describeDerivative(
+  source: SourceRevision, sha256: string, byteLength: number, extractor: SourceDerivative["extractor"],
+): SourceDerivative {
+  const { sourceId, revisionId, sha256: rawSha256 } = source;
+  const { name, version } = extractor;
+  const derivativeId = hash("research-derivative-v1\0" + JSON.stringify([revisionId, rawSha256, name, version, sha256]));
+  return { version: 1, derivativeId, sourceId, revisionId, rawSha256, sha256, byteLength, extractor: { name, version } };
+}
+
+function checkTextDerivative(bytes: Buffer): void {
+  if (bytes.length === 0 || bytes.includes(0) || utf8.decode(bytes).trim().length === 0) {
+    throw new Error("Expected nonempty UTF-8 derivative text without NUL bytes");
+  }
+}
+
+/** The acquisition caller supplies extractor identity and the checksums for its raw input and emitted text. */
+export async function archiveSourceDerivative(packetRoot: string, input: ArchiveDerivative): Promise<SourceDerivative> {
+  const { revisionId, rawSha256, expectedSha256 } = input;
+  digest(revisionId);
+  digest(rawSha256);
+  const { name, version } = decodeExtractor(input.extractor);
+  if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > maxDerivativeBytes) {
+    throw new Error("Derivative bytes exceed the text limit or are not bytes");
+  }
+  const bytes = Buffer.from(input.bytes);
+  const sha256 = hash(bytes);
+  if (digest(expectedSha256) !== sha256) throw new Error("Derivative digest mismatch");
+  checkTextDerivative(bytes);
+
+  const stored = await readSourceRevision(packetRoot, revisionId);
+  if (stored === null || stored.revision.sha256 !== rawSha256) throw new Error("Derivative raw revision mismatch");
+  const derivative = describeDerivative(stored.revision, sha256, bytes.length, { name, version });
+  const directory = await sourceDirectory(packetRoot);
+  const derivatives = join(directory, "derivatives");
+  await ensureDirectory(derivatives);
+  await publish(join(directory, "blobs", sha256), bytes, maxSourceBytes);
+  await publish(join(derivatives, derivative.derivativeId + ".json"), encodeRecord(derivative), maxRecordBytes);
+  return derivative;
+}
+
+/** Recheck the exact raw bytes, extractor binding and derivative bytes before admitting any quote. */
+export async function readSourceDerivative(packetRoot: string, derivativeId: string): Promise<LoadedDerivative | null> {
+  digest(derivativeId);
+  const directory = await sourceDirectory(packetRoot);
+  const derivatives = join(directory, "derivatives");
+  try {
+    await checkedDirectory(derivatives);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return null;
+    throw error;
+  }
+  const record = await readBounded(join(derivatives, derivativeId + ".json"), maxRecordBytes);
+  if (record === null) return null;
+  const json: unknown = JSON.parse(utf8.decode(record));
+  const derivative = decodeDerivative(json);
+  const { revisionId, sha256, byteLength, extractor } = derivative;
+  digest(sha256);
+  if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > maxDerivativeBytes) {
+    throw new Error("Invalid text derivative size");
+  }
+  const stored = await readSourceRevision(packetRoot, revisionId);
+  if (stored === null) throw new Error("Missing raw revision for text derivative");
+  const expected = describeDerivative(stored.revision, sha256, byteLength, extractor);
+  if (expected.derivativeId !== derivativeId || !record.equals(encodeRecord(expected))) {
+    throw new Error("Invalid immutable text derivative");
+  }
+  const bytes = await readBounded(join(directory, "blobs", sha256), byteLength);
+  if (bytes === null || bytes.length !== byteLength || hash(bytes) !== sha256) {
+    throw new Error("Missing or corrupt derivative bytes");
+  }
+  checkTextDerivative(bytes);
+  return { derivative, source: stored.revision, bytes };
+}
+
+export type DerivativePassage = ReturnType<typeof derivativePassage>;
+
+/** Offsets and sha256 describe extracted text. revisionId and rawSha256 still identify the archived input. */
+export function derivativePassage(loaded: LoadedDerivative, startByte: number, endByte: number) {
+  if (!Number.isSafeInteger(startByte) || !Number.isSafeInteger(endByte) ||
+      startByte < 0 || endByte <= startByte || endByte > loaded.bytes.length ||
+      endByte - startByte > maxDerivativePassageBytes) {
+    throw new Error("Invalid derivative passage byte range");
+  }
+  const { derivativeId, sourceId, revisionId, rawSha256, sha256, extractor } = loaded.derivative;
+  const passage = utf8.decode(loaded.bytes.subarray(startByte, endByte));
+  const passageId = hash("research-derivative-passage-v1\0" + derivativeId + ":" + startByte + ":" + endByte);
+  return { passageId, derivativeId, sourceId, sourceUrl: loaded.source.sourceUrl, revisionId,
+    rawSha256, sha256, extractor, startByte, endByte, passage };
+}
+
+/** Resolve canonical identity and bytes so evidence callers can compare the full result with a stored citation. */
+export async function readSourceDerivativePassage(
+  packetRoot: string, range: DerivativeRange,
+): Promise<DerivativePassage | null> {
+  const loaded = await readSourceDerivative(packetRoot, range.derivativeId);
+  return loaded === null ? null : derivativePassage(loaded, range.startByte, range.endByte);
+}
+
+/** Enumerate published derivative records. An interrupted staging file is never canonical. */
+export async function listSourceDerivatives(directory: string, maximum: number): Promise<string[]> {
+  const path = join(directory, "derivatives");
+  const ids: string[] = [];
+  let entries;
+  try {
+    await checkedDirectory(path);
+    entries = await opendir(path);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return ids;
+    throw error;
+  }
+  let scanned = 0;
+  for await (const entry of entries) {
+    if (++scanned > 2 * maximum) throw new Error("Derivative directory exceeds the index limit");
+    if (entry.name.startsWith(".staged-")) continue;
+    if (!entry.isFile() || !entry.name.endsWith(".json")) throw new Error("Invalid derivative directory entry");
+    ids.push(digest(entry.name.slice(0, -5)));
+    if (ids.length > maximum) throw new Error("Too many derivatives to index");
+  }
+  return ids.sort();
 }
