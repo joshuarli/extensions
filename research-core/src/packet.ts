@@ -14,6 +14,11 @@ export const PACKET_LAYOUT = {
   timeline: "timeline.md",
 } as const;
 
+export const INITIAL_PACKET_VIEWS = {
+  [PACKET_LAYOUT.report]: "# Report\n\nResearch has not started.\n",
+  [PACKET_LAYOUT.timeline]: "# Timeline\n\nNo events have been recorded.\n",
+} as const;
+
 export const PACKET_VERSION = 1;
 export const MAX_MANIFEST_BYTES = 16_384;
 
@@ -66,8 +71,7 @@ export async function createPacket(directory: string, question: string): Promise
   };
   const files = [
     [PACKET_LAYOUT.readme, "# Research packet\n\nSee manifest.json for the question and packet ID.\n"],
-    [PACKET_LAYOUT.report, "# Report\n\nResearch has not started.\n"],
-    [PACKET_LAYOUT.timeline, "# Timeline\n\nNo events have been recorded.\n"],
+    ...Object.entries(INITIAL_PACKET_VIEWS),
     [PACKET_LAYOUT.claims, ""],
   ] as const;
   await mkdir(join(root, PACKET_LAYOUT.sources), { mode: 0o700 });

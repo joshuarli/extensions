@@ -3,7 +3,8 @@ import { provenanceUrl } from "../../research-search/src/url.ts";
 import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
 import { EVIDENCE_LIMITS, verifyEvidence, type EvidenceSource, type VerifiedClaim } from "./evidence/verify.ts";
-import { DateOnly, Digest, line, OfflineError, readRecord, RecordId, sha256, writeRecord } from "./offline-records.ts";
+import { DateOnly, Digest, line, listRecordIds, OfflineError, readRecord, RecordId, sha256, writeRecord } from "./offline-records.ts";
+import { publishPacketViews } from "./packet-views.ts";
 import { maxDerivativeBytes, maxDerivativePassageBytes, readSourceDerivative, sourceExtractorSchema } from "./store/source-revisions.ts";
 
 const byteOffset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxDerivativeBytes }));
@@ -50,12 +51,15 @@ export function checkPassageProvenance(passage: typeof Passage.Type): typeof Pas
   return { ...passage, sourceUrl };
 }
 
-async function verify(directory: string, claim: ClaimInput) {
+async function verify(directory: string, claims: readonly ClaimInput[]) {
   const sources = new Map<string, EvidenceSource>();
   const dates = new Map<string, RevisionDates>();
+  const references = claims.flatMap((claim) => claim.references);
+  if (references.length > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
   let bytes = 0;
-  for (const { derivativeId } of claim.references) {
+  for (const { derivativeId } of references) {
     if (sources.has(derivativeId)) continue;
+    if (sources.size === EVIDENCE_LIMITS.sources) badEvidence("The claims exceed the derivative limit.");
     const loaded = await readSourceDerivative(directory, derivativeId).catch(() => badEvidence(
       "A cited revision or derivative is missing, corrupt, or no longer matches its recorded identity.",
     ));
@@ -78,7 +82,7 @@ async function verify(directory: string, claim: ClaimInput) {
   }
 
   // Every source in this closed map was checked against the canonical R4 records and blobs.
-  const verification = verifyEvidence({ sources: [...sources.values()], claims: [claim] }, sha256, (source) => {
+  const verification = verifyEvidence({ sources: [...sources.values()], claims }, sha256, (source) => {
     const checked = sources.get(source.derivativeId);
     return checked !== undefined && checked.sourceId === source.sourceId &&
       checked.revisionId === source.revisionId && checked.rawSha256 === source.rawSha256 &&
@@ -94,33 +98,58 @@ function summarize(row: VerifiedClaim): typeof Verified.Type {
 }
 
 export async function saveClaim(directory: string, claim: ClaimInput): Promise<typeof Verified.Type> {
-  const { verification } = await verify(directory, claim);
+  const { verification } = await verify(directory, [claim]);
   const row = verification.claims[0];
   if (row === undefined) badEvidence("No claim was verified.");
   await writeRecord(directory, "claims", claim.id, { version: 1, ...claim });
   return summarize(row);
 }
 
-async function resumeClaim(directory: string, id: string) {
+async function loadClaim(directory: string, id: string): Promise<ClaimInput> {
   const receipt = await readRecord(directory, "claims", id, ClaimReceipt);
   if (receipt === null) throw new OfflineError({ kind: "execution", code: "record-not-found",
     message: "Select an existing claim ID." });
   if (receipt.id !== id) badEvidence("The stored claim does not match its ID.");
-  return { receipt, ...await verify(directory, receipt) };
+  return receipt;
 }
 
 export async function verifyClaim(directory: string, id: string): Promise<typeof Verified.Type> {
-  const { verification } = await resumeClaim(directory, id);
+  const { verification } = await verify(directory, [await loadClaim(directory, id)]);
   const row = verification.claims[0];
   if (row === undefined) badEvidence("No claim was verified.");
   return summarize(row);
 }
 
-export async function exportClaim(directory: string, id: string): Promise<typeof Report.Type> {
-  const { receipt: { text, eventDate }, verification, dates } = await resumeClaim(directory, id);
-  const claim: ClaimDescription = { id, text, eventDate };
-  const rendered = renderEvidence({ verification, claims: [claim], revisions: dates });
+async function renderClaims(directory: string, claims: readonly ClaimInput[]): Promise<typeof Report.Type> {
+  const { verification, dates } = await verify(directory, claims);
+  const descriptions: ClaimDescription[] = claims.map(({ id, text, eventDate }) => ({ id, text, eventDate }));
+  const rendered = renderEvidence({ verification, claims: descriptions, revisions: dates });
   if (!rendered.ok) badEvidence(`Could not render verified evidence (${rendered.reason}).`);
   const { report, timeline } = rendered;
   return { report, timeline };
+}
+
+export async function exportClaim(directory: string, id: string): Promise<typeof Report.Type> {
+  return renderClaims(directory, [await loadClaim(directory, id)]);
+}
+
+export async function exportPacketViews(directory: string, id?: string): Promise<typeof Report.Type> {
+  const ids = await listRecordIds(directory, "claims", EVIDENCE_LIMITS.claims).catch(() => badEvidence(
+    "The packet claim inventory could not be read within its limits.",
+  ));
+  if (id !== undefined && !ids.includes(id)) throw new OfflineError({ kind: "execution", code: "record-not-found",
+    message: "Select an existing claim ID or omit the ID for packet views." });
+  const claims: ClaimInput[] = [];
+  let references = 0;
+  for (const claimId of ids) {
+    const claim = await loadClaim(directory, claimId).catch(() => badEvidence(
+      "A stored claim could not be read or validated.",
+    ));
+    references += claim.references.length;
+    if (references > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
+    claims.push(claim);
+  }
+  const rendered = await renderClaims(directory, claims);
+  await publishPacketViews(directory, rendered);
+  return rendered;
 }

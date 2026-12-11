@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { expect, it } from "vitest";
 import { buildStoredZip } from "../../onefile-core/src/zip.ts";
 import { IngestResult } from "../../research-core/src/offline-acquire.ts";
 import { Passage, Report } from "../../research-core/src/offline-evidence.ts";
+import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT } from "../../research-core/src/packet.ts";
+import { archiveSourceDerivative, archiveSourceRevision } from "../../research-core/src/store/source-revisions.ts";
 
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
@@ -30,6 +32,7 @@ function object(input: unknown): Record<string, unknown> {
 
 async function journey(root: string, env: Record<string, string>, prove: (tools: {
   cli: (name: string, input: object, exit?: number) => Promise<unknown>;
+  cliFlags: (name: string, args: string[], exit?: number) => Promise<unknown>;
   mcp: (name: string, input: Record<string, unknown>, error?: boolean) => Promise<unknown>;
   restart: () => Promise<void>;
 }) => Promise<void>) {
@@ -48,26 +51,29 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
     await client.connect(transport, deadline);
   }
 
+  async function cliFlags(name: string, args: string[], exit = 0) {
+    const { stdout, stderr, code } = await run(process.execPath, [cli, "research", name, ...args], {
+      cwd: root, env: { HOME: root, ...env }, ...deadline,
+    }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }), (error: unknown) => {
+      const failure = object(error);
+      if (typeof failure["stdout"] !== "string" || typeof failure["stderr"] !== "string") throw error;
+      return { stdout: failure["stdout"], stderr: failure["stderr"], code: failure["code"] };
+    });
+    expect(code).toBe(exit);
+    if (exit === 0) expect(stderr).toBe("");
+    else expect(stderr).toMatch(/^dl research[^\n]*: /);
+    const lines = stdout.trimEnd().split("\n");
+    expect(lines).toHaveLength(1);
+    const outcome = object(JSON.parse(lines[0]!));
+    expect(outcome["ok"]).toBe(exit === 0);
+    return outcome[exit === 0 ? "result" : "error"];
+  }
+
   try {
     await restart();
     await prove({
-      cli: async (name, input, exit = 0) => {
-        const { stdout, stderr, code } = await run(process.execPath, [cli, "research", name, "--input-json", JSON.stringify(input)], {
-          cwd: root, env: { HOME: root, ...env }, ...deadline,
-        }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }), (error: unknown) => {
-          const failure = object(error);
-          if (typeof failure["stdout"] !== "string" || typeof failure["stderr"] !== "string") throw error;
-          return { stdout: failure["stdout"], stderr: failure["stderr"], code: failure["code"] };
-        });
-        expect(code).toBe(exit);
-        if (exit === 0) expect(stderr).toBe("");
-        else expect(stderr).toMatch(/^dl research[^\n]*: /);
-        const lines = stdout.trimEnd().split("\n");
-        expect(lines).toHaveLength(1);
-        const outcome = object(JSON.parse(lines[0]!));
-        expect(outcome["ok"]).toBe(exit === 0);
-        return outcome[exit === 0 ? "result" : "error"];
-      },
+      cli: (name, input, exit) => cliFlags(name, ["--input-json", JSON.stringify(input)], exit),
+      cliFlags,
       mcp: async (name, input, error = false) => {
         if (client === undefined) throw new Error("MCP client is unavailable");
         const result = await client.callTool({ name, arguments: input }, undefined, deadline);
@@ -222,6 +228,138 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       await writeFile(join(directory, "sources", "blobs", opposing.derivative.sha256), "tampered");
       expect(await tools.mcp("verify", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
       expect(await tools.mcp("export", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+async function seedPassage(directory: string, name: string, text: string) {
+  const bytes = Buffer.from(text);
+  const revision = await archiveSourceRevision(directory, {
+    sourceUrl: `https://example.com/${name}`, bytes: Buffer.from(`Raw fixture: ${text}`),
+  });
+  return archiveSourceDerivative(directory, {
+    revisionId: revision.revisionId, rawSha256: revision.sha256, bytes,
+    expectedSha256: createHash("sha256").update(bytes).digest("hex"), extractor: { name: "view-test", version: "1" },
+  });
+}
+
+async function viewContents(directory: string) {
+  return {
+    report: await readFile(join(directory, PACKET_LAYOUT.report), "utf8"),
+    timeline: await readFile(join(directory, PACKET_LAYOUT.timeline), "utf8"),
+  };
+}
+
+async function canonicalSnapshot(directory: string) {
+  const digestFile = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
+  const files = new Map<string, string>();
+  for (const name of [PACKET_LAYOUT.manifest, PACKET_LAYOUT.claims]) {
+    files.set(name, await digestFile(join(directory, name)));
+  }
+  const sourceRoot = join(directory, PACKET_LAYOUT.sources);
+  for (const entry of await readdir(sourceRoot, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const path = join(entry.parentPath, entry.name);
+      files.set(path.slice(directory.length + 1), await digestFile(path));
+    }
+  }
+  return files;
+}
+
+it("refreshes packet views over CLI and MCP, then preserves them if a later claim is corrupt", { timeout: 60_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-packet-views-"));
+  const original = join(root, "packet");
+  const moved = join(root, "moved");
+  const firstId = "older";
+  const secondId = "later";
+  try {
+    await journey(root, {}, async (tools) => {
+      const packet = await tools.cli("init", { directory: original, question: "Do the sources agree?" });
+      expect(await viewContents(original)).toEqual({
+        report: INITIAL_PACKET_VIEWS[PACKET_LAYOUT.report], timeline: INITIAL_PACKET_VIEWS[PACKET_LAYOUT.timeline],
+      });
+      const supports = await seedPassage(original, "support", "The original source supports the statement.");
+      const opposes = await seedPassage(original, "oppose", "A separate source opposes the statement.");
+      const extra = await seedPassage(original, "later-source", "A later record supports another claim.");
+      const readCitation = async (derivative: typeof supports, relation: "supports" | "opposes") => {
+        const locator = { directory: original, derivativeId: derivative.derivativeId, startByte: 0, endByte: derivative.byteLength };
+        return citation(Schema.decodeUnknownSync(Passage)(await tools.mcp("read", locator)), relation);
+      };
+      const first = {
+        directory: original, id: firstId, text: "The initial claim is contested.", eventDate: "2024-02-29",
+        references: [await readCitation(supports, "supports"), await readCitation(opposes, "opposes")],
+      };
+      expect(await tools.mcp("claim", first)).toMatchObject({ supportingGroups: 1, opposingGroups: 1 });
+      const before = await viewContents(original);
+      const returned = Schema.decodeUnknownSync(Report)(await tools.cli("export", { directory: original, id: firstId }));
+      expect(await tools.mcp("export", { directory: original, id: firstId, writeViews: false })).toEqual(returned);
+      expect(await tools.mcp("export", { directory: original, writeViews: false }, true))
+        .toMatchObject({ kind: "usage", code: "invalid-input" });
+      expect(await tools.cliFlags("export", ["--input-json", JSON.stringify({ directory: original }), "--write-views"], 2))
+        .toMatchObject({ kind: "usage", code: "invalid-input" });
+      expect(await viewContents(original)).toEqual(before);
+
+      const firstPublished = await tools.cliFlags("export", ["--directory", original, "--write-views"]);
+      expect(firstPublished).toEqual(returned);
+      expect(await viewContents(original)).toEqual(returned);
+
+      const second = {
+        directory: original, id: secondId, text: "A later record provides another witness.", eventDate: "2025-09-01",
+        references: [await readCitation(extra, "supports")],
+      };
+      expect(await tools.cli("claim", second)).toMatchObject({ supportingGroups: 1 });
+      expect(await viewContents(original)).toEqual(returned);
+      const canonical = await canonicalSnapshot(original);
+
+      const refreshed = Schema.decodeUnknownSync(Report)(await tools.mcp("export", {
+        directory: original, id: firstId, writeViews: true,
+      }));
+      expect(refreshed.report).toContain(`claim="${firstId}"`);
+      expect(refreshed.report).toContain(`claim="${secondId}"`);
+      expect(refreshed.report).toContain("relation=supports");
+      expect(refreshed.report).toContain("relation=opposes");
+      expect(refreshed.timeline).toContain("event=2024-02-29");
+      expect(refreshed.timeline).toContain("event=2025-09-01");
+      expect(refreshed.timeline.indexOf("event=2024-02-29")).toBeLessThan(refreshed.timeline.indexOf("event=2025-09-01"));
+      expect(await viewContents(original)).toEqual(refreshed);
+      expect(await canonicalSnapshot(original)).toEqual(canonical);
+
+      await rename(original, moved);
+      await tools.restart();
+      expect(await tools.mcp("status", { directory: moved })).toEqual(packet);
+      expect(await tools.cliFlags("export", ["--directory", moved, "--write-views"])).toEqual(refreshed);
+      expect(await viewContents(moved)).toEqual(refreshed);
+      expect(await canonicalSnapshot(moved)).toEqual(canonical);
+
+      const timelinePath = join(moved, PACKET_LAYOUT.timeline);
+      await writeFile(timelinePath, "User-authored notes.\n");
+      expect(await tools.mcp("export", { directory: moved, writeViews: true }, true))
+        .toMatchObject({ kind: "execution", code: "view-protected" });
+      expect(await viewContents(moved)).toEqual({ report: refreshed.report, timeline: "User-authored notes.\n" });
+
+      const outsidePath = join(root, "unrelated.md");
+      await writeFile(outsidePath, "Outside the packet.\n");
+      await unlink(timelinePath);
+      await symlink(outsidePath, timelinePath);
+      expect(await tools.cliFlags("export", ["--directory", moved, "--write-views"], 1))
+        .toMatchObject({ kind: "execution", code: "view-protected" });
+      expect(await readFile(outsidePath, "utf8")).toBe("Outside the packet.\n");
+      expect(await readFile(join(moved, PACKET_LAYOUT.report), "utf8")).toBe(refreshed.report);
+      await unlink(timelinePath);
+      await writeFile(timelinePath, refreshed.timeline);
+
+      // The original claim can still render. A full refresh must check the later claim too.
+      await writeFile(join(moved, PACKET_LAYOUT.sources, "blobs", extra.sha256), "tampered");
+      const corrupted = await canonicalSnapshot(moved);
+      expect(await tools.mcp("export", { directory: moved, id: firstId })).toEqual(returned);
+      const failure = await tools.mcp("export", { directory: moved, writeViews: true }, true);
+      expect(failure).toMatchObject({ kind: "execution", code: "evidence-invalid" });
+      expect(await tools.cliFlags("export", ["--directory", moved, "--write-views"], 1)).toEqual(failure);
+      expect(await viewContents(moved)).toEqual(refreshed);
+      expect(await canonicalSnapshot(moved)).toEqual(corrupted);
+      expect((await readdir(moved)).filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

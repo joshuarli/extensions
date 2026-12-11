@@ -37,7 +37,7 @@ path is accepted as a research operation argument.
 | `reindex`, `query` | Rebuild the disposable index and query it. An empty `complete` result means no match. Rebuild for `index-missing` or `index-stale`. |
 | `read` | Resolve a derivative ID and UTF-8 byte range to the exact canonical passage. |
 | `claim`, `verify` | Save or recheck a claim with exact supporting and opposing passage references. |
-| `export` | Return deterministic report and timeline text for a verified claim ID. |
+| `export` | Return text for one verified claim ID, or explicitly refresh both packet views from all verified claims. |
 | `search`, `fetch` | Return a typed capability error on this deployment. Live provider execution, browser capture and public PDF extraction require separate qualification. |
 
 ```sh
@@ -59,9 +59,24 @@ require semantic review. A copy group is a conservative grouping heuristic.
 The same input can be replayed safely under its existing import or claim ID.
 Use a new ID to record a changed batch or claim. The packet retains immutable
 records under `sources/host-imports`, `sources/captures`, and
-`sources/claims`. The initial `claims.jsonl` remains reserved. `export`
-returns text for the selected claim without writing the report or timeline
-templates.
+`sources/claims`. The initial `claims.jsonl` remains reserved.
+
+`dl research export --directory packet --id history` returns the selected
+claim's report and timeline without writing files. To regenerate packet-wide
+views, use `dl research export --directory packet --write-views` or pass
+`{"directory":"packet","writeViews":true}` to MCP. With writes enabled, the
+operation verifies all published claims and renders both outputs before
+replacing either file. An optional claim ID must exist and does not filter a
+view refresh. The returned report and timeline are the bytes written to
+`report.md` and `timeline.md`.
+
+Both destinations must be missing, original packet templates, or previously
+generated verified views. A symlink or unrelated content is refused. If
+evidence fails verification, export leaves the existing views and canonical
+records intact. File replacements are atomic individually. An interruption
+between replacements can leave views from different refreshes. If the second
+replacement fails, export reports `views-partial`. Regenerate both views
+from the canonical packet after resolving the destination issue.
 
 Capture completeness remains unknown. An unrecorded unresolved-resource
 count is `null`; a recorded empty list is zero. This registry path preserves

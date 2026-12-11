@@ -2,8 +2,8 @@ import { Effect, Schema } from "effect";
 import { MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { hostImportSchema, MAX_IMPORT_SIZE } from "../../research-search/src/search.ts";
 import { IngestResult, ImportResult, ingestOffline, readHostSearch, saveHostSearch } from "./offline-acquire.ts";
-import { Claim, Passage, Range, Report, Verified, checkPassageProvenance, exportClaim, saveClaim, verifyClaim } from "./offline-evidence.ts";
-import { line, OfflineError, RecordId } from "./offline-records.ts";
+import { Claim, Passage, Range, Report, Verified, checkPassageProvenance, exportClaim, exportPacketViews, saveClaim, verifyClaim } from "./offline-evidence.ts";
+import { invalidInput as rejectInput, line, OfflineError, RecordId } from "./offline-records.ts";
 import { querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
 import { readSourceDerivativePassage } from "./store/source-revisions.ts";
 import {
@@ -78,6 +78,16 @@ function packetEffect<T>(action: () => Promise<T>): Effect.Effect<T, ResearchErr
 const Directory = { directory: PacketDirectorySchema };
 const DirectoryInput = Schema.Struct(Directory);
 const ByClaim = Schema.Struct({ ...Directory, id: RecordId });
+const ExportInput = Schema.Struct({
+  ...Directory,
+  id: Schema.optionalKey(RecordId),
+  writeViews: Schema.optionalKey(Schema.Boolean.annotate({ description: "Replace both generated packet views from all verified claims." })),
+}).check(Schema.makeFilter((input) => input.id !== undefined || input.writeViews === true, {
+  toJsonSchema: () => ({ anyOf: [
+    { required: ["id"] },
+    { required: ["writeViews"], properties: { writeViews: { const: true } } },
+  ] }),
+}));
 const exampleDirectory = { directory: "packet" };
 const exampleDigest = "a".repeat(64);
 const queryOutput = Schema.Union([
@@ -206,13 +216,17 @@ export const researchOperations = [
   }),
   defineResearchOperation({
     id: "export",
-    description: "Return a deterministic verified claim report and timeline for offline viewing.",
-    input: ByClaim,
+    description: "Return one verified claim by ID, or opt in to refresh both packet views from all verified claims.",
+    input: ExportInput,
     output: Report,
-    effect: "read",
+    effect: "write",
     limits: {},
-    examples: [{ ...exampleDirectory, id: "history" }],
-    handler: ({ directory, id }) => packetEffect(() => exportClaim(directory, id)),
+    examples: [{ ...exampleDirectory, id: "history" }, { ...exampleDirectory, writeViews: true }],
+    handler: ({ directory, id, writeViews }) => packetEffect(() => {
+      if (writeViews) return exportPacketViews(directory, id);
+      if (id === undefined) rejectInput("Supply a claim ID for return-only export.");
+      return exportClaim(directory, id);
+    }),
   }),
   defineResearchOperation({
     id: "fetch",

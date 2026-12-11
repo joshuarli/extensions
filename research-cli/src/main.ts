@@ -18,6 +18,14 @@ function stringOptions(operation: Operation) {
   return Object.entries(operation.inputSchema.properties ?? {}).filter(([, schema]) => schema["type"] === "string");
 }
 
+function booleanOptions(operation: Operation) {
+  return Object.entries(operation.inputSchema.properties ?? {})
+    .filter(([, schema]) => schema["type"] === "boolean")
+    .map(([field, schema]) => ({
+      field, flag: field.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase()), schema,
+    }));
+}
+
 function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -32,9 +40,13 @@ function operationHelp(operation: Operation): string {
     ].filter(Boolean);
     return `    --${option} <string>  ${[required.has(option) ? "required" : "optional", ...limits].join(", ")}`;
   });
+  const flags = booleanOptions(operation).map(({ flag, schema }) => {
+    const description = schema["description"];
+    return `    --${flag}  ${typeof description === "string" ? description : "Set to true."}`;
+  });
   const examples = inputSchema.examples.map((input) =>
     `    dl research ${name} --input-json ${quote(JSON.stringify(input))}`);
-  return [`  ${name}  ${description}`, ...options, ...examples].join("\n");
+  return [`  ${name}  ${description}`, ...options, ...flags, ...examples].join("\n");
 }
 
 function printHelp(operations: readonly Operation[], includeSchema: boolean): number {
@@ -63,14 +75,18 @@ function printHelp(operations: readonly Operation[], includeSchema: boolean): nu
 
 function parseInput(operation: Operation | undefined, argv: readonly string[]): unknown {
   const fields = operation === undefined ? [] : stringOptions(operation).map(([option]) => option);
-  const { values } = parseCliArgs(argv, {
+  const booleans = operation === undefined ? [] : booleanOptions(operation);
+  const { values, flags } = parseCliArgs(argv, {
     values: operation === undefined ? [] : [...fields, "input-json"],
-    flags: ["json"],
+    flags: ["json", ...booleans.map(({ flag }) => flag)],
     maxPositionals: 0,
   });
+  const enabled = booleans.filter(({ flag }) => flags.has(flag));
   const raw = values.get("input-json");
-  if (raw === undefined) return Object.fromEntries(values);
-  if (values.size !== 1) throw new UsageError("Use either --input-json or the field options.");
+  if (raw === undefined) {
+    return { ...Object.fromEntries(values), ...Object.fromEntries(enabled.map(({ field }) => [field, true])) };
+  }
+  if (values.size !== 1 || enabled.length > 0) throw new UsageError("Use either --input-json or the field options.");
   if (Buffer.byteLength(raw) > MAX_INPUT_JSON_BYTES) throw new UsageError("--input-json exceeds its byte limit.");
   try {
     const input: unknown = JSON.parse(raw);
