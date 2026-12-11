@@ -39,8 +39,10 @@ Successful results use `ok: true`.
    remote media inactive. Capture completeness can be unknown even when the
    recorded unresolved count is zero. A missing count is `null`.
 4. **Find and cite exact passages.** Use `reindex` and `query`. Rebuild for
-   `index-missing` or `index-stale`. A `complete` result with no passages
-   is a no-match in that index. Use `read` with `derivativeId`, `startByte`,
+   `index-missing` or `index-stale`. With publication bounds, empty
+   `complete` results mean no known dated match. Check
+   `publicationCoverage.undatedMatchingRevisionsExcluded` and query without
+   publication bounds to see undated passages. Use `read` with `derivativeId`, `startByte`,
    and `endByte` to resolve an exact half-open UTF-8 range. For `claim`, copy
    `sourceId`, `revisionId`, `derivativeId`, `rawSha256`, `sha256`,
    `startByte`, `endByte`, and `passage` into each reference. Add

@@ -36,10 +36,15 @@ export const sourceIndexQuerySchema = Schema.Struct({
 const decodeQuery = Schema.decodeUnknownOption(sourceIndexQuerySchema, STRICT_FIELDS);
 const decodePublicationFilter = Schema.decodeUnknownOption(publicationDateFilterSchema, STRICT_FIELDS);
 
+export const publicationQueryCoverageSchema = Schema.Struct({
+  scope: Schema.Literal("known-publication-dates"),
+  undatedMatchingRevisionsExcluded: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxDerivatives })),
+});
+
 export type SourceIndexQuery = typeof sourceIndexQuerySchema.Type;
 export type SourceIndexResult =
   | { kind: "index-missing" | "index-stale" }
-  | { kind: "complete"; passages: DerivativePassage[] };
+  | { kind: "complete"; passages: DerivativePassage[]; publicationCoverage?: typeof publicationQueryCoverageSchema.Type };
 
 function inventoryId(ids: string[]): string {
   return createHash("sha256").update("research-index-v1\0" + ids.join("\n")).digest("hex");
@@ -199,10 +204,13 @@ async function filterPublicationDates(
   if (revisions.size > maxDerivatives) throw new Error("Too many source revisions to filter");
   const records = new Map<string, SourcePublicationDate | null>();
   const unverified = new Map<string, SourcePublicationDate>();
+  let undatedMatchingRevisionsExcluded = 0;
   for (const id of revisions) {
     const record = await readPublicationDateRecord(directory, id);
     records.set(id, record);
-    if (record !== null) {
+    if (record === null) {
+      undatedMatchingRevisionsExcluded++;
+    } else {
       const { derivativeId } = record.evidence;
       if (unverified.has(derivativeId)) throw new Error("Publication date evidence has conflicting revision identities");
       unverified.set(derivativeId, record);
@@ -211,6 +219,7 @@ async function filterPublicationDates(
 
   const { from, through } = bounds;
   return {
+    coverage: { scope: "known-publication-dates" as const, undatedMatchingRevisionsExcluded },
     hits: hits.filter(({ revisionId }) => {
       const date = records.get(revisionId)?.publicationDate;
       return date !== undefined && (from === undefined || date >= from) && (through === undefined || date <= through);
@@ -297,7 +306,7 @@ export async function querySourceIndex(
     if (inventoryId(await listSourceDerivatives(directory, maxDerivatives)) !== expectedInventory) {
       return { kind: "index-stale" };
     }
-    return { kind: "complete", passages };
+    return { kind: "complete", passages, ...(dated === undefined ? {} : { publicationCoverage: dated.coverage }) };
   } finally {
     database.close();
   }

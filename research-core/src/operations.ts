@@ -7,7 +7,7 @@ import { invalidInput as rejectInput, line, OfflineError, RecordId } from "./off
 import {
   publicationDateFilterSchema, publicationDateInputSchema, publicationDateRecord, recordSourcePublicationDate,
 } from "./store/publication-dates.ts";
-import { querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
+import { publicationQueryCoverageSchema, querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
 import { readSourceDerivativePassage } from "./store/source-revisions.ts";
 import {
   MAX_DIRECTORY_LENGTH, MAX_QUESTION_LENGTH, PacketDirectorySchema, ResearchQuestionSchema, STRICT_FIELDS,
@@ -95,7 +95,10 @@ const exampleDirectory = { directory: "packet" };
 const exampleDigest = "a".repeat(64);
 const queryOutput = Schema.Union([
   Schema.Struct({ kind: Schema.Literals(["index-missing", "index-stale"]) }),
-  Schema.Struct({ kind: Schema.Literal("complete"), passages: Schema.Array(Passage) }),
+  Schema.Struct({
+    kind: Schema.Literal("complete"), passages: Schema.Array(Passage),
+    publicationCoverage: Schema.optionalKey(publicationQueryCoverageSchema),
+  }),
 ]);
 const noCapability = (message: string) => Effect.fail<ResearchError>({
   kind: "execution", code: "capability-unavailable", message,
@@ -182,7 +185,7 @@ export const researchOperations = [
   }),
   defineResearchOperation({
     id: "query",
-    description: "Find canonical derivative passages, with optional inclusive publication bounds. An empty complete result means no match.",
+    description: "Find canonical derivative passages with optional inclusive publication bounds. A dated empty result means no known dated match. Publication coverage counts the distinct matching undated revisions excluded.",
     input: Schema.Struct({
       ...Directory, ...sourceIndexQuerySchema.fields, publication: Schema.optionalKey(publicationDateFilterSchema),
     }),

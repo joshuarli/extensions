@@ -46,6 +46,12 @@ inclusive ISO day bound. Dated queries exclude undated revisions, combine
 with the source filter, and apply their bound before the result limit. They
 verify the cited date bytes while verifying canonical passage coverage.
 If a concurrent date publication changes the matching set, retry the query.
+Complete dated results carry `publicationCoverage` with scope
+`known-publication-dates` and `undatedMatchingRevisionsExcluded`. This count
+is the number of distinct undated raw revisions with a text match under the
+other filters, before the result limit. Empty passages mean no known dated
+match in the requested bounds. Unfiltered queries retain their usual shape
+and can return the undated passages.
 
 Existing packets and SQLite indexes open without migration. Adding a date
 leaves the raw revision, derivative and passage locators intact. The public
