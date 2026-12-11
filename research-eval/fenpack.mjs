@@ -8,8 +8,8 @@ import { buildPolyglot } from "../onefile-core/src/polyglot.ts";
 
 const fixtures = new URL("fixtures/", import.meta.url);
 const phaseQueries = { "release-date": "first Fenpack release", "block-checksum": "checksum" };
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const plain = (text) => text.replace(/&#([0-9]+);/gu, (_, code) => String.fromCharCode(Number(code)));
+export const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export const plain = (text) => text.replace(/&#([0-9]+);/gu, (_, code) => String.fromCharCode(Number(code)));
 const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 export async function loadFenpack() {
@@ -36,7 +36,7 @@ export async function loadFenpack() {
   return { sources, expected, initial: initial.discover, expansion: resume.discover };
 }
 
-async function stageArchive(source, parent) {
+export async function stageArchive(source, parent) {
   const body = await readFile(source.path);
   assert.equal(digest(body), source.sha256);
   const [title, ...lines] = body.toString("utf8").trimEnd().split("\n").map(escapeHtml);
@@ -51,12 +51,12 @@ async function stageArchive(source, parent) {
   return { archive, capturedAtMs, raw: Buffer.from(fileBytes) };
 }
 
-function cite(hit, relation) {
+export function cite(hit, relation) {
   const { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage } = hit;
   return { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage, relation };
 }
 
-function readRange(hit) {
+export function readRange(hit) {
   const { derivativeId, startByte, endByte } = hit;
   return { derivativeId, startByte, endByte };
 }
@@ -114,6 +114,7 @@ export function fenpackJourney(fixture, report) {
       assert.deepEqual(await readFile(routes.blob(outcome.revision.sha256)), raw);
       const text = await readFile(routes.blob(outcome.derivative.sha256));
       assert.equal(digest(text), outcome.derivative.sha256);
+      assert.ok(text.toString("utf8").split("\n").includes(`Captured at: ${new Date(capturedAtMs).toISOString()}`));
       ingested.set(id, outcome);
       if (phase === "initial" && i === 0) {
         assert.deepEqual(await routes.mcp("ingest-onefile", args), outcome);
@@ -161,11 +162,22 @@ export function fenpackJourney(fixture, report) {
     assert.equal(actual.semanticReview, wanted.semanticReview);
     assert.deepEqual(await routes.both("verify", { id }), actual);
     const rendered = await routes.both("export", { id });
-    for (const ref of references) {
+    for (const [i, ref] of references.entries()) {
       const token = `revision="${ref.revisionId}" derivative="${ref.derivativeId}" raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte})`;
       const line = rendered.report.split("\n").find((row) => row.includes(token));
       assert.ok(line?.includes(`relation=${ref.relation} `), ref.derivativeId);
       assert.equal(JSON.parse(line.slice(line.indexOf(" passage=") + " passage=".length)), ref.passage);
+      const timelineRow = rendered.timeline.split("\n").find((row) => row.includes(token));
+      assert.ok(timelineRow?.includes(`event=${input.eventDate ?? "unknown"} `));
+      // Onefile supplies capture evidence. This fixture supplies no separate retrieval observation.
+      assert.ok(timelineRow.includes(" retrieval=unknown "));
+      const publication = sources.get(edges[i].source).publication_date;
+      if (publication === null) {
+        assert.ok(timelineRow.includes(" publication=unknown "));
+      } else if (!timelineRow.includes(` publication=${publication} `)) {
+        const blocker = "Export drops known, source-labeled publication days from timeline rows.";
+        if (!report.blockers.includes(blocker)) report.blockers.push(blocker);
+      }
     }
     return { input, actual, wanted, rendered };
   }
@@ -205,21 +217,8 @@ export function fenpackJourney(fixture, report) {
       assert.deepEqual(before.get("block-checksum").actual, before.get("block-checksum").wanted);
       const bounded = await routes.both("query", { text: phaseQueries["release-date"], limit: 1 });
       assert.deepEqual(bounded, { kind: "complete", passages: lookup.get("release-date").slice(0, 1) });
-      const timelineRows = rendered.timeline.split("\n").filter((line) => line.includes("relation="));
-      for (const ref of date.input.references) {
-        const [id] = [...ingested].find(([, value]) => value.derivative.derivativeId === ref.derivativeId);
-        const source = sources.get(id);
-        const row = timelineRows.find((line) => line.includes(`revision="${ref.revisionId}"`));
-        assert.ok(row?.includes(`event=${date.input.eventDate} `));
-        if (!row.includes(`publication=${source.publication_date} retrieval=${source.capture_date} `) &&
-            !report.blockers.includes("Export drops known publication and capture dates from timeline rows.")) {
-          report.blockers.push("Export drops known publication and capture dates from timeline rows.");
-        }
-      }
-      const undated = ingested.get("undated").revision.revisionId;
-      assert.ok(before.get("block-checksum").rendered.timeline.split("\n").some(
-        (line) => line.includes(`revision="${undated}"`) && line.includes("publication=unknown ")));
       report.verified.push("support and opposition resolve to the planted quotes and exact canonical UTF-8 ranges on both routes");
+      report.verified.push("capture is labeled in the derivative and retrieval stays unknown without a separate observation");
     },
 
     async resume(routes, cwd) {
@@ -274,7 +273,7 @@ export function fenpackJourney(fixture, report) {
       report.expandedChecksumGroups = expanded.actual;
       report.verified.push("move and resume acquire only the expansion; prior locator bytes and exports remain identical after index rebuild");
       report.verified.push("both routes reject stale locators, missing and changed derivatives, and a false-empty disposable index");
-      report.blockers.push("The same-raw-revision control needs two independently produced text derivatives; this run has one qualified extraction pair.");
+      report.blockers.push("Run the separate --same-revision control with two qualified producer configurations.");
     },
   };
 }
