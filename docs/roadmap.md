@@ -6,11 +6,16 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
 
 ## Status
 
-- R1 [shared registry](https://github.com/joshuarli/extensions/commit/f91576113d1b630d0529c6c9a9e79e3fe1cdaea7)
-  integrated on this campaign after independent Cloud typecheck, five contract
-  tests and 29 Onefile/SQLite seam tests. `init` creates a portable packet;
-  `status` reopened the same ID after moving the packet in a fresh Node process.
-  R2 now derives both transports from this registry. R3–R5 proceed independently.
+- Integrated foundation: R1 [shared registry](https://github.com/joshuarli/extensions/commit/f91576113d1b630d0529c6c9a9e79e3fe1cdaea7)
+  creates and reopens portable packets; R3 [offline Onefile intake](https://github.com/joshuarli/extensions/commit/9a1ec6a7d15554931cd1ebbcb37186ed1327af7e)
+  has a pinned Defuddle fixture replay; R4 [source derivatives and FTS5](https://github.com/joshuarli/extensions/commit/713bc69ed3e578c8914907c6524cd958afd81283)
+  revalidate canonical coverage before reporting complete queries; R5 provides
+  bounded host-result import and an injectable search adapter. These are
+  foundations, not the completed end-to-end research workflow.
+- R2 still must integrate the official CLI and stdio MCP transports from the
+  shared registry and pass parity and full checks. R6 must wire acquisition,
+  search, evidence and durable packet operations through that interface;
+  R7's fixture journey and actual bzip pilot remain open.
 - The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
   R0 run passed 302 tests with two skips and one inherited Instagram timeout;
   a narrower run reproduced a base64 subprocess timeout on the untouched
@@ -22,12 +27,18 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   and will not allow a private mapped loader mount. No browser/CDP/renderer or
   shutdown check passed. Retry the checked setup on a compatible non-root Linux
   x86-64 Cloud worker; keep the sandbox and use only owned artifacts.
-- R3 [Defuddle review fix](https://github.com/joshuarli/defuddle-rs/commit/fb6d851709c5b398f1900d6abed689a9563e0045)
-  localizes byte-identical Onefile images and rendered them after offline
-  relocation. Upstream review, the offline intake adapter and live capture are
-  separate. The [bzip scout](https://github.com/joshuarli/extensions/blob/c0bb945d7b6a4123f57a674a427669176939305f/docs/research/bzip-pilot-scout.md)
+- R3's [PDF boundary review](https://github.com/joshuarli/extensions/commit/14b8303fd2eafacefb7138ff19e93031dceaf0d8)
+  remains separate from the campaign: fixture-only extraction does not qualify
+  hostile public PDFs. Production extraction fails closed without approved
+  isolation on this host; the Cambridge report has not been captured.
+  [Defuddle's image fix](https://github.com/joshuarli/defuddle-rs/commit/fb6d851709c5b398f1900d6abed689a9563e0045)
+  remains separate from live capture. The [bzip scout](https://github.com/joshuarli/extensions/blob/c0bb945d7b6a4123f57a674a427669176939305f/docs/research/bzip-pilot-scout.md)
   and [fixture corpus](https://github.com/joshuarli/extensions/tree/ba8761ba55f9eeeec0bffcc96b3d395b8192eebb/research-eval/fixtures)
   prepare R7; they do not qualify live research.
+- The [R8 defensive source review](https://github.com/joshuarli/extensions/commit/6c4b63b955dc10fb2a51a3c297811bfe17eeaef2)
+  is pre-integration review, not R8 qualification. Reconcile its provenance,
+  archive-work and unresolved-resource findings against the integrated code;
+  R8's clean rerun, measurement and hostile-input gates remain open.
 - Resume: use the campaign branch. Carry on with the core, offline acquisition
   and independent ready slices while the browser gate is parked. Integrate only
   accepted changes, then run the real bzip pilot when capture and research egress
@@ -75,7 +86,7 @@ From a single research question, an existing coding agent searches broadly and r
 
 ### Baseline
 
-Current remote base has `dl onefile save/explode/repack`, a shared Onefile core, X and HN acquisition, a dedicated profile launcher used by Letterboxd, and existing SQLite-based discovery. [Defuddle](https://github.com/joshuarli/defuddle-rs) accepts saved Onefile and SingleFile archives; its image extraction and relative paths need a real ZIP-backed image regression test, not an assumption. Onefile retains scripts and unresolved resources, so a safe inert derivative is required. Earlier local prototype/check results are not independently available on the remote branch. R0 records the actual baseline and times checks; this is a planning commit, not completed preflight or verified code.
+The original survey base has `dl onefile save/explode/repack`, a shared Onefile core, X and HN acquisition, a dedicated profile launcher used by Letterboxd, and existing SQLite-based discovery. [Defuddle](https://github.com/joshuarli/defuddle-rs) accepts saved Onefile and SingleFile archives; its image extraction and relative paths need a real ZIP-backed image regression test, not an assumption. Onefile retains scripts and unresolved resources, so a safe inert derivative is required. Earlier local prototype/check results were not independently available on the remote branch; current integrated work and remaining gates are recorded in Status above.
 
 ### Acceptance
 
