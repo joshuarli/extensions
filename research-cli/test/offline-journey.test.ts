@@ -24,8 +24,10 @@ const cli = fileURLToPath(new URL("../../cli/src/cli.ts", import.meta.url));
 const server = fileURLToPath(new URL("../../research-mcp/src/stdio.ts", import.meta.url));
 const onefileFixture = process.env["R6_ONEFILE_FIXTURE"];
 const defuddle = process.env["RESEARCH_DEFUDDLE"];
+const defuddleSha256 = process.env["RESEARCH_DEFUDDLE_SHA256"];
 const pandoc = process.env["RESEARCH_PANDOC"];
-const configured = [onefileFixture, defuddle, pandoc].some((value) => value !== undefined);
+const pandocSha256 = process.env["RESEARCH_PANDOC_SHA256"];
+const configured = [onefileFixture, defuddle, defuddleSha256, pandoc, pandocSha256].some((value) => value !== undefined);
 const fixtureSha256 = "720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4";
 const deadline = { timeout: 10_000 };
 
@@ -128,8 +130,13 @@ it("declares live browser, PDF and provider capabilities unavailable on both tra
 });
 
 it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI and SDK stdio MCP", { timeout: 60_000 }, async () => {
-  if (!onefileFixture || !defuddle || !pandoc) throw new Error("Set all three R6 replay paths");
-  const env = { RESEARCH_DEFUDDLE: defuddle, RESEARCH_PANDOC: pandoc };
+  if (!onefileFixture || !defuddle || !defuddleSha256 || !pandoc || !pandocSha256) {
+    throw new Error("Set the R6 fixture path and both extractor paths and approved SHA-256 pins");
+  }
+  const env = {
+    RESEARCH_DEFUDDLE: defuddle, RESEARCH_DEFUDDLE_SHA256: defuddleSha256,
+    RESEARCH_PANDOC: pandoc, RESEARCH_PANDOC_SHA256: pandocSha256,
+  };
   const root = await mkdtemp(join(tmpdir(), "research-offline-journey-"));
   const directory = join(root, "packet");
   try {
@@ -241,6 +248,12 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       await writeFile(join(directory, "sources", "blobs", opposing.derivative.sha256), "tampered");
       expect(await tools.mcp("verify", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
       expect(await tools.mcp("export", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
+    });
+    await journey(root, { ...env, RESEARCH_PANDOC_SHA256: "0".repeat(64) }, async (tools) => {
+      const input = { directory, archive: onefileFixture };
+      const refused = await tools.cli("ingest-onefile", input, 1);
+      expect(refused).toMatchObject({ code: "capability-unavailable", message: expect.stringMatching(/Pandoc.*approved/u) });
+      expect(await tools.mcp("ingest-onefile", input, true)).toEqual(refused);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

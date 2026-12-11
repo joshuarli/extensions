@@ -78,10 +78,9 @@ unresolved questions. These are reporting labels.
 
 ## Run the offline example
 
-With Node 24 and the frozen repository dependencies installed, set
-`RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC` to the qualified absolute executable
-paths from the [Onefile replay setup](../research-acquire/README.md).
-Then run:
+With Node 24 and the frozen repository dependencies installed, configure the
+qualified absolute executable paths and their approved SHA-256 pins from the
+[Onefile replay setup](../research-acquire/README.md). Then run:
 
 ```sh
 bash research-agent/examples/offline.sh
