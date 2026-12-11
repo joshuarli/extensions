@@ -1,55 +1,31 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { fenpackJourney, loadFenpack } from "./fenpack.mjs";
 
 const cliEntry = fileURLToPath(new URL("../cli/src/cli.ts", import.meta.url));
 const mcpEntry = fileURLToPath(new URL("../research-mcp/src/stdio.ts", import.meta.url));
 const work = fileURLToPath(new URL("../.work/", import.meta.url));
-const fixtures = new URL("fixtures/", import.meta.url);
 const deadline = { timeout: 10_000 };
-
-async function fixturePlan() {
-  const corpus = JSON.parse(await readFile(new URL("corpus.json", fixtures), "utf8"));
-  const expected = JSON.parse(await readFile(new URL("expected.json", fixtures), "utf8"));
-  const sources = new Map();
-  for (const source of corpus.sources) {
-    const bytes = await readFile(new URL(source.file, fixtures));
-    assert.equal(bytes.length, source.bytes, source.id);
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), source.sha256, source.id);
-    assert.ok(!sources.has(source.id), source.id);
-    sources.set(source.id, bytes);
-  }
-  for (const edge of expected.evidence) {
-    const bytes = sources.get(edge.source);
-    const [start, end] = edge.byte_range;
-    assert.ok(bytes && start >= 0 && end > start && end <= bytes.length, edge.source);
-    assert.equal(bytes.subarray(start, end).toString("utf8"), edge.quote);
-  }
-  const [initial, resume] = corpus.phases;
-  return {
-    initialSources: initial.discover,
-    newSourcesOnResume: resume.discover,
-    retainWithoutReacquisition: resume.retain_unchanged,
-    claimIds: expected.claims.map(({ id }) => id),
-    evidenceEdges: expected.evidence.length,
-    sameOrigin: expected.independence.same_origin,
-    unknownPublicationDates: expected.unknown_publication_dates,
-  };
-}
+const tools = Object.fromEntries(["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]
+  .filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
+const localEnv = (cwd) => ({ HOME: cwd, TMPDIR: cwd, ...tools });
 
 function cliRecord(cwd, args, exit = 0) {
   const child = spawnSync(process.execPath, [cliEntry, "research", ...args], {
-    cwd, env: { HOME: cwd }, encoding: "utf8", ...deadline,
+    cwd, env: localEnv(cwd), encoding: "utf8", ...deadline,
   });
   if (child.error) throw child.error;
   assert.equal(child.signal, null, args[0]);
-  assert.equal(child.status, exit, child.stderr);
-  if (exit === 0) assert.equal(child.stderr, "");
+  const allowed = Array.isArray(exit) ? exit : [exit];
+  assert.ok(allowed.includes(child.status), `${args[0]} exit ${child.status}: ${child.stderr}`);
+  if (child.status === 0) assert.equal(child.stderr, "");
   assert.match(child.stdout, /^[^\n]+\n$/u, "CLI must write exactly one newline-terminated JSON record");
-  return JSON.parse(child.stdout);
+  const outcome = JSON.parse(child.stdout);
+  if (Array.isArray(exit)) assert.equal(outcome.ok, child.status === 0, args[0]);
+  return outcome;
 }
 
 async function withMcp(cwd, use) {
@@ -57,7 +33,7 @@ async function withMcp(cwd, use) {
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const client = new Client({ name: "fenpack-offline-acceptance", version: "1.0.0" });
   const transport = new StdioClientTransport({
-    command: process.execPath, args: [mcpEntry], cwd, env: { HOME: cwd }, stderr: "pipe",
+    command: process.execPath, args: [mcpEntry], cwd, env: localEnv(cwd), stderr: "pipe",
   });
   const protocolErrors = [];
   let stderr = "";
@@ -85,7 +61,31 @@ function cliCall(cwd, name, input, exit) {
   return cliRecord(cwd, [name, "--input-json", JSON.stringify(input)], exit);
 }
 
-async function publicPacketChecks(root, report) {
+function packetRoutes(cwd, packet, call) {
+  const normalize = (outcome, name, exit) => {
+    assert.equal(outcome.ok, exit === 0, `${name}: ${JSON.stringify(outcome)}`);
+    return exit === 0 ? outcome.result : outcome.error;
+  };
+  const cli = (name, input, exit = 0) => normalize(cliCall(cwd, name, { ...packet, ...input }, exit), name, exit);
+  const mcp = async (name, input, exit = 0) => normalize(await call(name, { ...packet, ...input }), name, exit);
+  return {
+    cli, mcp,
+    blob: (sha256) => join(cwd, packet.directory, "sources", "blobs", sha256),
+    async both(name, input, exit = 0) {
+      const result = cli(name, input, exit);
+      assert.deepEqual(await mcp(name, input, exit), result, name);
+      return result;
+    },
+    async bothOutcomes(name, input) {
+      const args = { ...packet, ...input };
+      const outcome = cliCall(cwd, name, args, [0, 1]);
+      assert.deepEqual(await call(name, args), outcome, name);
+      return outcome;
+    },
+  };
+}
+
+async function publicPacketChecks(root, report, fixture) {
   const discovery = cliRecord(root, ["schema"]);
   assert.ok(Array.isArray(discovery.tools), "CLI schema must contain tools");
   await withMcp(root, async ({ list }) => {
@@ -93,8 +93,13 @@ async function publicPacketChecks(root, report) {
   });
   report.advertisedOperations = discovery.tools.map(({ name }) => name);
   report.verified.push("CLI and stdio MCP advertise identical tool declarations");
-  const missing = ["init", "status"].filter((name) => !report.advertisedOperations.includes(name));
-  assert.deepEqual(missing, [], "Required R2 public operations are missing");
+  const required = ["init", "status", "import-search", "read-search", "ingest-onefile",
+    "reindex", "query", "read", "claim", "verify", "export"];
+  const missing = required.filter((name) => !report.advertisedOperations.includes(name));
+  if (missing.length > 0) {
+    report.blockers.push(`Missing public operations: ${missing.join(", ")}`);
+    return;
+  }
 
   const question = "What do the synthetic Fenpack sources say about release timing and block checksums?";
   const packet = { directory: "packet" };
@@ -103,6 +108,7 @@ async function publicPacketChecks(root, report) {
   assert.equal(initial.ok, true);
   assert.equal(initial.result.question, question);
   assert.ok(initial.result.packetId);
+  const evidence = fenpackJourney(fixture, report);
   await withMcp(root, async ({ call }) => {
     assert.deepEqual(await call("status", packet), initial);
     assert.deepEqual(cliCall(root, "status", packet), initial);
@@ -112,8 +118,9 @@ async function publicPacketChecks(root, report) {
     assert.ok(peer.result.packetId);
     assert.notEqual(peer.result.packetId, initial.result.packetId);
     assert.deepEqual(cliCall(root, "status", mcpPacket), peer);
+    report.verified.push("successfully create with each transport and reopen with its peer");
+    await evidence.initial(packetRoutes(root, packet, call), root);
   });
-  report.verified.push("successfully create with each transport and reopen with its peer");
 
   const manifest = await readFile(join(root, "packet", "manifest.json"));
   assert.deepEqual(JSON.parse(manifest), initial.result);
@@ -128,9 +135,10 @@ async function publicPacketChecks(root, report) {
     assert.equal(missingPacket.ok, false);
     assert.equal(missingPacket.error.code, "packet-not-found");
     assert.deepEqual(await call("status", oldPath), missingPacket);
+    assert.deepEqual(await readFile(join(destination, "packet", "manifest.json")), manifest);
+    report.verified.push("fresh processes reopen the moved packet with identical manifest bytes and reject its old path");
+    await evidence.resume(packetRoutes(destination, packet, call), destination);
   });
-  assert.deepEqual(await readFile(join(destination, "packet", "manifest.json")), manifest);
-  report.verified.push("fresh processes reopen the moved packet with identical manifest bytes and reject its old path");
 }
 
 const report = {
@@ -138,23 +146,22 @@ const report = {
   fixture: "synthetic-fenpack",
   advertisedOperations: [],
   verified: [],
-  pending: [
-    "R6 offline fixture import, evidence query/read, claim, verification, and export contracts",
-    "support/opposition and exact passage provenance, independent origin grouping, and unknown dates",
-    "resume with retained locators and no acquisition of unchanged sources",
-    "rebuild and stale-index controls, evidence failure controls, and equivalent route results",
-  ],
+  blockers: [],
 };
 let root;
 try {
-  report.expectedFixture = await fixturePlan();
+  const fixture = await loadFenpack();
+  for (const name of ["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"]) {
+    assert.ok(tools[name] && isAbsolute(tools[name]), `Set ${name} to a qualified absolute executable path`);
+  }
   await mkdir(work, { recursive: true });
   root = await mkdtemp(join(work, "fenpack-"));
-  await publicPacketChecks(root, report);
+  await publicPacketChecks(root, report, fixture);
+  if (report.blockers.length === 0) report.status = "qualified";
 } catch (error) {
   report.failure = error instanceof Error ? error.message : String(error);
 } finally {
   if (root) await rm(root, { recursive: true, force: true });
 }
 console.log(JSON.stringify(report));
-process.exitCode = report.failure ? 1 : 2;
+process.exitCode = report.failure ? 1 : report.status === "qualified" ? 0 : 2;
