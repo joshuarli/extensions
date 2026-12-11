@@ -21,3 +21,59 @@ An operation writes one JSON line to stdout, including on failure. Success conta
 | 1 | Execution error | Use `error.code` and `error.message` to resolve the error before retrying. |
 
 Launch MCP with `node /absolute/path/to/extensions/research-mcp/src/stdio.ts` directly from the MCP host. Configure its working directory or pass absolute packet paths. It exposes `init` and `status` and returns the same object in `structuredContent`. An unknown tool returns a JSON-RPC error with the normalized outcome in error data. Both entry points need the pinned repository dependencies installed. Packet operations require no browser, credentials, or network.
+
+## Offline evidence workflow
+
+Use the qualified local Defuddle and Pandoc executables described in the
+[Onefile evidence replay](../research-acquire/README.md). Set
+`RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC` to their absolute executable paths
+in both the CLI environment and the MCP host's server configuration. Neither
+path is accepted as a research operation argument.
+
+| Operation | What it does |
+| --- | --- |
+| `import-search`, `read-search` | Save or reopen an ordered host-result batch by `importId`. A host batch records zero provider calls. |
+| `ingest-onefile` | Preserve original local appended Onefile bytes and record a separate inert UTF-8 derivative. |
+| `reindex`, `query` | Rebuild the disposable index and query it. An empty `complete` result means no match. Rebuild for `index-missing` or `index-stale`. |
+| `read` | Resolve a derivative ID and UTF-8 byte range to the exact canonical passage. |
+| `claim`, `verify` | Save or recheck a claim with exact supporting and opposing passage references. |
+| `export` | Return deterministic report and timeline text for a verified claim ID. |
+| `search`, `fetch` | Return a typed capability error on this deployment. Live provider execution, browser capture and public PDF extraction require separate qualification. |
+
+```sh
+node cli/src/cli.ts research import-search --input-json '{"directory":"packet","importId":"seed","query":"bzip history","results":[{"url":"https://example.com/bzip","title":"An archival lead"}]}'
+node cli/src/cli.ts research ingest-onefile --directory packet --archive source.u.zip.html
+node cli/src/cli.ts research reindex --directory packet
+node cli/src/cli.ts research query --directory packet --text bzip
+node cli/src/cli.ts research claim --help
+```
+
+Build a claim's JSON `references` from query or read results. Copy
+`sourceId`, `revisionId`, `derivativeId`, `rawSha256`, `sha256`,
+`startByte`, `endByte` and `passage`, and add `relation` as
+`supports` or `opposes`. The raw SHA identifies the original archive,
+and the byte range and second SHA refer to the derivative. Use `eventDate:
+null` when the date is unknown. Both supported and opposed claims still
+require semantic review. A copy group is a conservative grouping heuristic.
+
+The same input can be replayed safely under its existing import or claim ID.
+Use a new ID to record a changed batch or claim. The packet retains immutable
+records under `sources/host-imports`, `sources/captures`, and
+`sources/claims`. The initial `claims.jsonl` remains reserved. `export`
+returns text for the selected claim without writing the report or timeline
+templates.
+
+Capture completeness remains unknown. An unrecorded unresolved-resource
+count is `null`; a recorded empty list is zero. This registry path preserves
+media in the original archive and records deferred media. The canonical
+derivative is text-only. URL provenance passes through
+`research-search/src/url.ts` before it is recorded or rendered, with
+credential-shaped URL parameters rejected. That boundary does not authorize
+any network request.
+
+Replay through the real CLI and official stdio server with:
+
+```sh
+# Also set R6_ONEFILE_FIXTURE to the pinned fixture documented by research-acquire.
+pnpm exec vitest run research-cli/test/offline-journey.test.ts --maxWorkers=1
+```

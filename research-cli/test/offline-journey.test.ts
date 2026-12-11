@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Schema } from "effect";
 import { expect, it } from "vitest";
-import { buildPolyglot } from "../../onefile-core/src/polyglot.ts";
+import { buildStoredZip } from "../../onefile-core/src/zip.ts";
 import { IngestResult } from "../../research-core/src/offline-acquire.ts";
 import { Passage, Report } from "../../research-core/src/offline-evidence.ts";
 
@@ -29,7 +29,7 @@ function object(input: unknown): Record<string, unknown> {
 }
 
 async function journey(root: string, env: Record<string, string>, prove: (tools: {
-  cli: (name: string, input: object) => Promise<unknown>;
+  cli: (name: string, input: object, exit?: number) => Promise<unknown>;
   mcp: (name: string, input: Record<string, unknown>, error?: boolean) => Promise<unknown>;
   restart: () => Promise<void>;
 }) => Promise<void>) {
@@ -51,21 +51,27 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
   try {
     await restart();
     await prove({
-      cli: async (name, input) => {
-        const { stdout, stderr } = await run(process.execPath, [cli, "research", name, "--input-json", JSON.stringify(input)], {
+      cli: async (name, input, exit = 0) => {
+        const { stdout, stderr, code } = await run(process.execPath, [cli, "research", name, "--input-json", JSON.stringify(input)], {
           cwd: root, env: { HOME: root, ...env }, ...deadline,
+        }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }), (error: unknown) => {
+          const failure = object(error);
+          if (typeof failure["stdout"] !== "string" || typeof failure["stderr"] !== "string") throw error;
+          return { stdout: failure["stdout"], stderr: failure["stderr"], code: failure["code"] };
         });
-        expect(stderr).toBe("");
+        expect(code).toBe(exit);
+        if (exit === 0) expect(stderr).toBe("");
+        else expect(stderr).toMatch(/^dl research[^\n]*: /);
         const lines = stdout.trimEnd().split("\n");
         expect(lines).toHaveLength(1);
         const outcome = object(JSON.parse(lines[0]!));
-        expect(outcome["ok"]).toBe(true);
-        return outcome["result"];
+        expect(outcome["ok"]).toBe(exit === 0);
+        return outcome[exit === 0 ? "result" : "error"];
       },
       mcp: async (name, input, error = false) => {
         if (client === undefined) throw new Error("MCP client is unavailable");
         const result = await client.callTool({ name, arguments: input }, undefined, deadline);
-        expect(result["isError"]).toBe(error);
+        expect(result["isError"], `${name}: ${JSON.stringify(result["structuredContent"])}`).toBe(error);
         const outcome = object(result["structuredContent"]);
         expect(result["content"]).toEqual([{ type: "text", text: JSON.stringify(outcome) }]);
         expect(outcome["ok"]).toBe(!error);
@@ -85,14 +91,18 @@ function citation(passage: typeof Passage.Type, relation: "supports" | "opposes"
   return { sourceId, revisionId, derivativeId, rawSha256, sha256, startByte, endByte, passage: quote, relation };
 }
 
-it("declares live browser, PDF and provider capabilities unavailable in the real MCP server", async () => {
+it("declares live browser, PDF and provider capabilities unavailable on both transports", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "research-offline-gates-"));
   try {
     await journey(root, {}, async (tools) => {
-      expect(await tools.mcp("fetch", { directory: "packet", url: "https://example.com/report.pdf" }, true))
-        .toMatchObject({ kind: "execution", code: "capability-unavailable" });
-      expect(await tools.mcp("search", { directory: "packet", query: "release chronology" }, true))
-        .toMatchObject({ kind: "execution", code: "capability-unavailable" });
+      for (const [name, input] of [
+        ["fetch", { directory: "packet", url: "https://example.com/report.pdf" }],
+        ["search", { directory: "packet", query: "release chronology" }],
+      ] as const) {
+        const error = await tools.mcp(name, input, true);
+        expect(error).toMatchObject({ kind: "execution", code: "capability-unavailable" });
+        expect(await tools.cli(name, input, 1)).toEqual(error);
+      }
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -107,22 +117,31 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
   try {
     const fixture = await readFile(onefileFixture);
     expect(createHash("sha256").update(fixture).digest("hex")).toBe(fixtureSha256);
-    const contrary = buildPolyglot({
-      pageHtml: "<!doctype html><html><head><title>Counterexample notes</title></head><body><article>" +
-        "<h1>Counterexample notes on relative resource references</h1>" +
-        "<p>The counterexample concludes that relative resource references are not preserved in this recording. " +
-        "Its author performed a separate review of the archived article and found that the earlier description did not hold for the sample. " +
-        "The result is limited to this example and does not support a claim about all versions or all captures.</p>" +
-        "<p>This separate record reports counterevidence for the archived notes. It preserves the relevant passage in a local copy so that both interpretations can be checked against the exact words in the original articles.</p>" +
-        "<script>ARCHIVED_ACTIVE_MARKER</script></article></body></html>",
-      loaderSource: "throw new Error('ARCHIVED_LOADER_MARKER');",
-      sourceUrl: "https://notes.example.com/contrary",
-      capturedAtMs: 1_770_000_000_000,
-      resources: [],
-      unresolved: [],
-    });
+    const prefix = Buffer.from(
+      "<!doctype html><html><head><title>Counterexample notes</title></head><body><article>" +
+      "<h1>Counterexample notes on relative resource references</h1>" +
+      "<p>The counterexample concludes that relative resource references are not preserved in this recording. " +
+      "Its author performed a separate review of the archived article and found that the earlier description did not hold for the sample. " +
+      "The result is limited to this example and does not support a claim about all versions or all captures.</p>" +
+      "<p>This separate record reports counterevidence for the archived notes. It preserves the relevant passage in a local copy so that both interpretations can be checked against the exact words in the original articles.</p>" +
+      '<script>ARCHIVED_ACTIVE_MARKER</script></article>' +
+      '<script id="onefile-metadata" type="application/json">{}</script></body></html><!--',
+    );
+    const capturedAtMs = 1_770_000_000_000;
+    // A legacy capture with no unresolved-resource record must remain unknown.
+    async function writeLegacyOnefile(path: string, sourceUrl: string) {
+      const metadata = Buffer.from(JSON.stringify({
+        capturedAtMs, sourceUrl, prefixLength: prefix.length, entries: [],
+      }));
+      const zip = buildStoredZip({
+        archiveStartOffset: prefix.length, files: [{ name: "metadata.json", data: metadata, modifiedMs: capturedAtMs }],
+      });
+      await writeFile(path, Buffer.concat([prefix, zip, Buffer.from("-->")]));
+    }
     const contraryPath = join(root, "contrary.u.zip.html");
-    await writeFile(contraryPath, contrary.fileBytes);
+    const invalidProvenance = join(root, "invalid.u.zip.html");
+    await writeLegacyOnefile(contraryPath, "https://notes.example.com/contrary");
+    await writeLegacyOnefile(invalidProvenance, "https://notes.example.com/contrary?token=fixture-marker");
 
     await journey(root, env, async (tools) => {
       const packet = await tools.cli("init", { directory, question: "Are relative resource references preserved?" });
@@ -140,6 +159,10 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
         .toMatchObject({ code: "record-not-found" });
 
       const archive = { directory, archive: onefileFixture };
+      expect(await tools.mcp("ingest-onefile", { ...archive, requestedUrl: "https://example.com/?token=fixture-marker" }, true))
+        .toMatchObject({ kind: "usage", code: "invalid-input" });
+      expect(await tools.mcp("ingest-onefile", { directory, archive: invalidProvenance }, true))
+        .toMatchObject({ kind: "execution", code: "artifact-invalid" });
       const support = Schema.decodeUnknownSync(IngestResult)(await tools.cli("ingest-onefile", archive));
       expect(await tools.mcp("ingest-onefile", archive)).toEqual(support);
       expect(support.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: 1, deferredMedia: 2 });
@@ -152,10 +175,12 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       const opposing = Schema.decodeUnknownSync(IngestResult)(
         await tools.mcp("ingest-onefile", { directory, archive: contraryPath }),
       );
-      expect(opposing.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: 0 });
+      expect(opposing.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: null });
       const query = { directory, text: "relative resource references" };
       expect(await tools.mcp("query", query)).toEqual({ kind: "index-missing" });
-      expect(await tools.cli("reindex", { directory })).toMatchObject({ derivatives: 2 });
+      const index = await tools.cli("reindex", { directory });
+      expect(index).toMatchObject({ derivatives: 2 });
+      expect(await tools.mcp("reindex", { directory })).toEqual(index);
       const matched = object(await tools.mcp("query", query));
       expect(await tools.cli("query", query)).toEqual(matched);
       expect(matched["kind"]).toBe("complete");
@@ -163,8 +188,10 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       const supports = hits.find((row) => row.derivativeId === support.derivative.derivativeId);
       const opposes = hits.find((row) => row.derivativeId === opposing.derivative.derivativeId && row.passage.includes("not preserved"));
       if (!supports || !opposes) throw new Error("Expected both canonical passages");
-      expect(await tools.cli("read", { directory, derivativeId: supports.derivativeId,
-        startByte: supports.startByte, endByte: supports.endByte })).toEqual(supports);
+      const locator = { directory, derivativeId: supports.derivativeId,
+        startByte: supports.startByte, endByte: supports.endByte };
+      expect(await tools.cli("read", locator)).toEqual(supports);
+      expect(await tools.mcp("read", locator)).toEqual(supports);
       expect(await tools.mcp("query", { directory, text: "unmatched phoneme" }))
         .toEqual({ kind: "complete", passages: [] });
 
@@ -177,9 +204,13 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       expect(verified).toEqual({ id: "archive-notes", mechanicalIntegrity: "verified", semanticReview: "unreviewed",
         distinctGroups: 2, supportingGroups: 1, opposingGroups: 1 });
 
+      expect(await tools.cli("claim", claim)).toEqual(verified);
       await tools.restart();
-      expect(await tools.mcp("read-search", { directory, importId: "field-notes" })).toEqual(summary);
+      const recorded = { directory, importId: "field-notes" };
+      expect(await tools.mcp("read-search", recorded)).toEqual(summary);
+      expect(await tools.cli("read-search", recorded)).toEqual(summary);
       expect(await tools.cli("verify", { directory, id: claim.id })).toEqual(verified);
+      expect(await tools.mcp("verify", { directory, id: claim.id })).toEqual(verified);
       const exported = Schema.decodeUnknownSync(Report)(await tools.cli("export", { directory, id: claim.id }));
       expect(await tools.mcp("export", { directory, id: claim.id })).toEqual(exported);
       expect(exported.report).toContain("relation=supports");

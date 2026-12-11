@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { maxCodePoints, STRICT_FIELDS, type ResearchError } from "./contract.ts";
+import { isEvidenceDate } from "./evidence/render.ts";
 import { checkedDirectory, ensureDirectory, publish, readBounded, sourceDirectory } from "./store/source-revisions.ts";
 
 export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 export const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 export const RecordId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/u));
-export const DateOnly = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
+export const DateOnly = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u), Schema.makeFilter(isEvidenceDate, {
+  toJsonSchema: () => ({ format: "date" }),
+}));
 export const line = (limit: number) => Schema.String.check(maxCodePoints(limit), Schema.isPattern(/^(?!.*\p{Cc}).*\S.*$/u));
 
 export class OfflineError extends Error {

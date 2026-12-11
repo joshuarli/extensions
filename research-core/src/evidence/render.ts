@@ -18,7 +18,7 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const isArray = (value: unknown): value is readonly unknown[] => Array.isArray(value);
 const text = (value: string): boolean => typeof value === "string" && value.length > 0 && value.length <= MAX_FIELD;
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
-const date = (value: string | null): boolean => {
+export const isEvidenceDate = (value: string | null): boolean => {
   if (value === null) return true;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + "T00:00:00Z");
@@ -36,13 +36,13 @@ export function renderEvidence(input: RenderInput): RenderResult {
   if (input.claims.length > MAX_CLAIMS || input.revisions.length > MAX_REVISIONS) return fail("limit");
   const claims = new Map<string, ClaimDescription>();
   for (const claim of input.claims) {
-    if (!claim || !text(claim.id) || !text(claim.text) || !date(claim.eventDate)) return fail("invalid-claim");
+    if (!claim || !text(claim.id) || !text(claim.text) || !isEvidenceDate(claim.eventDate)) return fail("invalid-claim");
     if (claims.has(claim.id)) return fail("duplicate-claim");
     claims.set(claim.id, { ...claim });
   }
   const revisions = new Map<string, RevisionDates>();
   for (const revision of input.revisions) {
-    if (!revision || !text(revision.revisionId) || !date(revision.publicationDate) || !date(revision.retrievalDate)) return fail("invalid-revision-dates");
+    if (!revision || !text(revision.revisionId) || !isEvidenceDate(revision.publicationDate) || !isEvidenceDate(revision.retrievalDate)) return fail("invalid-revision-dates");
     if (revisions.has(revision.revisionId)) return fail("duplicate-revision");
     revisions.set(revision.revisionId, { ...revision });
   }

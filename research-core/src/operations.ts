@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { hostImportSchema, MAX_IMPORT_SIZE } from "../../research-search/src/search.ts";
 import { IngestResult, ImportResult, ingestOffline, readHostSearch, saveHostSearch } from "./offline-acquire.ts";
-import { Claim, Passage, Range, Report, Verified, exportClaim, saveClaim, verifyClaim } from "./offline-evidence.ts";
+import { Claim, Passage, Range, Report, Verified, checkPassageProvenance, exportClaim, saveClaim, verifyClaim } from "./offline-evidence.ts";
 import { line, OfflineError, RecordId } from "./offline-records.ts";
 import { querySourceIndex, rebuildSourceIndex, sourceIndexQuerySchema } from "./store/source-index.ts";
 import { readSourceDerivativePassage } from "./store/source-revisions.ts";
@@ -158,7 +158,10 @@ export const researchOperations = [
     effect: "read",
     limits: {},
     examples: [{ ...exampleDirectory, text: "bzip" }],
-    handler: ({ directory, ...input }) => packetEffect(() => querySourceIndex(directory, input)),
+    handler: ({ directory, ...input }) => packetEffect(async () => {
+      const result = await querySourceIndex(directory, input);
+      return result.kind === "complete" ? { ...result, passages: result.passages.map(checkPassageProvenance) } : result;
+    }),
   }),
   defineResearchOperation({
     id: "read",
@@ -175,7 +178,7 @@ export const researchOperations = [
       });
       if (passage === null) throw new OfflineError({ kind: "execution", code: "record-not-found",
         message: "Select an existing derivative ID." });
-      return passage;
+      return checkPassageProvenance(passage);
     }),
   }),
   defineResearchOperation({

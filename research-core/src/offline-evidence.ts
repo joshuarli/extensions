@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { provenanceUrl } from "../../research-search/src/url.ts";
 import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
 import { EVIDENCE_LIMITS, verifyEvidence, type EvidenceSource, type VerifiedClaim } from "./evidence/verify.ts";
@@ -43,6 +44,12 @@ function badEvidence(message: string): never {
   throw new OfflineError({ kind: "execution", code: "evidence-invalid", message });
 }
 
+export function checkPassageProvenance(passage: typeof Passage.Type): typeof Passage.Type {
+  const sourceUrl = provenanceUrl(passage.sourceUrl);
+  if (sourceUrl === undefined) badEvidence("The recorded source URL is outside the provenance policy.");
+  return { ...passage, sourceUrl };
+}
+
 async function verify(directory: string, claim: ClaimInput) {
   const sources = new Map<string, EvidenceSource>();
   const dates = new Map<string, RevisionDates>();
@@ -56,6 +63,8 @@ async function verify(directory: string, claim: ClaimInput) {
     const { source, derivative } = loaded;
     bytes += loaded.bytes.byteLength;
     if (bytes > EVIDENCE_LIMITS.totalBytes) badEvidence("The cited derivatives exceed the verification budget.");
+    const originUrl = provenanceUrl(source.sourceUrl);
+    if (originUrl === undefined) badEvidence("A cited source URL is outside the provenance policy.");
     sources.set(derivativeId, {
       sourceId: source.sourceId,
       revisionId: source.revisionId,
@@ -63,7 +72,7 @@ async function verify(directory: string, claim: ClaimInput) {
       derivativeId,
       sha256: derivative.sha256,
       bytes: loaded.bytes,
-      origin: new URL(source.sourceUrl).origin,
+      origin: new URL(originUrl).origin,
     });
     dates.set(source.revisionId, { revisionId: source.revisionId, publicationDate: null, retrievalDate: null });
   }
