@@ -1,0 +1,3 @@
+Fictional Fenpack independent implementation note
+Published: 2003-06-15
+An independently written decoder checks the checksum on each data block.
