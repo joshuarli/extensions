@@ -63,6 +63,9 @@
     "onefile-cli/test/**/*.ts",
     "research-core/src/**/*.ts",
     "research-core/test/**/*.ts",
+    "research-cli/src/**/*.ts",
+    "research-cli/test/**/*.ts",
+    "research-mcp/src/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts"
