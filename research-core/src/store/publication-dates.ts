@@ -21,7 +21,12 @@ export const publicationDateInputSchema = Schema.Struct({
   publicationDate: day,
   evidence: Schema.Struct({ derivativeId: digestSchema, startByte: offset, endByte: offset }),
 });
-const publicationDateRecord = Schema.Struct({ version: Schema.Literal(1), ...publicationDateInputSchema.fields });
+const publicationDateRecord = Schema.Struct({
+  version: Schema.Literal(2),
+  kind: Schema.Literal("source-asserted"),
+  semanticReview: Schema.Literal("unreviewed"),
+  ...publicationDateInputSchema.fields,
+});
 const decodeInput = Schema.decodeUnknownSync(publicationDateInputSchema, STRICT_FIELDS);
 const decodeRecord = Schema.decodeUnknownSync(publicationDateRecord, STRICT_FIELDS);
 
@@ -37,7 +42,10 @@ export type SourcePublicationDate = typeof publicationDateRecord.Type;
 
 function recordFor(input: PublicationDateInput): SourcePublicationDate {
   const { revisionId, publicationDate, evidence: { derivativeId, startByte, endByte } } = input;
-  return { version: 1, revisionId, publicationDate, evidence: { derivativeId, startByte, endByte } };
+  return {
+    version: 2, kind: "source-asserted", semanticReview: "unreviewed",
+    revisionId, publicationDate, evidence: { derivativeId, startByte, endByte },
+  };
 }
 
 const encode = (record: SourcePublicationDate) => Buffer.from(JSON.stringify(record) + "\n");
@@ -60,20 +68,52 @@ export async function readPublicationDateRecord(directory: string, revisionId: s
   return record;
 }
 
+function publicationObservation(passage: string): string | null {
+  // The offline Markdown projection escapes these ASCII punctuation characters.
+  const line = passage.replaceAll("&#45;", "-").replaceAll("&#58;", ":").replaceAll("&#34;", '"')
+    .replace(/^[ \t]+|[ \t]+$/gu, "");
+  const label = /^(?:published(?: on)?|publication date)(?:[ \t]*:[ \t]*|[ \t]+(?=\d))/iu.exec(line);
+  if (label) return line.slice(label[0].length);
+  const field = /^"datePublished"[ \t]*:[ \t]*/u.exec(line);
+  if (!field) return null;
+  // An empty value still marks an observation, but cannot establish a day.
+  const value = line.slice(field[0].length);
+  const exact = /^"(\d{4}-\d{2}-\d{2})"[ \t]*,?$/u.exec(value);
+  return exact?.[0] === value ? exact[1] ?? "" : "";
+}
+
+function onlyPublicationObservation(bytes: Uint8Array): void {
+  const text = utf8.decode(bytes);
+  let observations = 0;
+  for (let start = 0; start < text.length;) {
+    const newline = text.indexOf("\n", start);
+    const end = newline < 0 ? text.length : newline;
+    const lineEnd = newline >= 0 && text[end - 1] === "\r" ? end - 1 : end;
+    if (publicationObservation(text.slice(start, lineEnd)) !== null && ++observations > 1) {
+      throw new Error("Multiple publication date observations require source qualification");
+    }
+    start = end + 1;
+  }
+}
+
 export function verifyPublicationDate(record: SourcePublicationDate, loaded: LoadedDerivative): void {
   const { evidence } = record;
   if (loaded.source.revisionId !== record.revisionId || loaded.derivative.derivativeId !== evidence.derivativeId) {
     throw new Error("Publication date evidence must belong to the same raw revision");
   }
 
-  // The offline Markdown projection escapes ASCII punctuation as decimal character references.
-  const { passage } = derivativePassage(loaded, evidence.startByte, evidence.endByte);
-  const quote = passage.replaceAll("&#45;", "-").replaceAll("&#58;", ":").replaceAll("&#34;", '"').trim();
-  const marker = /^(?:"?datePublished"?\s*:\s*"?|(?:published(?: on)?|publication date)(?:\s*:\s*|\s+))(\d{4}-\d{2}-\d{2})(?!\d)/iu;
-  const dated = quote.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/gu);
-  if (marker.exec(quote)?.[1] !== record.publicationDate || dated?.length !== 1) {
-    throw new Error("Publication date evidence must explicitly label the asserted ISO day");
+  const { startByte, endByte } = evidence;
+  const { passage } = derivativePassage(loaded, startByte, endByte);
+  const { bytes } = loaded;
+  const newline = bytes.indexOf(0x0a, startByte);
+  const lineEnd = newline < 0 ? bytes.length : bytes[newline - 1] === 0x0d ? newline - 1 : newline;
+  if ((startByte > 0 && bytes[startByte - 1] !== 0x0a) || endByte !== lineEnd) {
+    throw new Error("Publication date evidence must cover one complete source line");
   }
+  if (publicationObservation(passage) !== record.publicationDate) {
+    throw new Error("Publication date evidence must explicitly label only the asserted ISO day");
+  }
+  onlyPublicationObservation(bytes);
 }
 
 async function verifyStoredProof(root: string, record: SourcePublicationDate): Promise<void> {

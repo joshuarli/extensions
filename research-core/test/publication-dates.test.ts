@@ -22,8 +22,8 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-async function source(slug: string, metadata: string) {
-  const bytes = Buffer.from("Bzip evidence.\n" + metadata + "\n");
+async function source(slug: string, metadata: string, ending = "\n") {
+  const bytes = Buffer.from("Bzip evidence.\n" + metadata + ending);
   const revision = await archiveSourceRevision(packet, {
     sourceUrl: "https://example.test/" + slug, bytes: Buffer.concat([Buffer.from([0xff, 0]), bytes]),
   });
@@ -74,6 +74,7 @@ it("adds one verified date to a moved legacy packet without changing locators or
   await rename(packet, moved);
   const input = { revisionId, publicationDate: "2000-02-29", evidence: archived.quote(line) };
   const record = await recordSourcePublicationDate(moved, input);
+  expect(record).toMatchObject({ kind: "source-asserted", semanticReview: "unreviewed" });
   expect(await recordSourcePublicationDate(moved, input)).toEqual(record);
   expect(await readSourcePublicationDate(moved, revisionId)).toEqual(record);
   expect(await readSourceDerivativePassage(moved, input.evidence)).toMatchObject({ revisionId, passage: line });
@@ -125,18 +126,83 @@ it("rejects malformed and inverted bounds before opening a packet", async () => 
   }
 });
 
-it("rejects conflicting, wrong-revision and altered publication evidence", async () => {
-  const a = await source("archive", "Published: 2001-07-18\nPublished on 2000-10-01");
+const qualifiedDay = "Published: 2001-07-18 is incorrect; the actual publication date is unknown.";
+
+it.each([
+  ["whole qualified line", qualifiedDay, qualifiedDay, /explicitly label/u],
+  ["prefix hiding the qualifier", qualifiedDay, "Published: 2001-07-18", /complete source line/u],
+  ["suffix hiding the qualifier", "Correction: Published: 2001-07-18", "Published: 2001-07-18", /complete source line/u],
+])("leaves publication unknown for a %s", async (_description, text, quote, error) => {
+  const archived = await source("qualified", text);
+  const revisionId = archived.revision.revisionId;
+  const assertion = { revisionId, publicationDate: "2001-07-18", evidence: archived.quote(quote) };
+  await expect(recordSourcePublicationDate(packet, assertion)).rejects.toThrow(error);
+  expect(await readSourcePublicationDate(packet, revisionId)).toBeNull();
+  await rebuildSourceIndex(packet);
+  expect(await querySourceIndex(packet, { text: "bzip" })).toMatchObject({
+    kind: "complete", passages: [{ revisionId }],
+  });
+  expect(await querySourceIndex(packet, { text: "bzip" }, { from: "2001-07-18" }))
+    .toEqual({ kind: "complete", passages: [] });
+
+  const dates = join(packet, "sources", "publication-dates");
+  await mkdir(dates);
+  const stored = join(dates, revisionId + ".json");
+  await writeFile(stored, JSON.stringify({ version: 1, ...assertion }) + "\n");
+  await expect(querySourceIndex(packet, { text: "bzip" }, { from: "2001-07-18" })).rejects.toThrow();
+  await writeFile(stored, JSON.stringify({
+    version: 2, kind: "source-asserted", semanticReview: "unreviewed", ...assertion,
+  }) + "\n");
+  await expect(readSourcePublicationDate(packet, revisionId)).rejects.toThrow(error);
+  await expect(querySourceIndex(packet, { text: "bzip" }, { from: "2001-07-18" })).rejects.toThrow(error);
+});
+
+it.each([
+  "Published on 2000-10-01",
+  "Publication date: unknown",
+  '"datePublished": "2001-07-18"',
+])("rejects another publication observation in the same derivative (%s)", async (other) => {
+  const line = "Published: 2001-07-18";
+  const archived = await source("ambiguous", line + "\n" + other);
+  const revisionId = archived.revision.revisionId;
+  await expect(recordSourcePublicationDate(packet, {
+    revisionId, publicationDate: "2001-07-18", evidence: archived.quote(line),
+  })).rejects.toThrow(/Multiple publication date observations/);
+  expect(await readSourcePublicationDate(packet, revisionId)).toBeNull();
+});
+
+it.each([
+  '"datePublished": "2001-07-18',
+  '"datePublished": "2001-07-18", "datePublished": "2000-10-01"',
+  "Published: 2001-07-18 (approximate)",
+])("rejects malformed or qualified metadata (%s)", async (line) => {
+  const archived = await source("ambiguous", line);
+  await expect(recordSourcePublicationDate(packet, {
+    revisionId: archived.revision.revisionId, publicationDate: "2001-07-18", evidence: archived.quote(line),
+  })).rejects.toThrow(/explicitly label/);
+});
+
+it.each([
+  ["CRLF", "Published on 2001-07-18", "\r\n"],
+  ["EOF", '"datePublished": "2001-07-18",', ""],
+])("accepts an exact publication declaration at %s", async (_description, line, ending) => {
+  const archived = await source("exact", line, ending);
+  await expect(recordSourcePublicationDate(packet, {
+    revisionId: archived.revision.revisionId, publicationDate: "2001-07-18", evidence: archived.quote(line),
+  })).resolves.toMatchObject({ kind: "source-asserted", semanticReview: "unreviewed" });
+});
+
+it("rejects a wrong revision or altered assertion and supports an identical concurrent write", async () => {
+  const a = await source("archive", "Published: 2001-07-18");
   const b = await source("other", "Published: 2001-07-18");
   const { revisionId } = a.revision;
   const first = { revisionId, publicationDate: "2001-07-18", evidence: a.quote("Published: 2001-07-18") };
-  const second = { revisionId, publicationDate: "2000-10-01", evidence: a.quote("Published on 2000-10-01") };
   await expect(recordSourcePublicationDate(packet, { ...first, evidence: b.quote("Published: 2001-07-18") }))
     .rejects.toThrow(/same raw revision/);
   await expect(recordSourcePublicationDate(packet, { ...first, publicationDate: "2001-07-19" }))
     .rejects.toThrow(/explicitly label/);
-  const outcomes = await Promise.allSettled([recordSourcePublicationDate(packet, first), recordSourcePublicationDate(packet, second)]);
-  expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+  const outcomes = await Promise.all([recordSourcePublicationDate(packet, first), recordSourcePublicationDate(packet, first)]);
+  expect(outcomes[0]).toEqual(outcomes[1]);
   const record = await readSourcePublicationDate(packet, revisionId);
   if (record === null) throw new Error("Missing winner");
   const stored = join(packet, "sources", "publication-dates", revisionId + ".json");

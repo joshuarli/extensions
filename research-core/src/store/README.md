@@ -26,13 +26,18 @@ verified corpus, including for a no-match result.
 ## Publication dates
 
 `recordSourcePublicationDate(root, { revisionId, publicationDate, evidence })`
-publishes one immutable assertion at
-`sources/publication-dates/<revisionId>.json`. Select an exact byte range
-from a derivative of that raw revision. It must explicitly label one ISO
-day with `Published`, `Published on`, `Publication date`, or `datePublished`.
-The host identifies the publisher's assertion. The store verifies the cited
-bytes and day. Capture times, retrieval times, lead snippets, topic events
-and dates without day precision supply no publication date.
+publishes one immutable version-2 source assertion at
+`sources/publication-dates/<revisionId>.json`. Select the full line from a
+verified derivative of that raw revision, excluding its line terminator.
+The line must contain only an ISO day labeled `Published`, `Published on`,
+or `Publication date`, or a standalone quoted `"datePublished"` field.
+Trailing qualifiers and repeated publication fields in that derivative
+prevent recording a day. The host must leave the date unknown if the
+surrounding context disputes the assertion and the conflict is unresolved.
+The store verifies the cited bytes and records semantic truth as unreviewed.
+Capture times, retrieval times, lead snippets, topic events and dates without
+day precision supply no publication date. Version-1 review receipts require
+requalification.
 
 `readSourcePublicationDate(root, revisionId)` verifies the record and its
 evidence, and returns `null` when there is no record. The optional third
