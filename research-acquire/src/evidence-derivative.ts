@@ -4,11 +4,16 @@ import { crc32 } from "../../onefile-core/src/crc32.ts";
 import type { IngestedOnefileArchive } from "./onefile-ingestion.ts";
 
 type EvidenceSource = Pick<IngestedOnefileArchive, "provenance" | "localizedMedia" | "deferredResources">;
+type UnavailableMedia = "Defuddle sidecar missing" | "Defuddle sidecar absent from archive";
 
 export interface PlainEvidenceExtraction {
   title?: string;
   text: string | null;
-  media?: readonly { entryName: string; alt: string }[];
+  media?: readonly {
+    entryName: string;
+    alt: string;
+    unavailable?: UnavailableMedia;
+  }[];
 }
 
 interface RasterPixels {
@@ -24,7 +29,7 @@ export type DecodeEvidencePng = (
 ) => RasterPixels | null | Promise<RasterPixels | null>;
 
 type MediaFailure = "not captured" | "PNG input limit exceeded" | "unsupported raster format" |
-  "PNG decoder unavailable" | "invalid PNG raster or dimensions" | "media output limit exceeded";
+  "PNG decoder unavailable" | "invalid PNG raster or dimensions" | "media output limit exceeded" | UnavailableMedia;
 
 export interface EvidenceDerivative {
   markdown: string;
@@ -131,10 +136,11 @@ export async function buildEvidenceDerivative(
   if (selections.length > limits.selectedMedia || source.localizedMedia.length > limits.archiveMedia) {
     throw new RangeError("Media count exceeds the evidence limit");
   }
-  const selected = selections.map(({ entryName, alt }) => ({
+  const selected = selections.map(({ entryName, alt, unavailable }) => ({
     entryName,
     label: inlineText(entryName, "Media entry name"),
     alt: inlineText(alt, "Media description"),
+    unavailable,
   }));
   const { requestedUrl, finalUrl, capturedAtMs } = source.provenance;
   const provenance = { requestedUrl, finalUrl, capturedAtMs };
@@ -152,9 +158,9 @@ export async function buildEvidenceDerivative(
   const archived = new Map(source.localizedMedia.map(({ name, data }) => [name, data]));
   let mediaBytes = 0;
   if (selected.length > 0) lines.push("", "## Selected media");
-  for (const { entryName, label, alt } of selected) {
+  for (const { entryName, label, alt, unavailable } of selected) {
     const bytes = archived.get(entryName);
-    const png = bytes === undefined ? "not captured" : await normalizeMedia(bytes, decodePng);
+    const png = unavailable ?? (bytes === undefined ? "not captured" : await normalizeMedia(bytes, decodePng));
     const defer = (reason: MediaFailure) => {
       deferredMedia.push({ entryName, reason });
       lines.push("", `Deferred media: ${label} (${reason}).`);
