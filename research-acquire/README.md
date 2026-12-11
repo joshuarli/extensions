@@ -61,3 +61,60 @@ with writes limited to the private run directories and cleanup complete.
 It showed zero IPv4/IPv6 socket calls. Pandoc attempted local Unix NSS socket
 lookups that returned `ENOENT`. Without the four `R3_*` inputs, the suite
 skips the real process test and runs the in-process controls.
+
+## Offline PDF
+
+`extractPdfEvidence` returns an owned copy and SHA-256 of bounded input,
+extractor identity, and an extraction outcome. Inputs over 8 MiB stay with
+the caller. The adapter limits the derivative to 64 pages and 64 KiB of
+UTF-8, including separators. Locators use one-based page numbers and
+half-open ranges in the derivative's UTF-8 bytes. A missing final EOF
+marker, timeout, budget rejection, unsupported input, and extraction
+failure have distinct outcomes. `image-only` requires a raster signal on
+every page and no extracted text. Other textless documents are `no-text`.
+
+The TypeScript adapter starts no process by itself. Without an injected
+extractor it preserves the original and returns
+`unsupported / isolated-extractor-unavailable`. A caller accepting
+untrusted bytes needs a pinned text-only worker inside a default-deny
+filesystem boundary with pinned read-only runtime files and private
+scratch, network and external IPC denied, CPU and memory limits, bounded
+output, and a deadline that stops the worker and its descendants and
+reaps the process. The worker needs
+no browser, OCR, or PDF action execution.
+
+### Poppler fixture qualification
+
+Run `R3_PDF_POPPLER=1 node --test research-acquire/test/pdf*.test.ts` on
+the matching Linux x86-64 Cloud worker. It uses the installed Debian
+`poppler-utils` and `libpoppler147` version `25.03.0-5+deb13u4`.
+Debian identifies the core license as GPL-2 or GPL-3. The probe invokes
+the installed executables and distributes no Poppler files.
+See [Debian's copyright notice](https://metadata.ftp-master.debian.org/changelogs/main/p/poppler/poppler_25.03.0-5%2Bdeb13u4_copyright).
+
+The installed files matched members of the Debian archives after
+verifying their published SHA-256 checksums.
+[Utils archive](https://packages.debian.org/trixie/amd64/poppler-utils/download),
+[library archive](https://packages.debian.org/trixie/amd64/libpoppler147/download).
+
+| File | SHA-256 |
+| --- | --- |
+| `pdftotext` | `7fe3559cac3ba61dd93650a1ba90499b9fc488184ef8d0f2f1305ddf52c0378b` |
+| `pdfimages` | `213eba4a36ef021f49a0abc94292a7566baba8dfafef5017467166d9f06074f5` |
+| `libpoppler.so.147` | `8f199d8f320d485c8a0051676b8a0d6c6019900e5643b685afd7e304250ef340` |
+| `pdf-text.pdf` | `68fc7de3e781103eca630ef98a592d2fe2bfc476b53dde622b887c4c2319a997` |
+| `pdf-image-only.pdf` | `11eb7b00cd29741e46ebfc13227d65b4a1b6c0e2050e3a02da5d0fb29dfd4eb8` |
+
+The test-only probe verifies these pins and admits only those two
+synthetic fixture digests. It runs Poppler through fixed argv and pipes
+with a five-second wall deadline, 384 MiB address space, a three-second
+CPU soft limit, and zero file/core size allowance. A process/file trace
+observed two `pdftotext` invocations, one `pdfimages -list` invocation,
+the pinned library, zero IP connections, and zero file write opens.
+The probe returned exact originals and either text with UTF-8 locators
+or an explicit image-only outcome.
+
+Hostile downloads remain blocked. Bubblewrap fails to write its UID map
+on this worker and Landlock returns `ENOSYS`, so the fixture trace does
+not qualify filesystem confinement. The Cambridge report remains outside
+this qualification.
