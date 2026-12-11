@@ -15,6 +15,25 @@ currently absent from the canonical records. Missing and stale indexes
 return explicit states. Rebuild replaces the index atomically and never
 alters source records.
 
+Before a query reports completion, it checks FTS5 postings and matches every
+indexed row against the passages generated from the verified raw and text
+blobs. These checks and the search use one read-only SQLite transaction.
+The query checks the derivative inventory again after verification. A cache
+with missing rows, altered filters, or inconsistent postings must be rebuilt,
+even when the selected phrase produces no hits. Query cost grows with the
+verified corpus, including for a no-match result.
+
+On Linux x86-64 Cloud, seven warm measurements per operation used 96 KiB
+raw fixtures and about 32 KiB of extracted text in 128 passages per source.
+The medians below are in milliseconds. Setup is excluded.
+
+| Node | Passages | Previous hit | Native FTS5 check | Verified hit | Verified no-match | Rebuild |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24.22.3 | 2,560 | 18.4 | 6.7 | 90.5 | 87.1 | 78.8 |
+| 24.22.3 | 7,680 | 29.3 | 20.2 | 320.8 | 249.4 | 232.1 |
+| 22.24.0 | 2,560 | 19.4 | 6.9 | 114.2 | 126.5 | 89.7 |
+| 22.24.0 | 7,680 | 37.3 | 20.2 | 256.0 | 308.8 | 275.8 |
+
 ## Evidence locators
 
 `sourceId`, `revisionId` and `rawSha256` identify the original source.

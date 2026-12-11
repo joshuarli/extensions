@@ -57,6 +57,23 @@ function* passages(loaded: LoadedDerivative): Generator<DerivativePassage> {
   }
 }
 
+async function* canonicalPassages(packetRoot: string, ids: string[]): AsyncGenerator<DerivativePassage> {
+  let count = 0;
+  let rawBytes = 0;
+  let textBytes = 0;
+  for (const id of ids) {
+    const loaded = await readSourceDerivative(packetRoot, id);
+    if (loaded === null) throw new Error("A canonical derivative disappeared while reading the index corpus");
+    rawBytes += loaded.source.byteLength;
+    textBytes += loaded.derivative.byteLength;
+    if (rawBytes > maxRawBytes || textBytes > maxTextBytes) throw new Error("Index corpus exceeds the byte budget");
+    for (const passage of passages(loaded)) {
+      if (++count > maxPassages) throw new Error("Index corpus exceeds the passage budget");
+      yield passage;
+    }
+  }
+}
+
 async function indexSources(file: string, packetRoot: string, ids: string[]): Promise<number> {
   const database = new DatabaseSync(file);
   try {
@@ -72,19 +89,10 @@ async function indexSources(file: string, packetRoot: string, ids: string[]): Pr
     database.prepare("INSERT INTO inventory VALUES (?, ?)").run(indexVersion, inventoryId(ids));
     const insert = database.prepare("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
     let count = 0;
-    let rawBytes = 0;
-    let textBytes = 0;
-    for (const id of ids) {
-      const loaded = await readSourceDerivative(packetRoot, id);
-      if (loaded === null) throw new Error("A canonical derivative disappeared during index rebuild");
-      rawBytes += loaded.source.byteLength;
-      textBytes += loaded.derivative.byteLength;
-      if (rawBytes > maxRawBytes || textBytes > maxTextBytes) throw new Error("Index corpus exceeds the byte budget");
-      for (const match of passages(loaded)) {
-        if (++count > maxPassages) throw new Error("Index corpus exceeds the passage budget");
-        insert.run(match.passageId, id, match.sourceId, match.revisionId, match.extractor.name,
-          match.extractor.version, BigInt(match.startByte), BigInt(match.endByte), match.passage);
-      }
+    for await (const match of canonicalPassages(packetRoot, ids)) {
+      insert.run(match.passageId, match.derivativeId, match.sourceId, match.revisionId, match.extractor.name,
+        match.extractor.version, BigInt(match.startByte), BigInt(match.endByte), match.passage);
+      count++;
     }
     database.exec("COMMIT");
     return count;
@@ -127,7 +135,56 @@ async function indexStat(file: string) {
   }
 }
 
-/** Search an immutable index snapshot. Every returned quote is reopened from its canonical derivative. */
+const coverageColumns = Object.entries({
+  passageId: 64, derivativeId: 64, sourceId: 64, revisionId: 64,
+  extractorName: 64, extractorVersion: 128, body: maxDerivativePassageBytes,
+}).map(([column, max]) =>
+  `CASE WHEN typeof(${column}) = 'text' AND octet_length(${column}) <= ${max}
+    THEN CAST(${column} AS BLOB) END AS ${column}`
+).join(", ");
+
+function exactText(value: unknown, expected: string): boolean {
+  return value instanceof Uint8Array && Buffer.compare(value, Buffer.from(expected)) === 0;
+}
+
+async function checkCoverage(
+  database: DatabaseSync, root: string, ids: string[], hitIds: string[],
+): Promise<DerivativePassage[]> {
+  const rows = database.prepare(`
+    SELECT ${coverageColumns},
+      CASE WHEN typeof(startByte) = 'integer' THEN startByte END AS startByte,
+      CASE WHEN typeof(endByte) = 'integer' THEN endByte END AS endByte
+    FROM passages ORDER BY rowid
+  `).iterate();
+  const wanted = new Set(hitIds);
+  const verified = new Map<string, DerivativePassage>();
+  // Prove the whole row set, even when the search found no hits or reached its limit.
+  try {
+    for await (const match of canonicalPassages(root, ids)) {
+      const row = rows.next();
+      if (row.done || !exactText(row.value["passageId"], match.passageId) ||
+          !exactText(row.value["derivativeId"], match.derivativeId) ||
+          !exactText(row.value["sourceId"], match.sourceId) || !exactText(row.value["revisionId"], match.revisionId) ||
+          !exactText(row.value["extractorName"], match.extractor.name) ||
+          !exactText(row.value["extractorVersion"], match.extractor.version) ||
+          row.value["startByte"] !== match.startByte || row.value["endByte"] !== match.endByte ||
+          !exactText(row.value["body"], match.passage)) {
+        throw new Error("Source index coverage differs from canonical passages");
+      }
+      if (wanted.has(match.passageId)) verified.set(match.passageId, match);
+    }
+    if (!rows.next().done) throw new Error("Source index coverage differs from canonical passages");
+  } finally {
+    rows.return?.();
+  }
+  return hitIds.map((id) => {
+    const passage = verified.get(id);
+    if (passage === undefined) throw new Error("Source index hit lacks a canonical passage");
+    return passage;
+  });
+}
+
+/** Search one read-only SQLite snapshot, with native FTS integrity and independently verified canonical coverage. */
 export async function querySourceIndex(packetRoot: string, input: SourceIndexQuery): Promise<SourceIndexResult> {
   const decoded = decodeQuery(input);
   if (Option.isNone(decoded)) throw new Error("Invalid source index query");
@@ -145,55 +202,43 @@ export async function querySourceIndex(packetRoot: string, input: SourceIndexQue
   }
 
   const ids = await listSourceDerivatives(directory, maxDerivatives);
+  const expectedInventory = inventoryId(ids);
   const database = new DatabaseSync(file, { readOnly: true, allowExtension: false });
-  let hits;
   try {
-    database.exec("PRAGMA trusted_schema = OFF");
+    database.exec("PRAGMA trusted_schema = OFF; BEGIN");
     const table = database.prepare("SELECT substr(sql, 1, 512) AS sql FROM sqlite_schema WHERE name = ?");
     if (table.get("inventory")?.["sql"] !== inventoryTable || table.get("passages")?.["sql"] !== passagesTable) {
       throw new Error("Invalid source index schema");
     }
-    const inventory = database.prepare("SELECT version, substr(digest, 1, 65) AS digest FROM inventory LIMIT 1").get();
-    if (inventory?.["version"] !== indexVersion || inventory["digest"] !== inventoryId(ids)) {
+    const inventory = database.prepare(`
+      SELECT version, CASE WHEN octet_length(digest) = 64 THEN digest END AS digest FROM inventory LIMIT 1
+    `).get();
+    if (inventory?.["version"] !== indexVersion || inventory["digest"] !== expectedInventory) {
       return { kind: "index-stale" };
     }
+    // On the pinned Node/SQLite builds this checks the FTS5 postings against their content table.
+    if (database.prepare("PRAGMA integrity_check('passages')").get()?.["integrity_check"] !== "ok") {
+      throw new Error("Source index failed its FTS5 consistency check");
+    }
     const phrase = '"' + text.trim().replaceAll('"', '""') + '"';
-    hits = database.prepare(`
-      SELECT substr(passageId, 1, 65) AS passageId, substr(derivativeId, 1, 65) AS derivativeId,
-        CASE WHEN typeof(startByte) = 'integer' THEN startByte END AS startByte,
-        CASE WHEN typeof(endByte) = 'integer' THEN endByte END AS endByte,
-        CASE WHEN octet_length(body) <= ${maxDerivativePassageBytes} THEN body END AS body
-      FROM passages
+    const hits = database.prepare(`
+      SELECT CASE WHEN octet_length(passageId) = 64 THEN passageId END AS passageId FROM passages
       WHERE passages MATCH ? AND (? IS NULL OR sourceId = ?) AND (? IS NULL OR revisionId = ?)
         AND (? IS NULL OR derivativeId = ?) AND (? IS NULL OR extractorName = ?)
         AND (? IS NULL OR extractorVersion = ?)
-      ORDER BY rank, passageId LIMIT ?
+      ORDER BY bm25(passages), passageId LIMIT ?
     `).all(phrase, sourceId, sourceId, revisionId, revisionId, derivativeId, derivativeId, name, name, version, version, limit);
+    const hitIds = hits.map((hit) => {
+      const id = hit["passageId"];
+      if (typeof id !== "string") throw new Error("Invalid source index locator");
+      return id;
+    });
+    const passages = await checkCoverage(database, root, ids, hitIds);
+    if (inventoryId(await listSourceDerivatives(directory, maxDerivatives)) !== expectedInventory) {
+      return { kind: "index-stale" };
+    }
+    return { kind: "complete", passages };
   } finally {
     database.close();
   }
-
-  const corpus = new Set(ids);
-  const loaded = new Map<string, LoadedDerivative>();
-  const results: DerivativePassage[] = [];
-  for (const hit of hits) {
-    const { derivativeId: hitId, startByte, endByte, passageId, body } = hit;
-    if (typeof hitId !== "string" || !corpus.has(hitId) ||
-        typeof startByte !== "number" || typeof endByte !== "number") {
-      throw new Error("Invalid source index locator");
-    }
-    const input = loaded.get(hitId) ?? await readSourceDerivative(root, hitId);
-    if (input === null) throw new Error("Missing canonical source index derivative");
-    loaded.set(hitId, input);
-    const passage = derivativePassage(input, startByte, endByte);
-    if (passage.passageId !== passageId || passage.passage !== body ||
-        (sourceId !== null && sourceId !== passage.sourceId) ||
-        (revisionId !== null && revisionId !== passage.revisionId) ||
-        (derivativeId !== null && derivativeId !== passage.derivativeId) ||
-        (name !== null && (name !== passage.extractor.name || version !== passage.extractor.version))) {
-      throw new Error("Source index result differs from canonical passage");
-    }
-    results.push(passage);
-  }
-  return { kind: "complete", passages: results };
 }

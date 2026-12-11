@@ -149,6 +149,73 @@ it("rejects wrong derivative and raw checksums, corrupt text, and a forged index
   await expect(search("bzip")).rejects.toThrow(/differs from canonical passage/);
 });
 
+it("refuses a cache missing its only matching passage despite an intact inventory", async () => {
+  await archive("archive", "Unrelated archive text.\nA bzip passage.\n");
+  await rebuildSourceIndex(packet);
+  const original = await search("bzip");
+  expect(original).toHaveLength(1);
+  expect(await querySourceIndex(packet, { text: "absent" })).toEqual({ kind: "complete", passages: [] });
+  const database = new DatabaseSync(index);
+  try {
+    const inventory = database.prepare("SELECT * FROM inventory").all();
+    database.prepare("DELETE FROM passages WHERE passageId = ?").run(original[0]?.passageId ?? "");
+    expect(database.prepare("SELECT * FROM inventory").all()).toEqual(inventory);
+    expect(database.prepare("PRAGMA integrity_check('passages')").get()?.["integrity_check"]).toBe("ok");
+  } finally {
+    database.close();
+  }
+  await expect(querySourceIndex(packet, { text: "bzip" })).rejects.toThrow(/coverage differs/);
+  await expect(querySourceIndex(packet, { text: "absent" })).rejects.toThrow(/coverage differs/);
+  await rebuildSourceIndex(packet);
+  expect(await search("bzip")).toEqual(original);
+  expect(await querySourceIndex(packet, { text: "absent" })).toEqual({ kind: "complete", passages: [] });
+
+  const changedFilter = new DatabaseSync(index);
+  try {
+    changedFilter.prepare("UPDATE passages SET sourceId = ? WHERE passageId = ?")
+      .run("0".repeat(64), original[0]?.passageId ?? "");
+    expect(changedFilter.prepare("PRAGMA integrity_check('passages')").get()?.["integrity_check"]).toBe("ok");
+  } finally {
+    changedFilter.close();
+  }
+  await expect(querySourceIndex(packet, { text: "bzip", sourceId: original[0]?.sourceId ?? "" }))
+    .rejects.toThrow(/coverage differs/);
+
+  // SQLite text functions can stop at an embedded NUL. Coverage checks the raw field bytes.
+  const maskedFilter = new DatabaseSync(index);
+  const sourceId = original[0]?.sourceId ?? "";
+  try {
+    maskedFilter.prepare("UPDATE passages SET sourceId = ? WHERE passageId = ?")
+      .run(sourceId + "\0extra", original[0]?.passageId ?? "");
+  } finally {
+    maskedFilter.close();
+  }
+  await expect(querySourceIndex(packet, { text: "bzip", sourceId })).rejects.toThrow(/coverage differs/);
+});
+
+it("refuses damaged FTS postings even when every passage row remains intact", async () => {
+  await archive("archive", "Café bzip passage.\nAnother archive passage.");
+  await rebuildSourceIndex(packet);
+  // Leave the content rows byte-identical while making the selected token disappear.
+  const database = new DatabaseSync(index, { defensive: false });
+  try {
+    const content = database.prepare("SELECT rowid, * FROM passages ORDER BY rowid");
+    const original = content.all();
+    const row = original[0];
+    if (typeof row?.["rowid"] !== "number" || typeof row["body"] !== "string") throw new Error("Missing fixture row");
+    database.prepare("UPDATE passages SET body = ? WHERE rowid = ?").run("Café unrelated passage.", row["rowid"]);
+    database.prepare("UPDATE passages_content SET c8 = ? WHERE id = ?").run(row["body"], row["rowid"]);
+    expect(content.all()).toEqual(original);
+    expect(database.prepare("SELECT passageId FROM passages WHERE passages MATCH 'bzip'").all()).toEqual([]);
+  } finally {
+    database.close();
+  }
+  await expect(querySourceIndex(packet, { text: "bzip" })).rejects.toThrow(/FTS5 consistency/);
+  await expect(querySourceIndex(packet, { text: "absent" })).rejects.toThrow(/FTS5 consistency/);
+  await rebuildSourceIndex(packet);
+  expect(await search("bzip")).toMatchObject([{ passage: "Café bzip passage." }]);
+});
+
 it("splits an overlong line at a UTF-8 byte boundary", async () => {
   const { derivative } = await archive("archive", "x".repeat(4095) + "π bzip");
   expect(await rebuildSourceIndex(packet)).toEqual({ derivatives: 1, passages: 2 });
@@ -157,36 +224,53 @@ it("splits an overlong line at a UTF-8 byte boundary", async () => {
   ]);
 });
 
-it("retains a concurrent source and derivative written while an older index is staging", async () => {
+it.each(["rebuild", "query"])("detects a derivative published during index %s", async (operation) => {
   await archive("first", "First bzip passage.");
+  if (operation === "query") await rebuildSourceIndex(packet);
   const child = spawn(process.execPath, ["--input-type=module", "-e", String.raw`
     import fs from "node:fs/promises";
     import { once } from "node:events";
     import { syncBuiltinESMExports } from "node:module";
-    const [module, packet] = process.argv.slice(1);
-    const rename = fs.rename;
-    fs.rename = async (from, to) => {
+    const [module, packet, operation] = process.argv.slice(1);
+    const pause = async () => {
       const proceed = once(process.stdin, "data");
-      console.log("before publication");
+      console.log("paused");
       await proceed;
-      return rename(from, to);
     };
+    if (operation === "rebuild") {
+      const rename = fs.rename;
+      fs.rename = async (from, to) => { await pause(); return rename(from, to); };
+    } else {
+      const open = fs.open;
+      let paused = false;
+      fs.open = async (path, ...args) => {
+        if (!paused && typeof path === "string" && path.includes("/derivatives/") && path.endsWith(".json")) {
+          paused = true;
+          await pause();
+        }
+        return open(path, ...args);
+      };
+    }
     syncBuiltinESMExports();
-    const { rebuildSourceIndex } = await import(module);
-    await rebuildSourceIndex(packet);
-  `, new URL("../src/store/source-index.ts", import.meta.url).href, packet], { stdio: ["pipe", "pipe", "pipe"] });
+    const { rebuildSourceIndex, querySourceIndex } = await import(module);
+    if (operation === "rebuild") await rebuildSourceIndex(packet);
+    else console.log((await querySourceIndex(packet, { text: "bzip" })).kind);
+  `, new URL("../src/store/source-index.ts", import.meta.url).href, packet, operation], { stdio: ["pipe", "pipe", "pipe"] });
   let stderr = "";
+  let stdout = "";
   child.stderr.setEncoding("utf8").on("data", (part: string) => { stderr += part; });
-  const exited = once(child, "exit");
+  child.stdout.setEncoding("utf8").on("data", (part: string) => { stdout += part; });
+  const exited = once(child, "close");
   try {
     await Promise.race([
-      once(child.stdout, "data").then(([chunk]) => { expect(String(chunk)).toBe("before publication\n"); }),
-      exited.then(() => { throw new Error("Indexer exited before publication: " + stderr); }),
+      once(child.stdout, "data").then(([chunk]) => { expect(String(chunk)).toBe("paused\n"); }),
+      exited.then(() => { throw new Error("Indexer exited before its midpoint: " + stderr); }),
     ]);
     const next = await archive("second", "Second bzip passage.");
     child.stdin.end("publish\n");
     const [code] = await exited;
     expect(code, stderr).toBe(0);
+    if (operation === "query") expect(stdout).toBe("paused\nindex-stale\n");
     expect(await querySourceIndex(packet, { text: "bzip" })).toEqual({ kind: "index-stale" });
     expect((await readSourceRevision(packet, next.source.revisionId))?.bytes).toEqual(next.raw);
     expect((await readSourceDerivative(packet, next.derivative.derivativeId))?.derivative).toEqual(next.derivative);
