@@ -1,9 +1,5 @@
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
-import { isAbsolute } from "node:path";
 import { Schema } from "effect";
-import { cliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
+import { OnefileToolPinError, withPinnedCliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
 import { extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { provenanceUrl, candidateUrl } from "../../research-search/src/url.ts";
 import { hostImportSchema, importHostSearch, type SearchResult } from "../../research-search/src/search.ts";
@@ -11,64 +7,36 @@ import { CaptureReceipt, writeCaptureReceipt } from "./content-copy.ts";
 import { OfflineError, invalidInput, readRecord, sha256, writeRecord } from "./offline-records.ts";
 import { archiveSourceDerivative, archiveSourceRevision, derivativeSchema, readBounded, revisionSchema, sourceDirectory } from "./store/source-revisions.ts";
 
-const maxLocalToolBytes = 256 * 1024 * 1024;
 export const IngestResult = Schema.Struct({ revision: revisionSchema, derivative: derivativeSchema, capture: CaptureReceipt });
-
-async function hashExecutable(path: string): Promise<string> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    const { size, mode } = stat;
-    if (size < 1 || size > maxLocalToolBytes || !(mode & 0o111) || !stat.isFile()) {
-      throw new Error("Invalid local executable");
-    }
-    const digest = createHash("sha256");
-    for await (const chunk of file.createReadStream({ autoClose: false, end: size - 1 })) {
-      const bytes: Uint8Array = Buffer.from(chunk);
-      digest.update(bytes);
-    }
-    return digest.digest("hex");
-  } finally {
-    await file.close();
-  }
-}
-
-async function configuredExtractor() {
-  const defuddle = process.env["RESEARCH_DEFUDDLE"];
-  const pandoc = process.env["RESEARCH_PANDOC"];
-  if (!defuddle || !pandoc || !isAbsolute(defuddle) || !isAbsolute(pandoc)) {
-    throw new OfflineError({ kind: "execution", code: "capability-unavailable",
-      message: "Configure absolute paths to the qualified local Defuddle and Pandoc executables." });
-  }
-  // Bind the derivative identity to both qualified executable images.
-  const digest = createHash("sha256");
-  for (const executable of [defuddle, pandoc]) {
-    const imageHash = await hashExecutable(executable).catch(() => {
-      throw new OfflineError({ kind: "execution", code: "capability-unavailable",
-        message: "A configured local extractor is missing or is not a bounded executable file." });
-    });
-    digest.update(imageHash);
-  }
-  return { execute: cliExecutor(defuddle, pandoc), extractor: { name: "defuddle-pandoc", version: digest.digest("hex") } };
-}
 
 export async function ingestOffline(directory: string, archive: string, requestedUrl?: string): Promise<typeof IngestResult.Type> {
   if (requestedUrl !== undefined && provenanceUrl(requestedUrl) === undefined) {
     invalidInput("Use an HTTP(S) provenance URL without credentials.");
   }
   await sourceDirectory(directory);
-  const { execute, extractor } = await configuredExtractor();
-  const bytes = await readBounded(archive, MAX_DEFUDDLE_ARCHIVE_BYTES).catch(() => {
-    throw new OfflineError({ kind: "execution", code: "artifact-invalid",
-      message: "Supply a bounded regular Onefile archive." });
-  });
-  const extracted = await extractOnefileEvidence(bytes ?? undefined, {
-    ...(requestedUrl === undefined ? {} : { requestedUrl }),
-    execute,
-    normalizeUrl: provenanceUrl,
-  }).catch(() => {
-    throw new OfflineError({ kind: "execution", code: "artifact-invalid",
-      message: "The local Onefile extraction failed. Check the archive and qualified extractor setup." });
+  const { extracted, version } = await withPinnedCliExecutor({
+    defuddle: { path: process.env["RESEARCH_DEFUDDLE"] ?? "", sha256: process.env["RESEARCH_DEFUDDLE_SHA256"] ?? "" },
+    pandoc: { path: process.env["RESEARCH_PANDOC"] ?? "", sha256: process.env["RESEARCH_PANDOC_SHA256"] ?? "" },
+  }, async (execute, version) => {
+    const bytes = await readBounded(archive, MAX_DEFUDDLE_ARCHIVE_BYTES).catch(() => {
+      throw new OfflineError({ kind: "execution", code: "artifact-invalid",
+        message: "Supply a bounded regular Onefile archive." });
+    });
+    const extracted = await extractOnefileEvidence(bytes ?? undefined, {
+      ...(requestedUrl === undefined ? {} : { requestedUrl }),
+      execute,
+      normalizeUrl: provenanceUrl,
+    }).catch((error: unknown) => {
+      if (error instanceof OnefileToolPinError) throw error;
+      throw new OfflineError({ kind: "execution", code: "artifact-invalid",
+        message: "The local Onefile extraction failed. Check the archive and qualified extractor setup." });
+    });
+    return { extracted, version };
+  }).catch((error: unknown) => {
+    if (error instanceof OnefileToolPinError) {
+      throw new OfflineError({ kind: "execution", code: "capability-unavailable", message: error.message });
+    }
+    throw error;
   });
   if (!extracted.ok) {
     throw new OfflineError({ kind: "execution", code: "artifact-invalid", message: `The local Onefile archive was rejected (${extracted.kind}).` });
@@ -81,7 +49,7 @@ export async function ingestOffline(directory: string, archive: string, requeste
   });
   const derivative = await archiveSourceDerivative(directory, {
     revisionId: revision.revisionId, rawSha256: revision.sha256, expectedSha256: sha256(canonicalText),
-    bytes: canonicalText, extractor,
+    bytes: canonicalText, extractor: { name: "defuddle-pandoc", version },
   });
   const capture = {
     version: 1 as const, ...inert.provenance, completeness: "unknown" as const,

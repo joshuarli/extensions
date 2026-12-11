@@ -45,6 +45,7 @@ git -C "$DEFUDDLE_SRC" rev-parse HEAD
 export R3_DEFUDDLE="$CARGO_TARGET_DIR/debug/defuddle"
 export R3_ONEFILE_FIXTURE="$DEFUDDLE_SRC/crates/defuddle-cli/tests/fixtures/onefile-images.u.zip.html"
 export R3_PANDOC="$(command -v pandoc)"
+# Set R3_DEFUDDLE_SHA256 and R3_PANDOC_SHA256 to independently approved digests.
 # Set R3_SHARP to the absolute path of the trusted installed Sharp module.
 node --test research-acquire/test/*.test.ts
 ```
@@ -62,8 +63,32 @@ The Codex Cloud Linux x86-64 run passed 16 tests with Rust
 `1.102.0-nightly (5b7b37aef)`, Node 24.22.3, Pandoc 3.1.11.1, and Sharp
 0.35.5. The observed scratch-built Defuddle SHA-256 was
 `c504c0ce976641edf38d51ae4ebb0d74b2eaea357f1efb4193c1a31af6915948`.
+The observed Linux Pandoc SHA-256 was
+`0336f5db0c5db91d3b7e29e3adc226bebd76d074bf28a907e50fc148bded3e8b`.
+A rebuilt or repackaged binary needs its own independently approved digest.
 A process and file trace showed two fixed-argument Defuddle invocations,
 with writes limited to the private run directories and cleanup complete.
 It showed zero IPv4/IPv6 socket calls. Pandoc attempted local Unix NSS socket
-lookups that returned `ENOENT`. Without the four `R3_*` inputs, the suite
+lookups that returned `ENOENT`. Without the replay configuration, the suite
 skips the real process test and runs the in-process controls.
+
+## Tool approval and isolation
+
+For offline ingestion, set the absolute executable paths
+with `RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC` and the role-specific approved
+digests with `RESEARCH_DEFUDDLE_SHA256` and `RESEARCH_PANDOC_SHA256`. Supply
+the digests from a trusted approval record. The Linux runner checks both
+ELF images before launching either one and runs through the checked file
+descriptors. Pathname replacement cannot redirect a verified invocation.
+Keep executable storage, the loader, and shared libraries trusted and
+protected from writes during use. The pins cover the two executable images.
+
+Qualification covers trusted local fixtures. Pandoc's `--sandbox` limits
+its readers and writers. [Pandoc user guide](https://pandoc.org/MANUAL.html#option--sandbox)
+
+Child-process isolation requires a separate boundary
+that denies ambient filesystem, network, and unrelated IPC access while
+allowing only the verified runtime, supplied input, and private scratch.
+Bubblewrap fails at UID-map setup on this Cloud worker and Landlock returns
+`ENOSYS`. The fixture trace establishes observed behavior for those inputs.
+Arbitrary or public intake requires the separate child-isolation gate.

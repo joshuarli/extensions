@@ -3,6 +3,8 @@
 set -euo pipefail
 : "${RESEARCH_DEFUDDLE:?Set the approved absolute Defuddle executable path}"
 : "${RESEARCH_PANDOC:?Set the approved absolute Pandoc executable path}"
+: "${RESEARCH_DEFUDDLE_SHA256:?Set the approved Defuddle SHA-256 digest}"
+: "${RESEARCH_PANDOC_SHA256:?Set the approved Pandoc SHA-256 digest}"
 
 scratch=$(mktemp -d)
 scratch=$(cd "$scratch" && pwd -P)
