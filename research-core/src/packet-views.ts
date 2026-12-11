@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstat, open, rename, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { MAX_VIEW_BYTES, VERIFIED_VIEW_HEADER } from "./evidence/render.ts";
@@ -8,8 +8,25 @@ import { checkedDirectory, readBounded, sourceDirectory } from "./store/source-r
 export const PACKET_VIEW_GUARD = ".packet-views.lock";
 const guardBusy = `Packet view refresh is busy. If a writer exited without releasing the guard, remove ${PACKET_VIEW_GUARD} only after confirming no writer is active.`;
 const header = Buffer.from(VERIFIED_VIEW_HEADER);
+const markerPrefix = "<!-- packet-view-sha256: ";
+const markerSuffix = " -->\n";
+const markerLength = markerPrefix.length + 64 + markerSuffix.length;
+const maxStoredViewBytes = MAX_VIEW_BYTES + markerLength;
 
-async function checkDestination(path: string, template: string): Promise<Buffer | null> {
+type ViewName = keyof typeof INITIAL_PACKET_VIEWS;
+
+function integrityMarker(name: ViewName, body: Buffer): Buffer {
+  const digest = createHash("sha256").update(name).update("\0").update(body).digest("hex");
+  return Buffer.from(markerPrefix + digest + markerSuffix);
+}
+
+function isGeneratedView(name: ViewName, bytes: Buffer): boolean {
+  const markerAt = bytes.length - markerLength;
+  return markerAt >= header.length && bytes.subarray(0, header.length).equals(header) &&
+    bytes.subarray(markerAt).equals(integrityMarker(name, bytes.subarray(0, markerAt)));
+}
+
+async function checkDestination(path: string, name: ViewName): Promise<Buffer | null> {
   try {
     const stat = await lstat(path).catch((error: unknown) => {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
@@ -17,15 +34,15 @@ async function checkDestination(path: string, template: string): Promise<Buffer 
     });
     if (stat === null) return null;
     if (stat.isFile() && stat.nlink === 1) {
-      const bytes = await readBounded(path, MAX_VIEW_BYTES);
-      if (bytes === null || bytes.equals(Buffer.from(template)) || bytes.subarray(0, header.length).equals(header)) {
+      const bytes = await readBounded(path, maxStoredViewBytes);
+      if (bytes === null || bytes.equals(Buffer.from(INITIAL_PACKET_VIEWS[name])) || isGeneratedView(name, bytes)) {
         return bytes;
       }
     }
   } catch {
     // Reject unreadable or non-regular destinations before touching either view.
   }
-  throw new PacketError("view-protected", "A packet view path contains unrelated or unreadable content. Both names are reserved for generated views.");
+  throw new PacketError("view-protected", `${name} is edited, unrecognized, or unreadable. Move it to a backup path and rerun export --write-views.`);
 }
 
 function sameContent(before: Buffer | null, after: Buffer | null): boolean {
@@ -56,9 +73,9 @@ export async function writePacketViews(
   try {
     const rendered = await render(root);
     await confirmGuard(path, guard);
-    await publishPacketViews(root, rendered);
+    const written = await publishPacketViews(root, rendered);
     published = true;
-    return rendered;
+    return written;
   } finally {
     try {
       try {
@@ -75,19 +92,23 @@ export async function writePacketViews(
   }
 }
 
-async function publishPacketViews(root: string, rendered: RenderedViews): Promise<void> {
-  const views = (["report", "timeline"] as const).map((key) => {
+async function publishPacketViews(root: string, rendered: RenderedViews): Promise<RenderedViews> {
+  function prepare(key: keyof RenderedViews) {
     const name = PACKET_LAYOUT[key];
-    return { name, destination: join(root, name), bytes: Buffer.from(rendered[key]), template: INITIAL_PACKET_VIEWS[name] };
-  });
+    const body = Buffer.from(rendered[key]);
+    if (body.length > MAX_VIEW_BYTES || !body.subarray(0, header.length).equals(header)) {
+      throw new PacketError("invalid-result", "A rendered packet view does not meet its format or size limit.");
+    }
+    return { name, destination: join(root, name), bytes: Buffer.concat([body, integrityMarker(name, body)]) };
+  }
+  const report = prepare("report");
+  const timeline = prepare("timeline");
+  const views = [report, timeline];
   const staged: { path: string; view: (typeof views)[number]; previous: Buffer | null }[] = [];
   let updates = 0;
   try {
     // Validate both destinations before staging even one view.
-    const previous = await Promise.all(views.map(({ destination, template }) => checkDestination(destination, template)));
-    if (views.some(({ bytes }) => bytes.length > MAX_VIEW_BYTES || !bytes.subarray(0, header.length).equals(header))) {
-      throw new PacketError("invalid-result", "A rendered packet view does not meet its format or size limit.");
-    }
+    const previous = await Promise.all(views.map(({ destination, name }) => checkDestination(destination, name)));
     for (const [index, view] of views.entries()) {
       const path = join(root, `.staged-view-${randomUUID()}`);
       const file = await open(path, "wx", 0o600);
@@ -101,7 +122,7 @@ async function publishPacketViews(root: string, rendered: RenderedViews): Promis
     }
 
     for (const { path, view, previous: before } of staged) {
-      const current = await checkDestination(view.destination, view.template);
+      const current = await checkDestination(view.destination, view.name);
       if (!sameContent(before, current)) {
         throw new PacketError("view-protected", "A packet view changed during export. Refresh again after the other writer finishes.");
       }
@@ -109,6 +130,7 @@ async function publishPacketViews(root: string, rendered: RenderedViews): Promis
       updates += 1;
     }
     await checkedDirectory(root, true);
+    return { report: report.bytes.toString("utf8"), timeline: timeline.bytes.toString("utf8") };
   } catch (error) {
     if (updates === 1) {
       throw new PacketError("views-partial", "report.md was replaced, but timeline.md was not. Run export --write-views again after resolving the destination issue.");

@@ -443,17 +443,51 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
         .toMatchObject({ kind: "usage", code: "invalid-input" });
       expect(await viewContents(original)).toEqual(before);
 
-      const firstPublished = await tools.cliFlags("export", ["--directory", original, "--write-views"]);
-      expect(firstPublished).toEqual(returned);
-      expect(await viewContents(original)).toEqual(returned);
+      const firstPublished = Schema.decodeUnknownSync(Report)(
+        await tools.cliFlags("export", ["--directory", original, "--write-views"]),
+      );
+      for (const key of ["report", "timeline"] as const) {
+        expect(firstPublished[key].slice(0, returned[key].length)).toBe(returned[key]);
+        expect(firstPublished[key].slice(returned[key].length)).toMatch(/^<!-- packet-view-sha256: [a-f0-9]{64} -->\n$/u);
+      }
+      expect(await viewContents(original)).toEqual(firstPublished);
 
       const second = {
         directory: original, id: secondId, text: "A later record provides another witness.", eventDate: "2025-09-01",
         references: [await readCitation(extra, "supports")],
       };
       expect(await tools.cli("claim", second)).toMatchObject({ supportingGroups: 1 });
-      expect(await viewContents(original)).toEqual(returned);
+      expect(await viewContents(original)).toEqual(firstPublished);
       const canonical = await canonicalSnapshot(original);
+
+      const originalTimeline = join(original, PACKET_LAYOUT.timeline);
+      const annotated = { ...firstPublished, timeline: firstPublished.timeline + "\nUser follow-up note.\n" };
+      await writeFile(originalTimeline, annotated.timeline);
+      const protectedView = await tools.observeCli("export", ["--directory", original, "--write-views"]);
+      expect(protectedView).toMatchObject({ code: 1, outcome: { ok: false, error: { code: "view-protected" } } });
+      expect(await viewContents(original)).toEqual(annotated);
+      expect(await tools.mcp("export", { directory: original, writeViews: true }, true))
+        .toEqual(protectedView.outcome["error"]);
+      expect(await viewContents(original)).toEqual(annotated);
+      expect(await canonicalSnapshot(original)).toEqual(canonical);
+      const notes = join(original, "timeline-with-notes.md");
+      await rename(originalTimeline, notes);
+
+      const changedBody = firstPublished.timeline.replace("The initial claim is contested.", "An edited note.");
+      expect(changedBody).not.toBe(firstPublished.timeline);
+      await writeFile(originalTimeline, changedBody);
+      expect(await tools.mcp("export", { directory: original, writeViews: true }, true))
+        .toEqual(protectedView.outcome["error"]);
+      expect(await viewContents(original)).toEqual({ report: firstPublished.report, timeline: changedBody });
+      expect(await canonicalSnapshot(original)).toEqual(canonical);
+
+      // A prior release wrote unmarked views that looked exactly like return-only output.
+      await writeFile(originalTimeline, returned.timeline);
+      expect(await tools.mcp("export", { directory: original, writeViews: true }, true))
+        .toEqual(protectedView.outcome["error"]);
+      expect(await viewContents(original)).toEqual({ report: firstPublished.report, timeline: returned.timeline });
+      expect(await canonicalSnapshot(original)).toEqual(canonical);
+      await rename(originalTimeline, join(original, "timeline-legacy.md"));
 
       const refreshed = Schema.decodeUnknownSync(Report)(await tools.mcp("export", {
         directory: original, id: firstId, writeViews: true,
@@ -467,6 +501,8 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
       expect(refreshed.timeline.indexOf("event=2024-02-29")).toBeLessThan(refreshed.timeline.indexOf("event=2025-09-01"));
       expect(await viewContents(original)).toEqual(refreshed);
       expect(await canonicalSnapshot(original)).toEqual(canonical);
+      expect(await readFile(notes, "utf8")).toEqual(annotated.timeline);
+      expect(await readFile(join(original, "timeline-legacy.md"), "utf8")).toEqual(returned.timeline);
 
       await rename(original, moved);
       await tools.restart();
