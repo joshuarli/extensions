@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fenpackJourney, loadFenpack } from "./fenpack.mjs";
+import { digest, fenpackJourney, loadFenpack } from "./fenpack.mjs";
 import { measureOffline } from "./measure.mjs";
 import { sameRevision } from "./same-revision.mjs";
 
@@ -87,34 +87,60 @@ function packetRoutes(cwd, packet, call, producers = tools) {
   };
 }
 
-async function checkPacketViews(directory, routes, exportTool, claimIds, report) {
-  const readViews = async () => ({
+async function readPacketViews(directory) {
+  return {
     report: await readFile(join(directory, "report.md"), "utf8"),
     timeline: await readFile(join(directory, "timeline.md"), "utf8"),
-  });
+  };
+}
+
+async function checkPacketViews(directory, routes, canRefresh, claimIds, report) {
   const input = { writeViews: true };
-  if (exportTool.inputSchema.properties?.writeViews?.type !== "boolean") {
-    const before = await readViews();
+  if (!canRefresh) {
+    const before = await readPacketViews(directory);
     const result = await routes.both("export", input, 2);
     assert.equal(result.code, "invalid-input");
-    assert.deepEqual(await readViews(), before);
+    assert.deepEqual(await readPacketViews(directory), before);
     report.verified.push("unavailable packet-view refresh rejects on both routes and preserves the existing view bytes");
     report.blockers.push("Public export has not exposed packet-wide view refresh.");
     return;
   }
   const views = await routes.cli("export", input);
-  assert.deepEqual(await readViews(), views);
+  assert.deepEqual(await readPacketViews(directory), views);
   // These are generated files in the disposable packet. Start the peer
   // refresh from missing destinations so it must publish both outputs.
   await rm(join(directory, "report.md"));
   await rm(join(directory, "timeline.md"));
   assert.deepEqual(await routes.mcp("export", input), views);
-  assert.deepEqual(await readViews(), views);
+  assert.deepEqual(await readPacketViews(directory), views);
   for (const id of claimIds) {
     assert.ok(views.report.includes(`claim="${id}"`), id);
     assert.ok(views.timeline.includes(`claim="${id}"`), id);
   }
   report.verified.push("both routes persist the same packet-wide report and timeline containing the original and resumed claims");
+  const guard = join(directory, ".packet-views.lock");
+  await writeFile(guard, "", { flag: "wx" });
+  try {
+    assert.equal((await routes.both("export", input, 1)).code, "views-busy");
+    assert.deepEqual(await readPacketViews(directory), views);
+  } finally {
+    await rm(guard);
+  }
+  const receipt = join(directory, "sources", "publication-dates", report.publications[0].revisionId + ".json");
+  await rename(receipt, receipt + ".saved");
+  try {
+    await writeFile(receipt, "{", { flag: "wx" });
+    assert.equal((await routes.both("export", input, 1)).code, "evidence-invalid");
+    assert.deepEqual(await readPacketViews(directory), views);
+  } finally {
+    await rm(receipt, { force: true });
+    await rename(receipt + ".saved", receipt);
+  }
+  assert.deepEqual(await routes.both("export", input), views);
+  assert.deepEqual(await readPacketViews(directory), views);
+  report.packetViews = { reportSha256: digest(views.report), timelineSha256: digest(views.timeline),
+    busy: "views-busy", damagedDate: "evidence-invalid" };
+  report.verified.push("both routes refuse guarded and damaged refreshes without replacing the existing views");
 }
 
 async function publicPacketChecks(root, report, fixture) {
@@ -126,7 +152,7 @@ async function publicPacketChecks(root, report, fixture) {
   report.advertisedOperations = discovery.tools.map(({ name }) => name);
   report.verified.push("CLI and stdio MCP advertise identical tool declarations");
   const required = ["init", "status", "import-search", "read-search", "ingest-onefile",
-    "reindex", "query", "read", "claim", "verify", "export"];
+    "reindex", "query", "read", "claim", "verify", "export", "record-publication-date"];
   const missing = required.filter((name) => !report.advertisedOperations.includes(name));
   if (missing.length > 0) {
     report.blockers.push(`Missing public operations: ${missing.join(", ")}`);
@@ -141,7 +167,9 @@ async function publicPacketChecks(root, report, fixture) {
   assert.equal(initial.result.question, question);
   assert.ok(initial.result.packetId);
   const evidence = fenpackJourney(fixture, report);
-  await withMcp(root, async ({ call }) => {
+  const exportTool = discovery.tools.find(({ name }) => name === "export");
+  const canRefresh = exportTool.inputSchema.properties?.writeViews?.type === "boolean";
+  const initialViews = await withMcp(root, async ({ call }) => {
     assert.deepEqual(await call("status", packet), initial);
     assert.deepEqual(cliCall(root, "status", packet), initial);
     const peer = await call("init", { ...mcpPacket, question });
@@ -151,7 +179,12 @@ async function publicPacketChecks(root, report, fixture) {
     assert.notEqual(peer.result.packetId, initial.result.packetId);
     assert.deepEqual(cliCall(root, "status", mcpPacket), peer);
     report.verified.push("successfully create with each transport and reopen with its peer");
-    await evidence.initial(packetRoutes(root, packet, call), root);
+    const routes = packetRoutes(root, packet, call);
+    await evidence.initial(routes, root);
+    if (!canRefresh) return null;
+    const views = await routes.cli("export", { writeViews: true });
+    assert.deepEqual(await readPacketViews(join(root, packet.directory)), views);
+    return views;
   });
 
   const manifest = await readFile(join(root, "packet", "manifest.json"));
@@ -168,11 +201,14 @@ async function publicPacketChecks(root, report, fixture) {
     assert.equal(missingPacket.error.code, "packet-not-found");
     assert.deepEqual(await call("status", oldPath), missingPacket);
     assert.deepEqual(await readFile(join(destination, "packet", "manifest.json")), manifest);
+    if (initialViews) {
+      assert.deepEqual(await readPacketViews(join(destination, packet.directory)), initialViews);
+      report.verified.push("the original guarded report and timeline survive relocation byte-for-byte");
+    }
     report.verified.push("fresh processes reopen the moved packet with identical manifest bytes and reject its old path");
     const routes = packetRoutes(destination, packet, call);
     const claimIds = await evidence.resume(routes, destination);
-    const exportTool = discovery.tools.find(({ name }) => name === "export");
-    await checkPacketViews(join(destination, packet.directory), routes, exportTool, claimIds, report);
+    await checkPacketViews(join(destination, packet.directory), routes, canRefresh, claimIds, report);
   });
   return true;
 }

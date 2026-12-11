@@ -29,23 +29,36 @@ processes reopen it, import only the expansion lead, and check that old
 citations and exports survive index rebuild. An initial identical-ingest replay
 is a separate control before the move.
 
-Exit 0 is a qualified verdict, exit 2 lists unmet acceptance criteria, and
-exit 1 records an execution failure, missing tool configuration, or failed
-assertion. `verified` records observations from the public routes. The R6
-snapshot `ce73fe64874a2bc4132b7382b701ece71564ed05` reports two supporting
-copy groups for one author and its mirror. The fixture requires one. The
-text is byte-identical before capture, and the real Onefile wrappers differ
-because they carry different source URLs. The export timeline also leaves
-source-labeled publication days unknown. The ingestion receipt and canonical
-derivative retain the original capture timestamp. Retrieval stays unknown
-because the offline fixture supplies no independently observed retrieval
-timestamp. On campaign `9fd98720d41ca8a4ea01479098e97b0d7fefd168`, public
-packet-wide view refresh is also pending. The replay checks that it fails
-closed through both routes and preserves the existing views. Once the public
-refresh is available, the same replay checks both written files against
-the returned bytes and verifies that the original and expanded claims appear.
+Exit 0 qualifies this synthetic journey, exit 2 lists unmet acceptance
+criteria, and exit 1 records an execution failure, missing tool configuration,
+or failed assertion. The driver uses the R6 public date and mirror stack at
+`83516ba428302bf187fe526f133cd4ec858df5dc`. It discovers each full labeled
+publication line through the public query and read operations, records the
+source-asserted day through both routes, and checks inclusive publication
+bounds. The timeline keeps the publication day, the capture instant, and the
+claim event separate. Retrieval stays unknown because the fixture supplies
+no separate retrieval observation.
 
-## Remaining acceptance
+The author and mirror have identical source prose and distinct original
+archives and URLs. Required evidence includes a verified full-prose copy
+witness and one supporting group for both sources. Opposition resolves to the
+chronicle's URL and exact quoted range. The driver checks that guarded view
+refresh writes both packet files, that the original files survive relocation,
+and that a busy writer or damaged publication record leaves existing views
+intact. The JSON result records actual citation URLs, byte locators,
+publication receipts, and view hashes.
+
+The replay qualified on the exact R6 stack in two Cloud runs with
+byte-identical verdicts. The fixture covers five sources, three stored
+claims, eight rendered citations, and four source-asserted publication
+days. A separate same-revision control covers two derivative identities.
+The traced run recorded four initial Defuddle invocations plus one dedup
+replay, one expansion invocation after the packet move, and two producer
+invocations before the separate identity move. It recorded sixteen Pandoc
+invocations and zero IPv4/IPv6 syscalls. These counts cover the fixed fixture
+and its controls. Live bzip and larger corpora have separate qualification.
+
+## Offline acceptance rubric
 
 A missing command, missing tool, stale index, zero comparisons, matching
 errors, unavailable dependency, or unexecuted control prevents qualification.
