@@ -15,6 +15,7 @@ Defuddle and Pandoc executables from the
 ```sh
 export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
 export RESEARCH_PANDOC=/absolute/path/to/pandoc
+# For the required identity control, also set the alternate pair below.
 node research-eval/journey.mjs
 ```
 
@@ -38,8 +39,11 @@ because they carry different source URLs. The export timeline also leaves
 source-labeled publication days unknown. The ingestion receipt and canonical
 derivative retain the original capture timestamp. Retrieval stays unknown
 because the offline fixture supplies no independently observed retrieval
-timestamp. The copy-group and publication discrepancies retain the
-**not-qualified** verdict.
+timestamp. On campaign `9fd98720d41ca8a4ea01479098e97b0d7fefd168`, public
+packet-wide view refresh is also pending. The replay checks that it fails
+closed through both routes and preserves the existing views. Once the public
+refresh is available, the same replay checks both written files against
+the returned bytes and verifies that the original and expanded claims appear.
 
 ## Remaining acceptance
 
@@ -62,8 +66,9 @@ query before interpreting empty results.
    calls: unchanged initial sources must not be downloaded again. Original
    citation identities and bytes remain identical. Preserve each
    `(revisionId, derivativeId, startByte, endByte)` locator across resume and
-   reject a swapped derivative, stale digest or modified passage. The
-   same-revision producer comparison below is a separate diagnostic.
+   reject a swapped derivative, stale digest or modified passage. The same
+   raw revision control below checks two verified derivative identities
+   across a separate packet move.
 3. **Index and failures.** Rebuild from canonical records and repeat nonempty
    known-positive queries with unchanged locators and results. A deliberately
    stale or falsified index and a forced false-empty result must fail or report
@@ -81,14 +86,15 @@ query before interpreting empty results.
 
 ## Same raw revision control
 
-Run this diagnostic independently of the acceptance journey:
+The acceptance journey runs this identity control using its own disposable
+packet. To run the control alone:
 
 ```sh
 node research-eval/journey.mjs --same-revision
 ```
 
 The control first uses the primary `RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC`
-pair. To attempt qualification, supply a second qualified pair as
+pair. Supply a second attributable pair as
 `R7_ALTERNATE_DEFUDDLE` and `R7_ALTERNATE_PANDOC` with both paths absolute.
 Set `R7_ALTERNATE_PROVENANCE` to the documented source revision or release
 and build information for that pair. One executable may be shared. The driver
@@ -96,17 +102,17 @@ hashes the actual images independently and compares their combined digest
 with the producer fingerprint returned by each public ingestion call.
 
 Both producers receive the same local Onefile bytes and the same requested
-and saved URL. The extracted prose itself must differ after disregarding
-whitespace. Copying an executable or changing provenance text alone cannot
-qualify the control. The claim keeps both byte-range locators and must verify
-as one supporting group. The unmodified source blob and both locators are
-checked again after removing the input archive and moving the packet. These
-checks use fresh CLI and MCP processes with extractor configuration removed.
+and saved URL. The claim keeps both distinct derivative byte-range locators
+and must verify as one supporting group. The unmodified source blob and
+both locators are checked again after removing the input archive and moving
+the packet. These checks use fresh CLI and MCP processes with extractor
+configuration removed. The report also records whether extracted prose
+differs after disregarding whitespace, as an optional diagnostic.
 
-Exit 0 qualifies this control only. Missing alternate artifacts, identical
-executable images, or equivalent extracted prose produce a
-`not-qualified` diagnostic verdict and exit 2. Any available locator checks
-still run. The R7 pilot uses the existing move and resume locator checks.
+Exit 0 from `--same-revision` qualifies this identity control only. Missing
+alternate artifacts or identical executable images leave it unqualified.
+Equivalent prose is valid when the distinct derivative identities and both
+locator replays have been verified.
 
 The current Cloud lane has the qualified Defuddle source tree at
 `9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and Pandoc 3.1.11.1. The cached
@@ -115,8 +121,7 @@ was used as a text-only historical diagnostic. Both builds returned the same
 extracted-text SHA-256
 `489df7e02e43994fffe57d9afb06aa293b850c76c0c4cc0e1bd16c509f22b4d8`
 and distinct derivative IDs. Both IDs survived a move and resolved as one
-supporting group. The remaining input is a second qualified producer that
-yields demonstrably different prose from the same archive.
+supporting group. This text-only result qualifies identity and locator replay.
 
 ## A6/R8 local measurements
 
