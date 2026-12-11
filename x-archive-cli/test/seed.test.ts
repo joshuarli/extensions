@@ -7,17 +7,15 @@ import { suiteExtensionPath } from "../../lib/assets.ts";
 import { seedFromHelium, seedMergeCounts } from "../src/seed.ts";
 
 const userId = "123";
-const savedState = process.env["X_ARCHIVE_STATE"];
 let root: string;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "x-archive-seed-test-"));
-  process.env["X_ARCHIVE_STATE"] = root;
+  vi.stubEnv("X_ARCHIVE_STATE", root);
 });
 
 afterEach(() => {
-  if (savedState === undefined) delete process.env["X_ARCHIVE_STATE"];
-  else process.env["X_ARCHIVE_STATE"] = savedState;
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -51,6 +49,9 @@ describe("legacy seeding counts", () => {
 
 describe("legacy extension seeding", () => {
   it("completes when an IndexedDB database lacks the expected object stores", async () => {
+    const cache = join(root, "cache");
+    vi.stubEnv("XDG_CACHE_HOME", cache);
+    const suitePath = suiteExtensionPath({ XDG_CACHE_HOME: cache });
     const worker = {
       url: () => "chrome-extension://suite/sw.js",
       evaluate: vi.fn(async (fn: (accountId: string) => Promise<unknown>, accountId: string) => {
@@ -66,7 +67,7 @@ describe("legacy extension seeding", () => {
     };
     const session = {
       send: vi.fn(async (method: string) => method === "Extensions.getExtensions"
-        ? { extensions: [{ id: "suite", path: suiteExtensionPath({}), enabled: true }] }
+        ? { extensions: [{ id: "suite", path: suitePath, enabled: true }] }
         : {}),
     };
     const browser = {
@@ -92,6 +93,8 @@ describe("legacy extension seeding", () => {
       expect(report.bookmarks.records).toBe(0);
       expect(report.likes.records).toBe(0);
       expect(report.profiles).toEqual([]);
+      expect(session.send.mock.calls).toEqual([["Extensions.getExtensions"]]);
+      expect(worker.evaluate).toHaveBeenCalledTimes(2);
     } finally {
       connect.mockRestore();
     }
