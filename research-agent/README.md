@@ -102,12 +102,17 @@ pnpm exec vitest run research-cli/test/offline-journey.test.ts --maxWorkers=1
 ```
 
 **Packet views.** Use `export --write-views` or MCP `writeViews: true` to
-refresh both packet files from verified claims. The example uses return-only
-export. Concurrent refreshes return `views-busy`. If a writer is interrupted
-and leaves `.packet-views.lock`, confirm no refresh is active before removing
-the guard and retrying. Replacements are atomic individually, not as a pair:
-after `views-partial` or an interruption between replacements, resolve the
-issue and refresh both views again from the canonical packet.
+refresh both packet files from verified claims. The result matches the
+published files, including the integrity marker. The example uses return-only
+export. A refresh checks each view for edits before replacing either file.
+If you see `view-protected` for an edited or older unmarked view, move the
+affected file to a backup name outside the two view paths and refresh again.
+Keep any notes in that backup. Concurrent refreshes return `views-busy`.
+If a writer is interrupted and leaves `.packet-views.lock`, confirm no
+refresh is active before removing the guard and retrying. Each file is
+replaced atomically. After `views-partial` or an interruption between
+replacements, resolve the issue and refresh both views from the canonical
+packet.
 
 ## Live bzip readiness
 
