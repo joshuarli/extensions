@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readStoredArchive } from "../../onefile-core/src/zip.ts";
 import {
   buildEvidenceDerivative,
   EVIDENCE_DERIVATIVE_LIMITS as limits,
@@ -7,9 +6,11 @@ import {
   type EvidenceDerivative,
   type PlainEvidenceExtraction,
 } from "./evidence-derivative.ts";
-import { ingestOnefileArchive, type IngestedOnefileArchive, type OnefileIngestionResult } from "./onefile-ingestion.ts";
+import {
+  ingestOnefileArchive, MAX_ONEFILE_ARCHIVE_BYTES, type IngestedOnefileArchive, type OnefileIngestionResult,
+} from "./onefile-ingestion.ts";
 
-export const MAX_DEFUDDLE_ARCHIVE_BYTES = 8 * 1024 * 1024;
+export const MAX_DEFUDDLE_ARCHIVE_BYTES = MAX_ONEFILE_ARCHIVE_BYTES;
 export const DEFUDDLE_SIDECAR_PATH = /^images\/image-[1-9][0-9]*\.[a-z0-9]{1,8}$/u;
 
 export interface DefuddleEvidenceExtraction {
@@ -27,7 +28,7 @@ export type ExecuteDefuddle = (archiveBytes: Uint8Array) => Promise<DefuddleEvid
 type OnefileEvidenceResult =
   | { ok: true; value: { archive: IngestedOnefileArchive; derivative: EvidenceDerivative } }
   | Extract<OnefileIngestionResult, { ok: false }>
-  | { ok: false; kind: "archive-limit" | "unsupported-archive-format"; message: string };
+  | { ok: false; kind: "unsupported-archive-format"; message: string };
 
 function hash(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
@@ -38,19 +39,12 @@ export async function extractOnefileEvidence(
   bytes: Uint8Array | undefined,
   options: { requestedUrl?: string; execute: ExecuteDefuddle; decodePng?: DecodeEvidencePng },
 ): Promise<OnefileEvidenceResult> {
-  if (bytes && bytes.byteLength > MAX_DEFUDDLE_ARCHIVE_BYTES) {
-    return { ok: false, kind: "archive-limit", message: "Onefile exceeds the Defuddle input byte limit" };
-  }
   const ingested = ingestOnefileArchive(bytes, options.requestedUrl);
   if (!ingested.ok) return ingested;
   const archive = ingested.value;
-  try {
-    // Defuddle's ZIP sidecar path is supported for appended Onefile only.
-    readStoredArchive(archive.archiveBytes);
-  } catch {
+  if (archive.layout !== "appended") {
     return { ok: false, kind: "unsupported-archive-format", message: "Defuddle requires appended ZIP Onefile" };
   }
-  if (archive.localizedMedia.length > limits.archiveMedia) throw new RangeError("Onefile media count exceeds the evidence limit");
   const extraction = await options.execute(Uint8Array.from(archive.archiveBytes));
   if (extraction.media.length > limits.selectedMedia) throw new RangeError("Defuddle media count exceeds the evidence limit");
 

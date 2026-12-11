@@ -6,7 +6,7 @@ export interface ZipInputFile {
   modifiedMs: number;
 }
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   dataStart: number;
   compressedSize: number;
@@ -20,6 +20,14 @@ export interface ZipCentralDirectory {
   centralStart: number;
   fileBytes: Uint8Array;
 }
+
+export interface StoredArchiveLimits {
+  maxEntries: number;
+  maxStoredBytes: number;
+}
+
+export class ArchiveLimitError extends Error {}
+export class StoredArchiveNotFoundError extends Error {}
 
 const localHeaderSignature = 0x04034b50,
   centralHeaderSignature = 0x02014b50,
@@ -158,43 +166,70 @@ function findEndOfCentralDirectory(fileBytes: Uint8Array): number {
       return offset;
     }
   }
-  throw new Error("ZIP end of central directory not found");
+  throw new StoredArchiveNotFoundError("ZIP end of central directory not found");
 }
 
-export function readStoredArchive(fileBytes: Uint8Array): ZipCentralDirectory {
+export function readStoredArchive(fileBytes: Uint8Array, limits?: StoredArchiveLimits): ZipCentralDirectory {
   const endOffset = findEndOfCentralDirectory(fileBytes),
     view = new DataView(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength),
     count = view.getUint16(endOffset + 8, true),
-    centralStart = view.getUint32(endOffset + 16, true);
+    centralStart = view.getUint32(endOffset + 16, true),
+    centralEnd = centralStart + view.getUint32(endOffset + 12, true);
   if (view.getUint16(endOffset + 10, true) !== count) {
     throw new Error("ZIP archive spans multiple disks");
   }
+  if (limits && count > limits.maxEntries) {
+    throw new ArchiveLimitError("Onefile ZIP entry count exceeds the archive limit");
+  }
+  if (limits && centralEnd !== endOffset) throw new Error("Onefile ZIP directory bounds are invalid");
   const entries: ZipEntry[] = [];
   let cursor = centralStart;
+  let declaredBytes = 0;
   for (let index = 0; index < count; index++) {
+    if (limits && cursor + 46 > centralEnd) throw new Error("Onefile ZIP directory entry is truncated");
     if (view.getUint32(cursor, true) !== centralHeaderSignature) {
       throw new Error(`ZIP central entry ${index} has a bad signature`);
     }
     const nameLength = view.getUint16(cursor + 28, true),
       extraLength = view.getUint16(cursor + 30, true),
       commentLength = view.getUint16(cursor + 32, true),
-      method = view.getUint16(cursor + 10, true);
+      method = view.getUint16(cursor + 10, true),
+      compressedSize = view.getUint32(cursor + 20, true),
+      uncompressedSize = view.getUint32(cursor + 24, true),
+      next = cursor + 46 + nameLength + extraLength + commentLength;
+    if (limits) {
+      if (next > centralEnd) throw new Error("Onefile ZIP directory entry exceeds its bounds");
+      if (method !== 0 || compressedSize !== uncompressedSize) {
+        throw new Error("Onefile ZIP directory must describe stored entries");
+      }
+      declaredBytes += uncompressedSize;
+      if (declaredBytes > limits.maxStoredBytes) {
+        throw new ArchiveLimitError("Onefile ZIP declared bytes exceed the archive limit");
+      }
+    }
     entries.push({
       name: textDecoder.decode(fileBytes.subarray(cursor + 46, cursor + 46 + nameLength)),
       dataStart: view.getUint32(cursor + 42, true),
-      compressedSize: view.getUint32(cursor + 20, true),
-      uncompressedSize: view.getUint32(cursor + 24, true),
+      compressedSize,
+      uncompressedSize,
       crc: view.getUint32(cursor + 16, true),
       method,
     });
-    cursor += 46 + nameLength + extraLength + commentLength;
+    cursor = next;
   }
+  if (limits && cursor !== centralEnd) throw new Error("Onefile ZIP directory size does not match its entries");
   return { entries, centralStart, fileBytes };
 }
 
 export function extractStoredEntry(directory: ZipCentralDirectory, name: string): Uint8Array {
   const entry = directory.entries.find((candidate) => candidate.name === name);
   if (!entry) throw new Error(`ZIP entry ${name} not found`);
+  return storedEntryView(directory, entry).slice();
+}
+
+/** Verify a directory member without copying it. Callers own the archive bytes. */
+export function storedEntryView(directory: ZipCentralDirectory, entry: ZipEntry): Uint8Array {
+  const { name } = entry;
   if (entry.method !== 0) throw new Error(`ZIP entry ${name} uses unsupported method ${entry.method}`);
   const view = new DataView(
     directory.fileBytes.buffer,
@@ -211,5 +246,5 @@ export function extractStoredEntry(directory: ZipCentralDirectory, name: string)
   if (data.length !== entry.uncompressedSize || crc32(data) !== entry.crc) {
     throw new Error(`ZIP entry ${name} failed integrity check`);
   }
-  return data.slice();
+  return data;
 }

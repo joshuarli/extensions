@@ -8,14 +8,20 @@ and capture metadata retain the requested and saved URLs, timestamp, and
 unresolved resources. Treat the preserved archive as active evidence bytes.
 Only the derivative is intended for inert Markdown consumption.
 
-The adapter accepts archives up to 8 MiB and selects at most eight image
-references. The derivative re-encodes validated PNG pixels and records missing
+Offline ingestion caps the original input and aggregate declared ZIP data at
+8 MiB each, the directory at 1,024 entries, metadata at 512 KiB, and archive
+media at 512 entries. The directory and metadata pass runs before any
+resource copies. Non-media entries are still checked for integrity.
+The adapter selects at most eight image references. The derivative
+re-encodes validated PNG pixels and records missing
 sidecars, unmatched bytes, unsupported raster formats, and invalid PNGs. Capture
 failures remain separately recorded even when Defuddle removes the corresponding
 elements. Defuddle deduplicates identical sidecars; the adapter uses the first
 matching archive entry as its label. Inline ZIP Onefile remains supported by
 ingestion alone. PDF, live capture, registry wiring, and persistence have
-separate qualification.
+separate qualification. With no unresolved-resource record, ingestion and the
+derivative report an unknown count. A recorded empty list means zero recorded
+failures. Malformed records fail ingestion.
 
 ## Replay
 

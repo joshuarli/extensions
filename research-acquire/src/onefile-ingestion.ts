@@ -1,9 +1,19 @@
-import { explodeArchive, type ExplodedFile } from "../../onefile-core/src/explode.ts";
-import type { PolyglotUnresolved } from "../../onefile-core/src/polyglot.ts";
+import { inspectOnefileArchive, type ExplodedFile, type OnefileReadLimits } from "../../onefile-core/src/explode.ts";
+import type { ArchiveLayout, PolyglotUnresolved } from "../../onefile-core/src/polyglot.ts";
+import { ArchiveLimitError } from "../../onefile-core/src/zip.ts";
+import { EVIDENCE_DERIVATIVE_LIMITS } from "./evidence-derivative.ts";
+
+export const MAX_ONEFILE_ARCHIVE_BYTES = 8 * 1024 * 1024;
+const archiveLimits: OnefileReadLimits = {
+  maxEntries: 1024,
+  maxStoredBytes: MAX_ONEFILE_ARCHIVE_BYTES,
+  maxMetadataBytes: 512 * 1024,
+};
 
 export interface IngestedOnefileArchive {
   /** An owned copy of the original archive, including any active content. */
   archiveBytes: Uint8Array;
+  layout: ArchiveLayout;
   provenance: {
     requestedUrl: string | null;
     finalUrl: string;
@@ -11,12 +21,13 @@ export interface IngestedOnefileArchive {
   };
   /** Stored media with archive-declared names and MIME types, and exact entry bytes. */
   localizedMedia: ExplodedFile[];
-  deferredResources: PolyglotUnresolved[];
+  /** Null means the archive did not record this metadata. */
+  deferredResources: PolyglotUnresolved[] | null;
 }
 
 export type OnefileIngestionResult =
   | { ok: true; value: IngestedOnefileArchive }
-  | { ok: false; kind: "missing-artifact" | "malformed-artifact" | "invalid-requested-url"; message: string };
+  | { ok: false; kind: "missing-artifact" | "malformed-artifact" | "invalid-requested-url" | "archive-limit"; message: string };
 
 /**
  * Ingest bytes read by the caller. Undefined means no artifact was acquired.
@@ -28,36 +39,42 @@ export function ingestOnefileArchive(bytes: Uint8Array | undefined, requestedUrl
   if (bytes === undefined) {
     return { ok: false, kind: "missing-artifact", message: "No Onefile archive was supplied" };
   }
+  if (bytes.byteLength > MAX_ONEFILE_ARCHIVE_BYTES) {
+    return { ok: false, kind: "archive-limit", message: "Onefile exceeds the input byte limit" };
+  }
   if (requestedUrl !== undefined && !URL.canParse(requestedUrl)) {
     return { ok: false, kind: "invalid-requested-url", message: "Requested URL must be absolute" };
   }
 
   try {
     const archiveBytes = Uint8Array.from(bytes);
-    const { files, metadata: { sourceUrl, capturedAtMs, unresolved } } = explodeArchive(archiveBytes);
+    const { files, layout, metadata: { sourceUrl, capturedAtMs, unresolved } } = inspectOnefileArchive(archiveBytes, archiveLimits);
     if (!URL.canParse(sourceUrl)) throw new Error("Onefile source URL must be absolute");
     if (!Number.isSafeInteger(capturedAtMs) || !Number.isFinite(new Date(capturedAtMs).getTime())) {
       throw new Error("Onefile capture timestamp is invalid");
     }
 
-    const localizedMedia: ExplodedFile[] = [];
-    const entryNames = new Set<string>();
-    for (const file of files) {
-      if (entryNames.has(file.name)) throw new Error("Onefile archive has duplicate entry names");
-      entryNames.add(file.name);
-      if (file.name.startsWith("resources/") && /^(?:image|audio|video)\//iu.test(file.mime)) {
-        if (file.name.includes("\\") || file.name.includes("\0") ||
-            file.name.split("/").some((part) => part === "" || part === "." || part === "..")) {
-          throw new Error("Onefile archive has an invalid localized media name");
-        }
-        localizedMedia.push(file);
+    const media = files.filter(({ name, mime }) => name.startsWith("resources/") && /^(?:image|audio|video)\//iu.test(mime));
+    if (media.length > EVIDENCE_DERIVATIVE_LIMITS.archiveMedia) {
+      throw new ArchiveLimitError("Onefile media count exceeds the archive limit");
+    }
+    for (const { name } of media) {
+      if (name.includes("\\") || name.includes("\0") ||
+          name.split("/").some((part) => part === "" || part === "." || part === "..")) {
+        throw new Error("Onefile archive has an invalid localized media name");
       }
     }
+    const retained = new Set(media);
+    for (const file of files) {
+      if (!retained.has(file)) file.verify();
+    }
+    const localizedMedia = media.map(({ name, mime, read }) => ({ name, mime, data: read() }));
 
     return {
       ok: true,
       value: {
         archiveBytes,
+        layout,
         provenance: { requestedUrl: requestedUrl ?? null, finalUrl: sourceUrl, capturedAtMs },
         localizedMedia,
         deferredResources: unresolved,
@@ -66,7 +83,7 @@ export function ingestOnefileArchive(bytes: Uint8Array | undefined, requestedUrl
   } catch (error) {
     return {
       ok: false,
-      kind: "malformed-artifact",
+      kind: error instanceof ArchiveLimitError ? "archive-limit" : "malformed-artifact",
       message: error instanceof Error ? error.message : "Could not read the Onefile archive",
     };
   }
