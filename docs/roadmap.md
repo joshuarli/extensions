@@ -27,11 +27,12 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   Two distinct producers of one raw revision preserved both locators. This is
   not the live bzip pilot, which remains blocked on qualified capture and
   research egress.
-- The clean R8 check on `03279e0` is not green: 873 tests passed, one mocked
-  `x-archive-cli` seed test failed, and two browser tests were skipped. Typecheck
-  and `make lint` passed; the actual offline Fenpack replay and local owned-tool
-  provenance/no-network observation passed. A separate owner is diagnosing the
-  seed failure. R8 and campaign acceptance remain open.
+- On candidate `da7ebe77d88778f5ce440e3bed8bc22d502689cf`, the author reports
+  the normal `pnpm run check` passed 875 tests, skipped two Chromium tests and
+  failed none. The seed fixture fix passed independent focused review; separate
+  parity review is pending. The earlier independent offline Fenpack replay and
+  local owned-tool provenance/no-network observation passed. Offline checks are
+  green on this candidate only; full R8 and live campaign acceptance remain open.
 - The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
   R0 run passed 302 tests with two skips and one inherited Instagram timeout;
   a narrower run reproduced a base64 subprocess timeout on the untouched
@@ -54,11 +55,13 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
 - The [R8 defensive source review](https://github.com/joshuarli/extensions/commit/6c4b63b955dc10fb2a51a3c297811bfe17eeaef2)
   is pre-integration review, not R8 qualification. Reconcile its provenance,
   archive-work and unresolved-resource findings against the integrated code;
-  R8's clean rerun, measurement and hostile-input gates remain open.
+  R8's remaining measurement and hostile-input gates remain open.
 - Resume: use the campaign branch. Carry on with the core, offline acquisition
   and independent ready slices while the browser gate is parked. Integrate only
-  accepted changes, then run the real bzip pilot when capture and research egress
-  are qualified.
+  accepted changes, then run the real bzip pilot when its gates are qualified.
+  Witnessed live HTML requires owned Chromium under its normal sandbox on a
+  compatible Cloud runtime. Public PDF extraction requires approved isolation;
+  actual bzip and expansion also require agreed public egress.
 
 ## Charter
 
