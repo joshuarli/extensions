@@ -42,20 +42,26 @@ function runProcess(args: readonly string[], env: NodeJS.ProcessEnv = process.en
 }
 
 describe("x archive CLI process boundary", () => {
-  it("returns help, version and usage failures as distinct exit statuses", () => {
+  it("returns help with a successful exit", () => {
     const help = runProcess(["--help"]);
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("x download self");
+  });
 
+  it("returns the version with a successful exit", () => {
     const version = runProcess(["--version"]);
     expect(version.status).toBe(0);
     expect(version.stdout).toContain("x-archive-cli 0.1.0");
+  });
 
-    for (const args of [["nope"], ["download"], ["download", "self", "--max-media-size=16TB"]]) {
-      const bad = runProcess(args);
-      expect(bad.status).toBe(2);
-      expect(bad.stderr.length).toBeGreaterThan(0);
-    }
+  it.each([
+    ["an unknown command", ["nope"]],
+    ["a missing download target", ["download"]],
+    ["an oversized media limit", ["download", "self", "--max-media-size=16TB"]],
+  ])("returns a usage exit for %s", (_label, args) => {
+    const bad = runProcess(args);
+    expect(bad.status).toBe(2);
+    expect(bad.stderr.length).toBeGreaterThan(0);
   });
 
   it("reports an unreachable CDP endpoint as a failed run with exit status 1", () => {

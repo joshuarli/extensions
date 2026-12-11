@@ -50,20 +50,26 @@ afterEach(() => {
 });
 
 describe("instagram archive CLI process boundary", () => {
-  it("returns help, version and usage failures as distinct exit statuses", () => {
+  it("returns help with a successful exit", () => {
     const help = run(["--help"]);
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("dl ig <command>");
+  });
 
+  it("returns the version with a successful exit", () => {
     const version = run(["--version"]);
     expect(version.status).toBe(0);
     expect(version.stdout).toBe("instagram-archive 0.1.0\n");
+  });
 
-    for (const args of [["nope"], ["scan", "@alice", "--pause-ms=-1"], ["get", "@alice", "--limit=0"]]) {
-      const bad = run(args);
-      expect(bad.status).toBe(2);
-      expect(bad.stderr.length).toBeGreaterThan(0);
-    }
+  it.each([
+    ["an unknown command", ["nope"]],
+    ["a negative pause", ["scan", "@alice", "--pause-ms=-1"]],
+    ["a zero limit", ["get", "@alice", "--limit=0"]],
+  ])("returns a usage exit for %s", (_label, args) => {
+    const bad = run(args);
+    expect(bad.status).toBe(2);
+    expect(bad.stderr.length).toBeGreaterThan(0);
   });
 
   it("builds and inspects an archive without opening a browser", () => {
