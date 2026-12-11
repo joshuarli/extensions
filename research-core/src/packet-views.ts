@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto";
+import { lstat, open, rename, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { MAX_VIEW_BYTES, VERIFIED_VIEW_HEADER } from "./evidence/render.ts";
+import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT, PacketError } from "./packet.ts";
+import { checkedDirectory, readBounded, sourceDirectory } from "./store/source-revisions.ts";
+
+const header = Buffer.from(VERIFIED_VIEW_HEADER);
+
+async function checkDestination(path: string, template: string): Promise<Buffer | null> {
+  try {
+    const stat = await lstat(path).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (stat === null) return null;
+    if (stat.isFile() && stat.nlink === 1) {
+      const bytes = await readBounded(path, MAX_VIEW_BYTES);
+      if (bytes === null || bytes.equals(Buffer.from(template)) || bytes.subarray(0, header.length).equals(header)) {
+        return bytes;
+      }
+    }
+  } catch {
+    // Reject unreadable or non-regular destinations before touching either view.
+  }
+  throw new PacketError("view-protected", "A packet view path contains unrelated or unreadable content. Both names are reserved for generated views.");
+}
+
+function sameContent(before: Buffer | null, after: Buffer | null): boolean {
+  return before === null || after === null ? before === after : before.equals(after);
+}
+
+/** Both views have already been rendered from verified canonical evidence. */
+export async function publishPacketViews(directory: string, rendered: { report: string; timeline: string }): Promise<void> {
+  const root = dirname(await sourceDirectory(directory));
+  const views = (["report", "timeline"] as const).map((key) => {
+    const name = PACKET_LAYOUT[key];
+    return { name, destination: join(root, name), bytes: Buffer.from(rendered[key]), template: INITIAL_PACKET_VIEWS[name] };
+  });
+  const staged: { path: string; view: (typeof views)[number]; previous: Buffer | null }[] = [];
+  let updates = 0;
+  try {
+    // Validate both destinations before staging even one view.
+    const previous = await Promise.all(views.map(({ destination, template }) => checkDestination(destination, template)));
+    if (views.some(({ bytes }) => bytes.length > MAX_VIEW_BYTES || !bytes.subarray(0, header.length).equals(header))) {
+      throw new PacketError("invalid-result", "A rendered packet view does not meet its format or size limit.");
+    }
+    for (const [index, view] of views.entries()) {
+      const path = join(root, `.staged-view-${randomUUID()}`);
+      const file = await open(path, "wx", 0o600);
+      staged.push({ path, view, previous: previous[index] ?? null });
+      try {
+        await file.writeFile(view.bytes);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+    }
+
+    for (const { path, view, previous: before } of staged) {
+      const current = await checkDestination(view.destination, view.template);
+      if (!sameContent(before, current)) {
+        throw new PacketError("view-protected", "A packet view changed during export. Refresh again after the other writer finishes.");
+      }
+      await rename(path, view.destination);
+      updates += 1;
+    }
+    await checkedDirectory(root, true);
+  } catch (error) {
+    if (updates === 1) {
+      throw new PacketError("views-partial", "report.md was replaced, but timeline.md was not. Run export --write-views again after resolving the destination issue.");
+    }
+    if (updates === 2) {
+      throw new PacketError("view-write-failed", "Both views were replaced, but directory sync failed. Run export --write-views again to confirm durability.");
+    }
+    if (error instanceof PacketError) throw error;
+    throw new PacketError("view-write-failed", "No packet view was replaced. Check the packet directory and available space.");
+  } finally {
+    await Promise.allSettled(staged.map(({ path }) => unlink(path)));
+  }
+}

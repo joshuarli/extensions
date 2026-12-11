@@ -142,6 +142,13 @@ describe("dl research and the MCP stdio peer", () => {
     expect(validOutput({ ok: true, result: { question } }).valid).toBe(false);
     expect(init.annotations?.readOnlyHint).toBe(false);
     expect(status.annotations?.readOnlyHint).toBe(true);
+    const exportTool = listed.tools.find((tool) => tool.name === "export")!;
+    const validExport = validatorFor(exportTool.inputSchema);
+    expect(exportTool.annotations?.readOnlyHint).toBe(false);
+    expect(validExport({ directory: "packet", id: "history" }).valid).toBe(true);
+    expect(validExport({ directory: "packet", writeViews: true }).valid).toBe(true);
+    expect(validExport({ directory: "packet", writeViews: false }).valid).toBe(false);
+    expect(validExport({ directory: "packet", writeViews: "true" }).valid).toBe(false);
   });
 
   it("runs the documented init and status examples across both transports", async () => {

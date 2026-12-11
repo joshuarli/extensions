@@ -14,7 +14,9 @@ const MAX_CLAIMS = 128;
 const MAX_REVISIONS = 256;
 const MAX_REFERENCES = 1024;
 const MAX_FIELD = 4096;
-const MAX_OUTPUT_BYTES = 1024 * 1024;
+export const MAX_VIEW_BYTES = 1024 * 1024;
+const viewHeaderSuffix = "; semantic review unreviewed. Dates and origins are caller supplied.\n";
+export const VERIFIED_VIEW_HEADER = "Mechanical integrity: verified" + viewHeaderSuffix;
 const isArray = (value: unknown): value is readonly unknown[] => Array.isArray(value);
 const text = (value: string): boolean => typeof value === "string" && value.length > 0 && value.length <= MAX_FIELD;
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
@@ -75,10 +77,10 @@ export function renderEvidence(input: RenderInput): RenderResult {
       rows.push({ event: claim.eventDate, claim: claim.id, rendered });
     }
   }
-  const header = `Mechanical integrity: ${input.verification.ok ? "verified" : "unverified"}; semantic review unreviewed. Dates and origins are caller supplied.\n`;
+  const header = input.verification.ok ? VERIFIED_VIEW_HEADER : "Mechanical integrity: unverified" + viewHeaderSuffix;
   const report = header + [...rows].sort((a, b) => compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";
   const timeline = header + [...rows].sort((a, b) => compare(a.event ?? "9999-99-99", b.event ?? "9999-99-99") || compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";
   const encoder = new TextEncoder();
-  if (encoder.encode(report).length > MAX_OUTPUT_BYTES || encoder.encode(timeline).length > MAX_OUTPUT_BYTES) return fail("output-limit");
+  if (encoder.encode(report).length > MAX_VIEW_BYTES || encoder.encode(timeline).length > MAX_VIEW_BYTES) return fail("output-limit");
   return { ok: true, report, timeline };
 }

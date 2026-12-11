@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { maxCodePoints, STRICT_FIELDS, type ResearchError } from "./contract.ts";
@@ -55,4 +56,27 @@ export async function readRecord<S extends Schema.ConstraintDecoder<unknown>>(
   if (bytes === null) return null;
   const input: unknown = JSON.parse(utf8.decode(bytes));
   return Schema.decodeUnknownSync(schema, STRICT_FIELDS)(input);
+}
+
+/** Enumerate bounded, published receipt IDs. Staging files are never canonical. */
+export async function listRecordIds(root: string, collection: Collection, maximum: number): Promise<string[]> {
+  const path = join(await sourceDirectory(root), collection);
+  let entries;
+  try {
+    await checkedDirectory(path);
+    entries = await opendir(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  }
+  const ids: string[] = [];
+  let scanned = 0;
+  for await (const entry of entries) {
+    if (++scanned > maximum * 2) throw new Error("Packet record directory exceeds its inventory limit");
+    if (entry.name.startsWith(".staged-")) continue;
+    if (!entry.isFile() || !entry.name.endsWith(".json")) throw new Error("Invalid packet record directory entry");
+    ids.push(decodeId(entry.name.slice(0, -5)));
+    if (ids.length > maximum) throw new Error("Too many packet records");
+  }
+  return ids.sort();
 }

@@ -1,0 +1,41 @@
+import { mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { VERIFIED_VIEW_HEADER } from "../src/evidence/render.ts";
+import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT, createPacket } from "../src/packet.ts";
+import { publishPacketViews } from "../src/packet-views.ts";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, rename: vi.fn(fs.rename) };
+});
+
+it("reports a partial update after the first rename and can regenerate both views", async () => {
+  const root = await mkdtemp(join(tmpdir(), "packet-views-interrupted-"));
+  const packet = join(root, "packet");
+  const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const views = {
+    report: VERIFIED_VIEW_HEADER + "Report fixture.\n",
+    timeline: VERIFIED_VIEW_HEADER + "Timeline fixture.\n",
+  };
+  try {
+    await createPacket(packet, "When did this happen?");
+    vi.mocked(rename).mockImplementation(async (source, destination) => {
+      if (destination === join(packet, PACKET_LAYOUT.timeline)) throw new Error("Injected second rename failure");
+      await real.rename(source, destination);
+    });
+    await expect(publishPacketViews(packet, views)).rejects.toMatchObject({ failure: { code: "views-partial" } });
+    await expect(readFile(join(packet, PACKET_LAYOUT.report), "utf8")).resolves.toBe(views.report);
+    await expect(readFile(join(packet, PACKET_LAYOUT.timeline), "utf8")).resolves.toBe(INITIAL_PACKET_VIEWS[PACKET_LAYOUT.timeline]);
+    expect((await readdir(packet)).filter((name) => name.startsWith(".staged-view-"))).toEqual([]);
+
+    vi.mocked(rename).mockImplementation(real.rename);
+    await publishPacketViews(packet, views);
+    await expect(readFile(join(packet, PACKET_LAYOUT.report), "utf8")).resolves.toBe(views.report);
+    await expect(readFile(join(packet, PACKET_LAYOUT.timeline), "utf8")).resolves.toBe(views.timeline);
+  } finally {
+    vi.mocked(rename).mockImplementation(real.rename);
+    await rm(root, { recursive: true, force: true });
+  }
+});
