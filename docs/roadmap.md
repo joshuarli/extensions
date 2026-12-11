@@ -13,15 +13,25 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   R4 [source derivatives and FTS5](https://github.com/joshuarli/extensions/commit/713bc69ed3e578c8914907c6524cd958afd81283)
   revalidate canonical coverage; R5 provides bounded host-result import and an
   injectable search adapter.
-- [R6 offline assembly](https://github.com/joshuarli/extensions/commit/ce73fe64874a2bc4132b7382b701ece71564ed05)
-  replays acquisition, claims and verification through both transports. Its
-  independent full suite passed 850 tests with two environmental skips. Export
-  currently returns views; refreshing portable `report.md` and `timeline.md`
-  from canonical records and qualifying source dates remain open. This does
-  not complete the R6 campaign acceptance.
-- R7's offline evaluator is in progress. Its fixture journey and the actual
-  bzip pilot remain open; the pilot is blocked on qualified capture and research
-  egress.
+- R6 offline assembly uses both transports for acquisition, claims and
+  verification. [Guarded packet views](https://github.com/joshuarli/extensions/commit/2a3374a3a99b97fc0e5533e5e0fdad8df8f0a453)
+  and the [host-agent guide](https://github.com/joshuarli/extensions/commit/e662482d61de209212373dd2fe4a73194edd7c20)
+  are integrated. [Public source-asserted dates and mirror grouping](https://github.com/joshuarli/extensions/commit/83516ba428302bf187fe526f133cd4ec858df5dc)
+  preserve unreviewed semantics and unknown copy coverage. Dated queries report
+  excluded undated matches; generated views protect edits. Offline execution
+  requires independently approved role-specific executable pins; pins do not
+  establish process isolation.
+- The [R7 synthetic offline evaluator](https://github.com/joshuarli/extensions/commit/03279e01d52dd08508aa198e1e76a6a55bc70356)
+  independently qualified on this stack: both transports reopened moved packet
+  bytes and locators, and resume acquired only changed or new fixture evidence.
+  Two distinct producers of one raw revision preserved both locators. This is
+  not the live bzip pilot, which remains blocked on qualified capture and
+  research egress.
+- The clean R8 check on `03279e0` is not green: 873 tests passed, one mocked
+  `x-archive-cli` seed test failed, and two browser tests were skipped. Typecheck
+  and `make lint` passed; the actual offline Fenpack replay and local owned-tool
+  provenance/no-network observation passed. A separate owner is diagnosing the
+  seed failure. R8 and campaign acceptance remain open.
 - The reviewed baseline uses Node `24.22.3` and frozen pnpm `11.0.2`. A clean
   R0 run passed 302 tests with two skips and one inherited Instagram timeout;
   a narrower run reproduced a base64 subprocess timeout on the untouched
