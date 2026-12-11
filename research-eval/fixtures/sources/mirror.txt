@@ -1,0 +1,5 @@
+Fictional Fenpack project release note
+Published: 2001-04-14
+The first Fenpack release occurred on 2001-04-12.
+Each data block carries a checksum for detecting accidental corruption.
+The prototype sorts blocks before applying its final coding stage.
