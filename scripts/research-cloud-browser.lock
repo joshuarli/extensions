@@ -1,0 +1,13 @@
+# laputa-systems/chromium-build release-linux at d5188f14bc4dfa307903572713ad67590cd4f704
+release=helium-0.20.3.1-r6
+archive=helium-0.20.3.1-r6-linux-x86_64-musl.tar.xz
+archive_url=https://github.com/laputa-systems/chromium-build/releases/download/helium-0.20.3.1-r6/helium-0.20.3.1-r6-linux-x86_64-musl.tar.xz
+archive_sha256=61788ea583735fca773aae2b4cce76033bbfb8af7ffb1a238cfd648898f8d462
+acceptance_url=https://github.com/laputa-systems/chromium-build/releases/download/helium-0.20.3.1-r6/helium-0.20.3.1-r6-linux-x86_64-musl.tar.xz.acceptance.json
+acceptance_sha256=52213b230ebac7f3860c86289e82b41c3a1070a65b58032be21a933ced0255ad
+manifest_sha256=f733df7d42b8a2b99462d53d71370440ace3552e66498e39f8e941ad3ae3f383
+linux_arch=x86_64
+release_arch=amd64
+loader=/lib/ld-musl-x86_64.so.1
+version='Helium 0.20.3.1 (Chromium 156.0.8078.79)'
+cdp_product=Helium/0.20.3.1
