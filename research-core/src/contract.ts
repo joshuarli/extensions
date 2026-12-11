@@ -38,7 +38,7 @@ const ExecutionFailure = Schema.Struct({
   kind: Schema.Literal("execution"),
   code: Schema.Literals([
     "packet-exists", "packet-not-found", "packet-incomplete", "packet-invalid", "packet-io", "invalid-result",
-    "capability-unavailable", "artifact-invalid", "record-not-found", "evidence-invalid",
+    "capability-unavailable", "artifact-invalid", "record-not-found", "evidence-invalid", "content-copy-indeterminate",
     "view-protected", "view-write-failed", "views-busy", "views-partial",
   ]),
   message: ErrorMessage,

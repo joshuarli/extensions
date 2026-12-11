@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { provenanceUrl } from "../../research-search/src/url.ts";
+import { readContentCopy, type ContentCopyRead } from "./content-copy.ts";
 import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
 import { EVIDENCE_LIMITS, verifyEvidence, type EvidenceSource, type VerifiedClaim } from "./evidence/verify.ts";
@@ -33,6 +34,7 @@ export const Verified = Schema.Struct({
   id: RecordId,
   mechanicalIntegrity: Schema.Literal("verified"),
   semanticReview: Schema.Literal("unreviewed"),
+  copyWitnessCoverage: Schema.Literals(["complete", "unknown"]),
   distinctGroups: Schema.Int,
   supportingGroups: Schema.Int,
   opposingGroups: Schema.Int,
@@ -53,6 +55,8 @@ export function checkPassageProvenance(passage: typeof Passage.Type): typeof Pas
 
 async function verify(directory: string, claims: readonly ClaimInput[]) {
   const sources = new Map<string, EvidenceSource>();
+  const copies = new Map<string, ContentCopyRead>();
+  const copyWitnesses = new Set<string>();
   const dates = new Map<string, RevisionDates>();
   const references = claims.flatMap((claim) => claim.references);
   if (references.length > EVIDENCE_LIMITS.references) badEvidence("The claims exceed the citation limit.");
@@ -79,30 +83,41 @@ async function verify(directory: string, claims: readonly ClaimInput[]) {
       origin: new URL(originUrl).origin,
     });
     dates.set(source.revisionId, { revisionId: source.revisionId, publicationDate: null, retrievalDate: null });
+    const copy = await readContentCopy(directory, loaded);
+    copies.set(derivativeId, copy);
+    if (typeof copy === "string") copyWitnesses.add(derivativeId);
   }
 
   // Every source in this closed map was checked against the canonical R4 records and blobs.
   const verification = verifyEvidence({ sources: [...sources.values()], claims }, sha256, (source) => {
     const checked = sources.get(source.derivativeId);
-    return checked !== undefined && checked.sourceId === source.sourceId &&
-      checked.revisionId === source.revisionId && checked.rawSha256 === source.rawSha256 &&
-      checked.sha256 === source.sha256;
+    if (checked === undefined || checked.sourceId !== source.sourceId ||
+      checked.revisionId !== source.revisionId || checked.rawSha256 !== source.rawSha256 ||
+      checked.sha256 !== source.sha256) return false;
+    const copy = copies.get(source.derivativeId);
+    return typeof copy === "string" ? { contentSha256: copy } : copy === null ? true : copy ?? false;
   });
+  if (!verification.ok && verification.code === "content-copy-indeterminate") {
+    throw new OfflineError({ kind: "execution", code: verification.code,
+      message: "A cited capture or full-prose copy receipt could not be verified. Restore the recorded evidence before grouping." });
+  }
   if (!verification.ok) badEvidence(`A claim citation failed mechanical verification (${verification.code}).`);
-  return { verification, dates: [...dates.values()] };
+  return { verification, dates: [...dates.values()], copyWitnesses };
 }
 
-function summarize(row: VerifiedClaim): typeof Verified.Type {
+function summarize(row: VerifiedClaim, copyWitnesses: ReadonlySet<string>): typeof Verified.Type {
   const { id, semanticReview, distinctGroups, supportingGroups, opposingGroups } = row;
-  return { id, mechanicalIntegrity: "verified", semanticReview, distinctGroups, supportingGroups, opposingGroups };
+  const copyWitnessCoverage = row.references.every(({ derivativeId }) => copyWitnesses.has(derivativeId)) ? "complete" : "unknown";
+  return { id, mechanicalIntegrity: "verified", semanticReview,
+    copyWitnessCoverage, distinctGroups, supportingGroups, opposingGroups };
 }
 
 export async function saveClaim(directory: string, claim: ClaimInput): Promise<typeof Verified.Type> {
-  const { verification } = await verify(directory, [claim]);
+  const { verification, copyWitnesses } = await verify(directory, [claim]);
   const row = verification.claims[0];
   if (row === undefined) badEvidence("No claim was verified.");
   await writeRecord(directory, "claims", claim.id, { version: 1, ...claim });
-  return summarize(row);
+  return summarize(row, copyWitnesses);
 }
 
 async function loadClaim(directory: string, id: string): Promise<ClaimInput> {
@@ -114,16 +129,16 @@ async function loadClaim(directory: string, id: string): Promise<ClaimInput> {
 }
 
 export async function verifyClaim(directory: string, id: string): Promise<typeof Verified.Type> {
-  const { verification } = await verify(directory, [await loadClaim(directory, id)]);
+  const { verification, copyWitnesses } = await verify(directory, [await loadClaim(directory, id)]);
   const row = verification.claims[0];
   if (row === undefined) badEvidence("No claim was verified.");
-  return summarize(row);
+  return summarize(row, copyWitnesses);
 }
 
 async function renderClaims(directory: string, claims: readonly ClaimInput[]): Promise<typeof Report.Type> {
-  const { verification, dates } = await verify(directory, claims);
+  const { verification, dates, copyWitnesses } = await verify(directory, claims);
   const descriptions: ClaimDescription[] = claims.map(({ id, text, eventDate }) => ({ id, text, eventDate }));
-  const rendered = renderEvidence({ verification, claims: descriptions, revisions: dates });
+  const rendered = renderEvidence({ verification, claims: descriptions, revisions: dates, copyWitnesses });
   if (!rendered.ok) badEvidence(`Could not render verified evidence (${rendered.reason}).`);
   const { report, timeline } = rendered;
   return { report, timeline };

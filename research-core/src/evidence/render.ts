@@ -7,6 +7,7 @@ export type RenderInput = {
   verification: EvidenceResult;
   claims: readonly ClaimDescription[];
   revisions: readonly RevisionDates[];
+  copyWitnesses?: ReadonlySet<string>;
 };
 export type RenderResult = { ok: true; report: string; timeline: string } | { ok: false; reason: string };
 
@@ -73,11 +74,14 @@ export function renderEvidence(input: RenderInput): RenderResult {
     for (const ref of result.references) {
       if (!ref || !text(ref.sourceId) || !text(ref.revisionId) || !text(ref.derivativeId) || !/^[a-f0-9]{64}$/.test(ref.rawSha256) || !text(ref.origin) || !text(ref.group) || !text(ref.passage) || !/^[a-f0-9]{64}$/.test(ref.sha256) || !Number.isSafeInteger(ref.startByte) || !Number.isSafeInteger(ref.endByte) || ref.startByte < 0 || ref.startByte >= ref.endByte || (ref.relation !== "supports" && ref.relation !== "opposes")) return fail("invalid-verification");
       const dates = revisions.get(ref.revisionId);
-      const rendered = `claim=${safe(claim.id)} text=${safe(claim.text)} event=${showDate(claim.eventDate)} relation=${ref.relation} source=${safe(ref.sourceId)} revision=${safe(ref.revisionId)} derivative=${safe(ref.derivativeId)} raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte}) origin=${safe(ref.origin)} copy-group=${safe(ref.group)} publication=${showDate(dates?.publicationDate ?? null)} retrieval=${showDate(dates?.retrievalDate ?? null)} passage=${safe(ref.passage)}`;
+      const copyWitness = input.copyWitnesses?.has(ref.derivativeId) ? "verified" : "unknown";
+      const rendered = `claim=${safe(claim.id)} text=${safe(claim.text)} event=${showDate(claim.eventDate)} relation=${ref.relation} source=${safe(ref.sourceId)} revision=${safe(ref.revisionId)} derivative=${safe(ref.derivativeId)} raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte}) origin=${safe(ref.origin)} copy-group=${safe(ref.group)} copy-witness=${copyWitness} publication=${showDate(dates?.publicationDate ?? null)} retrieval=${showDate(dates?.retrievalDate ?? null)} passage=${safe(ref.passage)}`;
       rows.push({ event: claim.eventDate, claim: claim.id, rendered });
     }
   }
-  const header = input.verification.ok ? VERIFIED_VIEW_HEADER : "Mechanical integrity: unverified" + viewHeaderSuffix;
+  const header = input.verification.ok
+    ? VERIFIED_VIEW_HEADER + "Copy groups are mechanical. Editorial independence remains unreviewed.\n"
+    : "Mechanical integrity: unverified" + viewHeaderSuffix;
   const report = header + [...rows].sort((a, b) => compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";
   const timeline = header + [...rows].sort((a, b) => compare(a.event ?? "9999-99-99", b.event ?? "9999-99-99") || compare(a.claim, b.claim) || compare(a.rendered, b.rendered)).map(row => row.rendered).join("\n") + "\n";
   const encoder = new TextEncoder();

@@ -11,8 +11,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { Schema } from "effect";
 import { expect, it } from "vitest";
 import { buildStoredZip } from "../../onefile-core/src/zip.ts";
+import { buildEvidenceDerivative } from "../../research-acquire/src/evidence-derivative.ts";
+import { writeCaptureReceipt } from "../../research-core/src/content-copy.ts";
 import { IngestResult } from "../../research-core/src/offline-acquire.ts";
 import { Passage, Report } from "../../research-core/src/offline-evidence.ts";
+import { writeRecord } from "../../research-core/src/offline-records.ts";
 import { INITIAL_PACKET_VIEWS, PACKET_LAYOUT } from "../../research-core/src/packet.ts";
 import { archiveSourceDerivative, archiveSourceRevision } from "../../research-core/src/store/source-revisions.ts";
 
@@ -73,7 +76,7 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
 
   async function cliFlags(name: string, args: string[], exit = 0) {
     const { code, outcome } = await observeCli(name, args);
-    expect(code).toBe(exit);
+    expect(code, JSON.stringify(outcome)).toBe(exit);
     return outcome[exit === 0 ? "result" : "error"];
   }
 
@@ -217,7 +220,7 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       ] }, true)).toMatchObject({ code: "evidence-invalid" });
       const verified = await tools.mcp("claim", claim);
       expect(verified).toEqual({ id: "archive-notes", mechanicalIntegrity: "verified", semanticReview: "unreviewed",
-        distinctGroups: 2, supportingGroups: 1, opposingGroups: 1 });
+        copyWitnessCoverage: "complete", distinctGroups: 2, supportingGroups: 1, opposingGroups: 1 });
 
       expect(await tools.cli("claim", claim)).toEqual(verified);
       await tools.restart();
@@ -260,6 +263,72 @@ async function viewContents(directory: string) {
     timeline: await readFile(join(directory, PACKET_LAYOUT.timeline), "utf8"),
   };
 }
+
+it("groups verified full-prose copies and fails closed on damaged receipts over both transports", { timeout: 30_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-copy-journey-"));
+  const directory = join(root, "packet");
+  const quote = "The author describes an earlier release.";
+  async function seedCapture(name: string, legacy = false) {
+    const finalUrl = `https://${name}.example.com/notes`;
+    const { markdown, provenance, contentCopy } = await buildEvidenceDerivative({
+      provenance: { requestedUrl: null, finalUrl, capturedAtMs: 1_770_000_000_000 },
+      localizedMedia: [], deferredResources: [],
+    }, { title: name, text: quote, media: [] });
+    if (contentCopy === null) throw new Error("Expected a full-prose witness");
+    const revision = await archiveSourceRevision(directory, { sourceUrl: finalUrl, bytes: Buffer.from(name) });
+    const bytes = Buffer.from(markdown);
+    const derivative = await archiveSourceDerivative(directory, {
+      revisionId: revision.revisionId, rawSha256: revision.sha256, bytes,
+      expectedSha256: createHash("sha256").update(bytes).digest("hex"),
+      extractor: { name: "defuddle-pandoc", version: "fixture" },
+    });
+    const receipt = { version: 1 as const, ...provenance, completeness: "unknown" as const,
+      unresolvedAtCapture: 0, deferredMedia: 0 };
+    if (legacy) await writeRecord(directory, "captures", derivative.derivativeId, receipt);
+    else await writeCaptureReceipt(directory, derivative, receipt, contentCopy);
+    const { sourceId, revisionId, derivativeId, rawSha256, sha256 } = derivative;
+    const path = join(directory, "sources", "captures", derivativeId + ".json");
+    return { path, ref: { sourceId, revisionId, derivativeId, rawSha256, sha256,
+      passage: bytes.subarray(contentCopy.startByte, contentCopy.endByte).toString("utf8"),
+      startByte: contentCopy.startByte, endByte: contentCopy.endByte, relation: "supports" } };
+  }
+  try {
+    await journey(root, {}, async (tools) => {
+      await tools.cli("init", { directory, question: "How many copies support the release date?" });
+      const [author, mirror, legacy] = await Promise.all([seedCapture("author"), seedCapture("mirror"), seedCapture("legacy", true)]);
+      expect(mirror.ref.rawSha256).not.toEqual(author.ref.rawSha256);
+      expect(mirror.ref.sha256).not.toEqual(author.ref.sha256);
+      const claim = { directory, id: "release", text: quote, eventDate: null, references: [author.ref, mirror.ref] };
+      const summary = await tools.cli("claim", claim);
+      expect(summary).toMatchObject({ distinctGroups: 1, supportingGroups: 1, copyWitnessCoverage: "complete" });
+      expect(await tools.mcp("verify", { directory, id: claim.id })).toEqual(summary);
+
+      const uncertain = { ...claim, id: "legacy", references: [...claim.references, legacy.ref] };
+      expect(await tools.mcp("claim", uncertain)).toMatchObject({ distinctGroups: 2, copyWitnessCoverage: "unknown" });
+      const rendered = await tools.cli("export", { directory, id: uncertain.id });
+      expect(await tools.mcp("export", { directory, id: uncertain.id })).toEqual(rendered);
+      const rows = Schema.decodeUnknownSync(Report)(rendered).report.split("\n");
+      expect(rows.find((row) => row.includes(mirror.ref.derivativeId))).toContain("copy-witness=verified");
+      expect(rows.find((row) => row.includes(legacy.ref.derivativeId))).toContain("copy-witness=unknown");
+      expect(rows.join("\n")).toContain("Editorial independence remains unreviewed");
+
+      const receipt = await readFile(mirror.path);
+      const damage = object(JSON.parse(receipt.toString()));
+      await writeFile(mirror.path, JSON.stringify({ ...damage, contentCopy: null }));
+      const check = { directory, id: claim.id };
+      const failure = await tools.mcp("verify", check, true);
+      expect(failure).toEqual({ kind: "execution", code: "content-copy-indeterminate", message: expect.any(String) });
+      expect(await tools.cli("verify", check, 1)).toEqual(failure);
+      await unlink(mirror.path);
+      expect(await tools.cli("export", check, 1)).toEqual(failure);
+      expect(await tools.mcp("export", check, true)).toEqual(failure);
+      await writeFile(mirror.path, receipt);
+      expect(await tools.cli("verify", check)).toEqual(summary);
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 async function canonicalSnapshot(directory: string) {
   const digestFile = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
