@@ -34,7 +34,7 @@ path is accepted as a research operation argument.
 | --- | --- |
 | `import-search`, `read-search` | Save or reopen an ordered host-result batch by `importId`. A host batch records zero provider calls. |
 | `ingest-onefile` | Preserve original local appended Onefile bytes and record a separate inert UTF-8 derivative. |
-| `reindex`, `query` | Rebuild the disposable index and query it. An empty `complete` result means no match. Rebuild for `index-missing` or `index-stale`. |
+| `reindex`, `query` | Rebuild the disposable index and query it. With publication bounds, empty passages mean no known dated match. See `publicationCoverage.undatedMatchingRevisionsExcluded` for matching undated revisions excluded. Rebuild for `index-missing` or `index-stale`. |
 | `read` | Resolve a derivative ID and UTF-8 byte range to the exact canonical passage. |
 | `claim`, `verify` | Save or recheck a claim with exact supporting and opposing passage references. |
 | `export` | Return text for one verified claim ID, or explicitly refresh both packet views from all verified claims. |

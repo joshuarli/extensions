@@ -162,6 +162,14 @@ describe("dl research and the MCP stdio peer", () => {
     const validQuery = validatorFor(query.inputSchema);
     expect(validQuery({ directory: "packet", text: "bzip", publication: {} }).valid).toBe(false);
     expect(validQuery({ directory: "packet", text: "bzip", publication: { from: "2001-04-01", extra: true } }).valid).toBe(false);
+    const validQueryOutput = validatorFor(query.outputSchema!);
+    const noMatch = { kind: "complete", passages: [] };
+    const coverage = { scope: "known-publication-dates", undatedMatchingRevisionsExcluded: 1 };
+    expect(validQueryOutput({ ok: true, result: noMatch }).valid).toBe(true);
+    expect(validQueryOutput({ ok: true, result: { ...noMatch, publicationCoverage: coverage } }).valid).toBe(true);
+    expect(validQueryOutput({ ok: true, result: { ...noMatch,
+      publicationCoverage: { ...coverage, undatedMatchingRevisionsExcluded: 257 } } }).valid).toBe(false);
+    expect(validQueryOutput({ ok: true, result: { kind: "index-missing", publicationCoverage: coverage } }).valid).toBe(false);
   });
 
   it("runs the documented init and status examples across both transports", async () => {

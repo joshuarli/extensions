@@ -10,6 +10,9 @@ import { archiveSourceDerivative, archiveSourceRevision, readSourceDerivativePas
 
 let scratch: string;
 let packet: string;
+const coverage = (undatedMatchingRevisionsExcluded: number) => ({
+  publicationCoverage: { scope: "known-publication-dates", undatedMatchingRevisionsExcluded },
+});
 
 beforeEach(async () => {
   await mkdir(".work", { recursive: true });
@@ -67,7 +70,7 @@ it("adds one verified date to a moved legacy packet without changing locators or
   })).rejects.toThrow(/explicitly label/);
   expect(await readSourcePublicationDate(packet, revisionId)).toBeNull();
   expect(await querySourceIndex(packet, { text: "bzip" }, { from: "1996-01-01" })).toEqual({
-    kind: "complete", passages: [],
+    kind: "complete", passages: [], ...coverage(1),
   });
 
   const moved = join(scratch, "moved");
@@ -81,24 +84,26 @@ it("adds one verified date to a moved legacy packet without changing locators or
   expect(await readFile(join(moved, "index.sqlite"))).toEqual(oldIndex);
   expect(await readFile(join(moved, "sources", "revisions", revisionId + ".json"))).toEqual(originalRevision);
   expect(await readFile(join(moved, "sources", "captures", archived.derivative.derivativeId + ".json"), "utf8")).toBe(receipt);
-  expect(await querySourceIndex(moved, { text: "bzip" }, { from: "2000-02-29", through: "2000-02-29" })).toEqual(before);
+  expect(await querySourceIndex(moved, { text: "bzip" }, { from: "2000-02-29", through: "2000-02-29" }))
+    .toEqual({ ...before, ...coverage(0) });
   expect(await querySourceIndex(moved, { text: "bzip" }, { through: "2000-02-28" })).toEqual({
-    kind: "complete", passages: [],
+    kind: "complete", passages: [], ...coverage(0),
   });
   await rebuildSourceIndex(moved);
-  expect(await querySourceIndex(moved, { text: "bzip" }, { from: "2000-02-29" })).toEqual(before);
+  expect(await querySourceIndex(moved, { text: "bzip" }, { from: "2000-02-29" })).toEqual({ ...before, ...coverage(0) });
 });
 
 it("combines source and publication filters before applying the result limit", async () => {
   const line = '"datePublished": "2020-01-01"';
   const a = await source("same-source", "Published: 1999-01-01");
   const b = await source("same-source", line);
-  const undated = await source("same-source", "Captured at: 2020-01-01");
+  const undated = await source("same-source", "Captured at: 2020-01-01\nBzip evidence again.");
   const other = await source("other-source", line);
   await rebuildSourceIndex(packet);
   const initial = await querySourceIndex(packet, { text: "bzip", sourceId: a.revision.sourceId });
   if (initial.kind !== "complete") throw new Error("Missing fixture index");
-  expect(initial.passages).toHaveLength(3);
+  expect(initial.passages).toHaveLength(4);
+  expect(initial.passages.filter(({ revisionId }) => revisionId === undated.revision.revisionId)).toHaveLength(2);
 
   // Pick an eligible result below the first rank to prove that LIMIT does not run before the date filter.
   const eligible = initial.passages[0]?.revisionId === b.revision.revisionId ? a : b;
@@ -112,9 +117,9 @@ it("combines source and publication filters before applying the result limit", a
   const match = initial.passages.find(({ revisionId }) => revisionId === eligible.revision.revisionId);
   expect(match).toBeDefined();
   expect(await querySourceIndex(packet, { text: "bzip", sourceId: a.revision.sourceId, limit: 1 },
-    { from: date, through: date })).toEqual({ kind: "complete", passages: [match] });
+    { from: date, through: date })).toEqual({ kind: "complete", passages: [match], ...coverage(2) });
   expect(await querySourceIndex(packet, { text: "absent", sourceId: a.revision.sourceId }, { from: date }))
-    .toEqual({ kind: "complete", passages: [] });
+    .toEqual({ kind: "complete", passages: [], ...coverage(0) });
   expect(await querySourceIndex(packet, { text: "bzip", sourceId: a.revision.sourceId })).toEqual(initial);
 });
 
@@ -143,7 +148,7 @@ it.each([
     kind: "complete", passages: [{ revisionId }],
   });
   expect(await querySourceIndex(packet, { text: "bzip" }, { from: "2001-07-18" }))
-    .toEqual({ kind: "complete", passages: [] });
+    .toEqual({ kind: "complete", passages: [], ...coverage(1) });
 
   const dates = join(packet, "sources", "publication-dates");
   await mkdir(dates);

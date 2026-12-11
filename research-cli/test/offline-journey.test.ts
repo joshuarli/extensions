@@ -348,6 +348,7 @@ it("rechecks complete publication assertions and filters before the limit on bot
       const search = { directory, text: "Fenpack release" };
       const baseline = object(await tools.cli("query", search));
       expect(baseline["kind"]).toBe("complete");
+      expect(baseline).not.toHaveProperty("publicationCoverage");
       const passages = Schema.decodeUnknownSync(Schema.Array(Passage))(baseline["passages"]);
       expect(passages).toHaveLength(2);
       const [undated, dated] = passages;
@@ -366,15 +367,22 @@ it("rechecks complete publication assertions and filters before the limit on bot
         revisionId: dated.revisionId, publicationDate: date, evidence: annotation.evidence });
 
       const bounded = { ...search, publication: { from: date, through: date }, limit: 1 };
-      const hit = { kind: "complete", passages: [dated] };
-      expect(await tools.cli("query", bounded)).toEqual(hit);
-      expect(await tools.mcp("query", { ...bounded, sourceId: dated.sourceId })).toEqual(hit);
-      const noMatch = { kind: "complete", passages: [] };
-      expect(await tools.cli("query", { ...bounded, sourceId: undated.sourceId })).toEqual(noMatch);
-      expect(await tools.mcp("query", { ...bounded, publication: { through: "2001-04-13" } })).toEqual(noMatch);
+      const coverage = (undatedMatchingRevisionsExcluded: number) => ({
+        publicationCoverage: { scope: "known-publication-dates", undatedMatchingRevisionsExcluded },
+      });
+      const bothQuery = async (input: Record<string, unknown>, expected: unknown) => {
+        expect(await tools.cli("query", input)).toEqual(expected);
+        expect(await tools.mcp("query", input)).toEqual(expected);
+      };
+      await bothQuery(bounded, { kind: "complete", passages: [dated], ...coverage(1) });
+      await bothQuery({ ...bounded, sourceId: dated.sourceId }, { kind: "complete", passages: [dated], ...coverage(0) });
+      await bothQuery({ ...bounded, sourceId: undated.sourceId }, { kind: "complete", passages: [], ...coverage(1) });
+      await bothQuery({ ...bounded, sourceId: dated.sourceId, publication: { through: "2001-04-13" } },
+        { kind: "complete", passages: [], ...coverage(0) });
+      await bothQuery({ ...search, sourceId: undated.sourceId }, { kind: "complete", passages: [undated] });
       expect(await tools.cli("query", { ...bounded, publication: { from: date, through: "2001-04-13" } }, 2))
         .toEqual(await tools.mcp("query", { ...bounded, publication: { from: "2001-02-29" } }, true));
-      expect(await tools.mcp("query", search)).toEqual(baseline);
+      await bothQuery(search, baseline);
 
       const claim = { directory, id: "release", text: "Fenpack was released in April.", eventDate: "2001-04-12",
         references: [citation(dated, "supports"), citation(undated, "opposes")] };
