@@ -1,0 +1,73 @@
+{
+  "description": "Synthetic Fenpack sources; all text created for this fixture.",
+  "sources": [
+    {
+      "id": "author",
+      "file": "sources/author.txt",
+      "origin": "origin-author",
+      "publication_date": "2001-04-14",
+      "capture_date": "2026-01-15",
+      "bytes": 250,
+      "sha256": "6feb680f03a244845bea610b9ea8d2bbf5b6c9ec22a1c22b5349fe82df093186"
+    },
+    {
+      "id": "mirror",
+      "file": "sources/mirror.txt",
+      "origin": "origin-author",
+      "publication_date": "2001-04-14",
+      "capture_date": "2026-01-15",
+      "bytes": 250,
+      "sha256": "6feb680f03a244845bea610b9ea8d2bbf5b6c9ec22a1c22b5349fe82df093186"
+    },
+    {
+      "id": "chronicle",
+      "file": "sources/chronicle.txt",
+      "origin": "origin-chronicle",
+      "publication_date": "2002-02-01",
+      "capture_date": "2026-01-15",
+      "bytes": 159,
+      "sha256": "1cb9379b42b9add6b6af2c37e4311c47ca675770f4423e3c996d64b25a26dd45"
+    },
+    {
+      "id": "undated",
+      "file": "sources/undated.txt",
+      "origin": "origin-undated",
+      "publication_date": null,
+      "capture_date": "2026-01-15",
+      "bytes": 132,
+      "sha256": "fc997ca9fab478c68e255e3324f3e1ec6378a98ddeb082b8fdb8485d51c8ae2b"
+    },
+    {
+      "id": "expansion",
+      "file": "sources/expansion.txt",
+      "origin": "origin-decoder",
+      "publication_date": "2003-06-15",
+      "capture_date": "2026-01-15",
+      "bytes": 145,
+      "sha256": "ae266333e638724c8157799fd9ce9e45c868392f25607c4ff005d666e241695a"
+    }
+  ],
+  "phases": [
+    {
+      "id": "initial",
+      "discover": [
+        "author",
+        "mirror",
+        "chronicle",
+        "undated"
+      ]
+    },
+    {
+      "id": "resume",
+      "discover": [
+        "expansion"
+      ],
+      "retain_unchanged": [
+        "author",
+        "mirror",
+        "chronicle",
+        "undated"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+Fictional Fenpack implementation note
+Publication date: unknown
+A block checksum helps detect accidental damage in the stored data.
