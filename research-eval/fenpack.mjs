@@ -70,7 +70,7 @@ function summaryFor(sources, edges, id) {
     distinct.add(origin);
     (edge.relation === "supports" ? supporting : opposing).add(origin);
   }
-  return { id, mechanicalIntegrity: "verified", semanticReview: "unreviewed",
+  return { id, mechanicalIntegrity: "verified", semanticReview: "unreviewed", copyWitnessCoverage: "complete",
     distinctGroups: distinct.size, supportingGroups: supporting.size, opposingGroups: opposing.size };
 }
 
@@ -80,6 +80,7 @@ export function fenpackJourney(fixture, report) {
   const before = new Map();
   const lookup = new Map();
   const citationReads = new Map();
+  const publications = [];
   const acquisition = { initial: [], replayControl: [], resumed: [] };
 
   async function importPhase(routes, ids, importId, duplicate = false) {
@@ -143,6 +144,27 @@ export function fenpackJourney(fixture, report) {
     return cite(hit, edge.relation === "contradicts" ? "opposes" : "supports");
   }
 
+  async function recordPublications(routes, ids) {
+    for (const id of ids) {
+      const source = sources.get(id);
+      if (source.publication_date === null) continue;
+      const { revision, derivative } = ingested.get(id);
+      const queried = await routes.both("query", { text: "Published", derivativeId: derivative.derivativeId });
+      assert.equal(queried.kind, "complete");
+      const matches = queried.passages.filter(({ passage }) => plain(passage) === `Published: ${source.publication_date}`);
+      assert.equal(matches.length, 1, id);
+      const [hit] = matches;
+      assert.equal(hit.revisionId, revision.revisionId);
+      assert.equal(hit.sourceUrl, source.url);
+      const evidence = readRange(hit);
+      assert.deepEqual(await routes.both("read", evidence), hit);
+      const input = { revisionId: revision.revisionId, publicationDate: source.publication_date, evidence };
+      const receipt = await routes.both("record-publication-date", input);
+      assert.deepEqual(receipt, { version: 2, kind: "source-asserted", semanticReview: "unreviewed", ...input });
+      publications.push({ sourceUrl: hit.sourceUrl, ...receipt });
+    }
+  }
+
   async function query(routes, claimId) {
     const text = phaseQueries[claimId];
     const outcome = await routes.both("query", { text, limit: 20 });
@@ -160,18 +182,25 @@ export function fenpackJourney(fixture, report) {
     assert.equal(actual.id, wanted.id);
     assert.equal(actual.mechanicalIntegrity, wanted.mechanicalIntegrity);
     assert.equal(actual.semanticReview, wanted.semanticReview);
+    assert.equal(actual.copyWitnessCoverage, wanted.copyWitnessCoverage);
     assert.deepEqual(await routes.both("verify", { id }), actual);
     const rendered = await routes.both("export", { id });
     for (const [i, ref] of references.entries()) {
+      const source = sources.get(edges[i].source);
+      const capture = ingested.get(source.id).capture.capturedAtMs;
       const token = `revision="${ref.revisionId}" derivative="${ref.derivativeId}" raw-sha256=${ref.rawSha256} sha256=${ref.sha256} bytes=[${ref.startByte},${ref.endByte})`;
       const line = rendered.report.split("\n").find((row) => row.includes(token));
       assert.ok(line?.includes(`relation=${ref.relation} `), ref.derivativeId);
+      const origin = line.match(/ origin=("(?:\\.|[^"\\])*") /u)?.[1];
+      assert.equal(JSON.parse(origin), new URL(source.url).origin);
+      assert.ok(line.includes(" copy-witness=verified "));
       assert.equal(JSON.parse(line.slice(line.indexOf(" passage=") + " passage=".length)), ref.passage);
       const timelineRow = rendered.timeline.split("\n").find((row) => row.includes(token));
       assert.ok(timelineRow?.includes(`event=${input.eventDate ?? "unknown"} `));
       // Onefile supplies capture evidence. This fixture supplies no separate retrieval observation.
       assert.ok(timelineRow.includes(" retrieval=unknown "));
-      const publication = sources.get(edges[i].source).publication_date;
+      assert.ok(timelineRow.includes(` capture=${new Date(capture).toISOString()} `));
+      const publication = source.publication_date;
       if (publication === null) {
         assert.ok(timelineRow.includes(" publication=unknown "));
       } else if (!timelineRow.includes(` publication=${publication} `)) {
@@ -189,6 +218,7 @@ export function fenpackJourney(fixture, report) {
       assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"] }), { kind: "index-missing" });
       const index = await routes.both("reindex", {});
       assert.equal(index.derivatives, initial.length);
+      await recordPublications(routes, initial);
       report.verified.push("four local Onefile receipts preserve archive bytes and capture dates; host import and identical ingest replay deduplicate");
 
       for (const definition of expected.claims) {
@@ -213,10 +243,20 @@ export function fenpackJourney(fixture, report) {
       assert.notEqual(ingested.get(author).revision.sha256, ingested.get(mirror).revision.sha256);
       if (!groupCountsMatch || !mirrorGroups.every((group) => group && group === mirrorGroups[0])) {
         report.blockers.push("Distinct Onefile wrapper URLs keep the author and byte-identical mirror text in separate support groups.");
+      } else {
+        report.verified.push("verified full-prose copy evidence groups the author and mirror while preserving their distinct URLs");
       }
       assert.deepEqual(before.get("block-checksum").actual, before.get("block-checksum").wanted);
       const bounded = await routes.both("query", { text: phaseQueries["release-date"], limit: 1 });
       assert.deepEqual(bounded, { kind: "complete", passages: lookup.get("release-date").slice(0, 1) });
+      const day = sources.get(author).publication_date;
+      const authorHit = citationReads.get(`release-date/${author}`);
+      assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"], sourceId: authorHit.sourceId,
+        publication: { from: day, through: day }, limit: 1 }), { kind: "complete", passages: [authorHit] });
+      const undatedSource = ingested.get("undated").revision.sourceId;
+      assert.deepEqual(await routes.both("query", { text: phaseQueries["block-checksum"], sourceId: undatedSource,
+        publication: { from: day }, limit: 1 }), { kind: "complete", passages: [] });
+      report.verified.push("publication bounds select the proven source day and omit the undated source");
       report.verified.push("support and opposition resolve to the planted quotes and exact canonical UTF-8 ranges on both routes");
       report.verified.push("capture is labeled in the derivative and retrieval stays unknown without a separate observation");
     },
@@ -230,6 +270,7 @@ export function fenpackJourney(fixture, report) {
       assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"] }), { kind: "index-stale" });
       const index = await routes.both("reindex", {});
       assert.equal(index.derivatives, initial.length + expansion.length);
+      await recordPublications(routes, expansion);
       assert.deepEqual(await query(routes, "release-date"), lookup.get("release-date"));
       const expandedHits = await query(routes, "block-checksum");
       const definition = expected.claims.find(({ id }) => id === "block-checksum");
@@ -270,6 +311,14 @@ export function fenpackJourney(fixture, report) {
       assert.deepEqual(await routes.both("reindex", {}), index);
       assert.deepEqual(await query(routes, "release-date"), lookup.get("release-date"));
       report.acquisition = acquisition;
+      report.publications = publications;
+      report.citations = [...before.values(), expanded].map(({ input }) => ({
+        claim: input.id,
+        references: input.references.map((ref) => ({
+          ...ref,
+          sourceUrl: [...citationReads.values()].find(({ derivativeId }) => derivativeId === ref.derivativeId).sourceUrl,
+        })),
+      }));
       report.expandedChecksumGroups = expanded.actual;
       report.verified.push("move and resume acquire only the expansion; prior locator bytes and exports remain identical after index rebuild");
       report.verified.push("both routes reject stale locators, missing and changed derivatives, and a false-empty disposable index");

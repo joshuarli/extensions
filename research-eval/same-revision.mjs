@@ -122,7 +122,7 @@ export async function sameRevision({ root, fixture, report, primary, cliCall, wi
       id, text: definition.text, eventDate: null, references: hits.map((hit) => cite(hit, "supports")),
     });
     assert.deepEqual(verified, { id, mechanicalIntegrity: "verified", semanticReview: "unreviewed",
-      distinctGroups: 1, supportingGroups: 1, opposingGroups: 0 });
+      copyWitnessCoverage: "complete", distinctGroups: 1, supportingGroups: 1, opposingGroups: 0 });
     return { hits, verified };
   });
 
