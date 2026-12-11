@@ -252,10 +252,16 @@ export function fenpackJourney(fixture, report) {
       const day = sources.get(author).publication_date;
       const authorHit = citationReads.get(`release-date/${author}`);
       assert.deepEqual(await routes.both("query", { text: phaseQueries["release-date"], sourceId: authorHit.sourceId,
-        publication: { from: day, through: day }, limit: 1 }), { kind: "complete", passages: [authorHit] });
+        publication: { from: day, through: day }, limit: 1 }), {
+        kind: "complete", passages: [authorHit],
+        publicationCoverage: { scope: "known-publication-dates", undatedMatchingRevisionsExcluded: 0 },
+      });
       const undatedSource = ingested.get("undated").revision.sourceId;
       assert.deepEqual(await routes.both("query", { text: phaseQueries["block-checksum"], sourceId: undatedSource,
-        publication: { from: day }, limit: 1 }), { kind: "complete", passages: [] });
+        publication: { from: day }, limit: 1 }), {
+        kind: "complete", passages: [],
+        publicationCoverage: { scope: "known-publication-dates", undatedMatchingRevisionsExcluded: 1 },
+      });
       report.verified.push("publication bounds select the proven source day and omit the undated source");
       report.verified.push("support and opposition resolve to the planted quotes and exact canonical UTF-8 ranges on both routes");
       report.verified.push("capture is labeled in the derivative and retrieval stays unknown without a separate observation");
