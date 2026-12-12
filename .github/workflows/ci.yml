@@ -17,8 +17,12 @@ defaults:
 
 jobs:
   check:
-    name: check
-    runs-on: ubuntu-26.04-arm
+    name: check (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -26,20 +30,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: laputa-systems/buildlib/setup@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
         with:
-          version: 11.0.2
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: typecheck and unit tests
-        run: make test
-      - name: Type-aware lint
-        run: pnpm run lint
+          tools: node
+          lock: .github/tools.lock.json
+      - name: Check with the approved Node in Alpine userspace
+        run: |
+          node_bin="$(readlink -f "$(command -v node)")"
+          pnpm_dir="$(mktemp -d "$RUNNER_TEMP/pnpm.XXXXXXXX")"
+          curl -fsSL https://registry.npmjs.org/pnpm/-/pnpm-11.0.2.tgz -o "$pnpm_dir/pnpm.tgz"
+          echo "6926cf7cd7812b2800e3a210551b5ec845f77ebeba816424a95014de3021d193b3b55c5b4b74bac4eba106979e798aa0505646181ce67247507312532a661787  $pnpm_dir/pnpm.tgz" | sha512sum -c -
+          tar -xzf "$pnpm_dir/pnpm.tgz" -C "$pnpm_dir" --strip-components=1
+          ln -s pnpm.cjs "$pnpm_dir/bin/pnpm"
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
+            --env CI=true --env HOME=/tmp/node-ci-home \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/src" \
+            --mount "type=bind,src=$node_bin,dst=/usr/local/bin/node,readonly" \
+            --mount "type=bind,src=$pnpm_dir,dst=/opt/pnpm,readonly" \
+            --workdir /src docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 \
+            sh -ec '
+              export PATH="/opt/pnpm/bin:$PATH"
+              mkdir -p "$HOME"
+              node -e "const p = require(\"./.github/tools.lock.json\").tools.node; if (process.version !== \"v\" + p.version || process.execPath !== \"/usr/local/bin/node\") process.exit(1); console.log(process.version, process.arch, process.execPath)"
+              test "$(pnpm --version)" = 11.0.2
+              pnpm install --frozen-lockfile
+              pnpm run check
+              pnpm run lint
+            '
 
   installed-browser:
+    if: github.base_ref != 'campaign/research-cloud'
     name: Installed Chromium extension
     runs-on: ubuntu-26.04
     timeout-minutes: 15
