@@ -70,10 +70,23 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   is pre-integration review, not R8 qualification. Reconcile its provenance,
   archive-work and unresolved-resource findings against the integrated code;
   R8's remaining measurement and hostile-input gates remain open.
-- **Owner hold (2026-12-11):** do not retry live browser or bzip qualification
-  until Threadripper is connected. It has the existing Hydrogen prebuilt and
-  supports KVM. Reconcile the archive and its sidecars then; host or KVM proof
-  alone does not satisfy the Cloud acceptance gates.
+- **Hydrogen r2 reconciled on Threadripper (2026-12-12): it fails the fleet
+  static-musl gate.** `chromium-156.0.8078.79-r2-linux-x86_64-musl.tar.xz`
+  (SHA-256 `0103d7fded225b8c03883cb82fd15887939facafaba33d75d7831dcb2fa926e7`)
+  matches its `.sha256` and acceptance sidecar. Its `chrome`,
+  `chrome_crashpad_handler` and `chrome_sandbox` each request
+  `/lib/ld-musl-x86_64.so.1` and need `libc.musl-x86_64.so.1`; `chrome` has 16
+  `DT_NEEDED` entries, and the package bundles 69 shared objects, including
+  `libstdc++.so.6` and `libgcc_s.so.1`. Stuff's `verify-static-elf` rejects
+  all three executables. The sidecar records no producer revision or builder
+  image. It was neither launched nor published; as the Helium r6 preflight found,
+  Cloud has no musl loader to run it either. Live browser and bzip qualification stay parked
+  until chromium-build ships a static Hydrogen. Its
+  [static-musl migration](https://github.com/laputa-systems/chromium-build/blob/master/docs/roadmap.md#status)
+  has an unmerged helpers-first design and no product link; the browser also
+  loads EGL/GLES and NSS modules at run time, which static musl cannot
+  `dlopen`. Then pin that archive and run A1 in Cloud: the R0 setup check and
+  an R3 capture. Host or KVM proof alone does not satisfy the Cloud gates.
 - Resume: use the campaign branch. Carry on with the core, offline acquisition
   and independent ready slices while the browser gate is parked. Integrate only
   accepted changes, then run the real bzip pilot when its gates are qualified.
