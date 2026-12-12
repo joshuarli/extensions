@@ -12,6 +12,7 @@ import {
 
 export const MAX_DEFUDDLE_ARCHIVE_BYTES = MAX_ONEFILE_ARCHIVE_BYTES;
 export const DEFUDDLE_SIDECAR_PATH = /^images\/image-[1-9][0-9]*\.[a-z0-9]{1,8}$/u;
+export const DEFUDDLE_EXTRACTOR = "defuddle-linkedom-v1";
 
 export interface DefuddleEvidenceExtraction {
   title: string;

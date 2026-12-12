@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -16,10 +16,8 @@ import { OnefileToolPinError, readBounded, withPinnedCliExecutor } from "../src/
 const binary = process.env["R3_DEFUDDLE"];
 const binarySha256 = process.env["R3_DEFUDDLE_SHA256"];
 const fixture = process.env["R3_ONEFILE_FIXTURE"];
-const pandoc = process.env["R3_PANDOC"];
-const pandocSha256 = process.env["R3_PANDOC_SHA256"];
 const sharpModule = process.env["R3_SHARP"];
-const enabled = [binary, binarySha256, fixture, pandoc, pandocSha256, sharpModule].some((value) => value !== undefined);
+const enabled = [binary, binarySha256, fixture, sharpModule].some((value) => value !== undefined);
 const fixtureSha256 = "720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4";
 interface SharpImage {
   metadata(): Promise<{ format: string; width: number; height: number }>;
@@ -29,20 +27,31 @@ interface SharpImage {
   toBuffer(options: { resolveWithObject: true }): Promise<{ data: Buffer; info: { width: number; height: number } }>;
 }
 
+test("reads exact bounded sidecar bytes and rejects oversized files and symlinks", async () => {
+  const root = await mkdtemp(join(tmpdir(), "r3-bounded-sidecar-"));
+  try {
+    const path = join(root, "image.png");
+    const link = join(root, "link.png");
+    const bytes = Buffer.from([0, 1, 255]);
+    await writeFile(path, bytes);
+    await symlink(path, link);
+    assert.deepEqual(readBounded(path, bytes.length), bytes);
+    assert.throws(() => readBounded(path, bytes.length - 1), RangeError);
+    assert.throws(() => readBounded(link, bytes.length), { code: "ELOOP" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("runs the pinned Defuddle on Onefile bytes and renders only validated local raster pixels", {
-  skip: !enabled && "Set the R3 executable paths, approved SHA-256 pins, fixture path, and Sharp module",
+  skip: !enabled && "Set the R3 Defuddle path and approved digest, fixture path, and Sharp module",
 }, async () => {
-  assert(binary && binarySha256 && fixture && pandoc && pandocSha256 && sharpModule &&
-    [binary, fixture, pandoc, sharpModule].every(isAbsolute));
+  assert(binary && binarySha256 && fixture && sharpModule && [binary, fixture, sharpModule].every(isAbsolute));
   const upstream = readBounded(fixture, MAX_DEFUDDLE_ARCHIVE_BYTES);
   assert.equal(createHash("sha256").update(upstream).digest("hex"), fixtureSha256);
-  const pins = { defuddle: { path: binary, sha256: binarySha256 }, pandoc: { path: pandoc, sha256: pandocSha256 } };
-  const refuse = () => assert.fail("The executor should not start when any pin fails");
+  const refuse = () => assert.fail("The executor should not start when the pin fails");
   await assert.rejects(withPinnedCliExecutor({
-    ...pins, pandoc: { ...pins.pandoc, sha256: "0".repeat(64) },
-  }, refuse), { message: /Pandoc.*approved/u });
-  await assert.rejects(withPinnedCliExecutor({
-    defuddle: { ...pins.defuddle, path: pandoc }, pandoc: { ...pins.pandoc, path: binary },
+    path: binary, sha256: "0".repeat(64),
   }, refuse), /Defuddle.*approved/u);
   const root = await mkdtemp(join(tmpdir(), "r3-tool-swap-"));
   try {
@@ -51,11 +60,11 @@ test("runs the pinned Defuddle on Onefile bytes and renders only validated local
     await mkdir(original);
     const path = join(original, "defuddle");
     await copyFile(binary, path);
-    await withPinnedCliExecutor({ ...pins, defuddle: { path, sha256: binarySha256 } }, async (execute, version) => {
-      assert.equal(version, createHash("sha256").update(binarySha256).update(pandocSha256).digest("hex"));
+    await withPinnedCliExecutor({ path, sha256: binarySha256 }, async (execute, version) => {
+      assert.equal(version, binarySha256);
       await rename(original, moved);
       await mkdir(original);
-      await copyFile("/usr/bin/true", path);
+      await copyFile(process.execPath, path);
       await exerciseFixture(upstream, execute, sharpModule);
       await chmod(join(moved, "defuddle"), 0o500);
       await assert.rejects(execute(upstream), OnefileToolPinError);
@@ -94,7 +103,10 @@ async function exerciseFixture(upstream: Buffer, execute: ExecuteDefuddle, sharp
   assert.equal(extraction.title, "Offline archive field notes");
   assert.match(extraction.text ?? "", /the relative resource references written by Onefile/u);
   assert.doesNotMatch(extraction.text ?? "", /<article>|<img|https:\/\//u);
-  assert.deepEqual(extraction.media.map(({ path }) => path), ["images/image-1.png", "images/image-1.png"]);
+  assert.deepEqual(extraction.media.map(({ path, alt }) => ({ path, alt })), [
+    { path: "images/image-1.png", alt: "First capture" },
+    { path: "images/image-1.png", alt: "Variant capture" },
+  ]);
   for (const { bytes } of extraction.media) {
     assert(bytes);
     assert.equal(createHash("sha256").update(bytes).digest("hex"),

@@ -3,44 +3,35 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { DEFUDDLE_EXTRACTOR } from "../research-acquire/src/onefile-evidence.ts";
 import { cite, digest, plain, readRange, stageArchive } from "./fenpack.mjs";
 
-const tools = ["RESEARCH_DEFUDDLE", "RESEARCH_PANDOC"];
-const alternateVars = ["R7_ALTERNATE_DEFUDDLE", "R7_ALTERNATE_PANDOC", "R7_ALTERNATE_DEFUDDLE_SHA256", "R7_ALTERNATE_PANDOC_SHA256"];
 const section = "\n## Extracted text\n\n";
 
-async function identify(env, provenance, fingerprints) {
-  const executableSha256 = [];
-  for (const key of tools) {
-    const path = env[key];
-    assert.ok(path && isAbsolute(path), `Specify an absolute executable path for ${key}`);
-    if (!fingerprints.has(path)) {
-      const hash = createHash("sha256");
-      for await (const bytes of createReadStream(path)) hash.update(bytes);
-      fingerprints.set(path, hash.digest("hex"));
-    }
-    const actual = fingerprints.get(path);
-    assert.match(env[key + "_SHA256"] ?? "", /^[a-f0-9]{64}$/u, `Set the approved ${key}_SHA256`);
-    assert.equal(actual, env[key + "_SHA256"], `Executable does not match the approved ${key}_SHA256`);
-    executableSha256.push(actual);
-  }
-  return { provenance, executableSha256, version: digest(executableSha256.join("")) };
+async function identify(env, provenance) {
+  const { RESEARCH_DEFUDDLE: path, RESEARCH_DEFUDDLE_SHA256: approved } = env;
+  assert.ok(path && isAbsolute(path), "Specify an absolute Defuddle executable path");
+  assert.match(approved ?? "", /^[a-f0-9]{64}$/u, "Set the approved Defuddle digest");
+  const hash = createHash("sha256");
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  const version = hash.digest("hex");
+  assert.equal(version, approved, "Executable does not match the approved Defuddle digest");
+  return { provenance, executableSha256: [version], version };
 }
 
 async function producers(primary, report) {
-  const fingerprints = new Map();
-  const primaryId = await identify(primary, "configured primary pair", fingerprints);
+  const primaryId = await identify(primary, "configured primary Defuddle");
   const result = [{ env: primary, identity: primaryId }];
-  const values = alternateVars.map((name) => process.env[name]);
+  const { R7_ALTERNATE_DEFUDDLE: path, R7_ALTERNATE_DEFUDDLE_SHA256: sha256 } = process.env;
   const provenance = process.env.R7_ALTERNATE_PROVENANCE?.trim();
-  if (!provenance || values.some((value) => !value)) {
+  if (!provenance || !path || !sha256) {
     report.blockers.push(
-      "A second identifiable extraction pair is required for the locator check. Set alternate executable paths, approved SHA-256 digests, and R7_ALTERNATE_PROVENANCE.",
+      "A second identifiable Defuddle build is required for the locator check. Set R7_ALTERNATE_DEFUDDLE, R7_ALTERNATE_DEFUDDLE_SHA256, and R7_ALTERNATE_PROVENANCE.",
     );
     return result;
   }
-  const env = Object.fromEntries([...tools, ...tools.map((key) => key + "_SHA256")].map((key, i) => [key, values[i]]));
-  const identity = await identify(env, provenance, fingerprints);
+  const env = { RESEARCH_DEFUDDLE: path, RESEARCH_DEFUDDLE_SHA256: sha256 };
+  const identity = await identify(env, provenance);
   if (identity.version === primaryId.version) {
     report.blockers.push("The configured executable images are identical. A path alias or copied build cannot qualify as a second producer.");
     return result;
@@ -58,7 +49,7 @@ function extractedBody(markdown) {
 }
 
 export async function sameRevision({ root, fixture, report, primary, cliCall, withPacket }) {
-  const pairs = await producers(primary, report);
+  const builds = await producers(primary, report);
   const author = fixture.sources.get("author");
   const edge = fixture.expected.evidence.find(({ claim, source }) => claim === "release-date" && source === author.id);
   const definition = fixture.expected.claims.find(({ id }) => id === edge.claim);
@@ -70,7 +61,7 @@ export async function sameRevision({ root, fixture, report, primary, cliCall, wi
   const receipts = [];
   const bodies = [];
   const observations = [];
-  for (const { env, identity } of pairs) {
+  for (const { env, identity } of builds) {
     const outcome = cliCall(root, "ingest-onefile", { ...packet, archive, requestedUrl: author.url }, 0, env);
     assert.equal(outcome.ok, true, JSON.stringify(outcome));
     const { revision, derivative } = outcome.result;
@@ -78,7 +69,7 @@ export async function sameRevision({ root, fixture, report, primary, cliCall, wi
     assert.equal(revision.sha256, rawSha256);
     assert.equal(derivative.revisionId, revision.revisionId);
     assert.equal(derivative.rawSha256, rawSha256);
-    assert.deepEqual(derivative.extractor, { name: "defuddle-pandoc", version: identity.version });
+    assert.deepEqual(derivative.extractor, { name: DEFUDDLE_EXTRACTOR, version: identity.version });
     if (receipts.length) assert.deepEqual(revision, receipts[0].revision);
     const blobs = join(root, packet.directory, "sources", "blobs");
     assert.deepEqual(await readFile(join(blobs, rawSha256)), raw);
