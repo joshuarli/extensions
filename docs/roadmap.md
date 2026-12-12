@@ -37,6 +37,17 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   R0 run passed 302 tests with two skips and one inherited Instagram timeout;
   a narrower run reproduced a base64 subprocess timeout on the untouched
   baseline. Neither timeout was waived or represented as a passing full suite.
+- **Owned Node (qualified 2026-12-12, [#32](https://github.com/joshuarli/extensions/pull/32)):**
+  both `check` jobs (`ubuntu-26.04`, `ubuntu-26.04-arm`) install node-build
+  `release-0d7ecf8ade21af425f7a2c76b8edf74433f75d33` Node `26.14.0` through
+  buildlib setup and `.github/tools.lock.json`, and run frozen pnpm `11.0.2`,
+  `pnpm run check` and `pnpm run lint` in a pinned Alpine userspace, because the
+  musl Node cannot select native bindings on a glibc host. Run 48910430505
+  passed on x64 and arm64: 126 files, 874 tests passed, 3 skipped, and Oxlint
+  reported 0 warnings and 0 errors. Pending: the `installed-browser` job still uses
+  upstream Node 22 and Playwright Chromium on glibc and is skipped on this
+  branch; it needs the Hydrogen gate above. The `24.22.3` research replay
+  environment is unchanged.
 - R0's [Helium r6 preflight](https://github.com/joshuarli/extensions/tree/review/research-cloud-browser)
   is historical negative evidence: the artifact verified, but Cloud did not
   have its musl interpreter or usable sandbox setup; browser launch never passed.
