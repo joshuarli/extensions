@@ -103,6 +103,18 @@ describe("packet source revisions", () => {
     expect(await readdir(incomplete)).toEqual([]);
   });
 
+  it("rejects credential query fields before publishing a revision and preserves ordinary query fields", async () => {
+    for (const suffix of ["?api_key=fixture-marker", "#access_token=fixture-marker"]) {
+      await expect(archiveSourceRevision(packet, { sourceUrl: sourceUrl + suffix, bytes: sourceBytes }))
+        .rejects.toThrow(/without credentials/);
+      expect(await readdir(sources)).toEqual([]);
+    }
+    const publicUrl = sourceUrl + "?edition=2";
+    const revision = await archiveSourceRevision(packet, { sourceUrl: publicUrl + "#excerpt", bytes: sourceBytes });
+    expect(revision.sourceUrl).toBe(publicUrl);
+    expect(await readSourceRevision(packet, revision.revisionId)).toEqual({ revision, bytes: sourceBytes });
+  });
+
   it("refuses tampered bytes and symlink destinations", async () => {
     const record = await archiveSourceRevision(packet, { sourceUrl, bytes: sourceBytes });
     const blob = join(sources, "blobs", record.sha256);
