@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,9 +25,7 @@ const server = fileURLToPath(new URL("../../research-mcp/src/stdio.ts", import.m
 const onefileFixture = process.env["R6_ONEFILE_FIXTURE"];
 const defuddle = process.env["RESEARCH_DEFUDDLE"];
 const defuddleSha256 = process.env["RESEARCH_DEFUDDLE_SHA256"];
-const pandoc = process.env["RESEARCH_PANDOC"];
-const pandocSha256 = process.env["RESEARCH_PANDOC_SHA256"];
-const configured = [onefileFixture, defuddle, defuddleSha256, pandoc, pandocSha256].some((value) => value !== undefined);
+const configured = [onefileFixture, defuddle, defuddleSha256].some((value) => value !== undefined);
 const fixtureSha256 = "720fbe11974ff2036a8de9f4f1c9d0adfd257a828b1093d45dbf699ea053bdd4";
 const deadline = { timeout: 10_000 };
 
@@ -53,7 +51,7 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
     client.onerror = (error) => { protocol.push(error); };
     const transport = new StdioClientTransport({
       command: process.execPath, args: serverPreload ? ["--import", serverPreload, server] : [server],
-      cwd: root, stderr: "pipe", env: { HOME: root, ...env },
+      cwd: root, stderr: "pipe", env: { HOME: root, TMPDIR: root, ...env },
     });
     transport.stderr?.on("data", (chunk: Buffer) => { diagnostics.push(chunk.toString()); });
     await client.connect(transport, deadline);
@@ -61,7 +59,7 @@ async function journey(root: string, env: Record<string, string>, prove: (tools:
 
   async function observeCli(name: string, args: string[]) {
     const { stdout, stderr, code } = await run(process.execPath, [cli, "research", name, ...args], {
-      cwd: root, env: { HOME: root, ...env }, ...deadline,
+      cwd: root, env: { HOME: root, TMPDIR: root, ...env }, ...deadline,
     }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }), (error: unknown) => {
       const failure = object(error);
       if (typeof failure["stdout"] !== "string" || typeof failure["stderr"] !== "string") throw error;
@@ -130,12 +128,11 @@ it("declares live browser, PDF and provider capabilities unavailable on both tra
 });
 
 it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI and SDK stdio MCP", { timeout: 60_000 }, async () => {
-  if (!onefileFixture || !defuddle || !defuddleSha256 || !pandoc || !pandocSha256) {
-    throw new Error("Set the R6 fixture path and both extractor paths and approved SHA-256 pins");
+  if (!onefileFixture || !defuddle || !defuddleSha256) {
+    throw new Error("Set the R6 fixture path and the Defuddle executable path and approved SHA-256 pin");
   }
   const env = {
     RESEARCH_DEFUDDLE: defuddle, RESEARCH_DEFUDDLE_SHA256: defuddleSha256,
-    RESEARCH_PANDOC: pandoc, RESEARCH_PANDOC_SHA256: pandocSha256,
   };
   const root = await mkdtemp(join(tmpdir(), "research-offline-journey-"));
   const directory = join(root, "packet");
@@ -193,6 +190,7 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       expect(support.capture).toMatchObject({ completeness: "unknown", unresolvedAtCapture: 1, deferredMedia: 2 });
       expect(support.revision.sha256).toBe(fixtureSha256);
       expect(support.derivative.rawSha256).toBe(fixtureSha256);
+      expect(support.derivative.extractor).toEqual({ name: "defuddle-linkedom-v1", version: defuddleSha256 });
       expect(support.derivative.sha256).not.toBe(fixtureSha256);
       const blob = join(directory, "sources", "blobs", fixtureSha256);
       expect(await readFile(blob)).toEqual(fixture);
@@ -249,10 +247,10 @@ it.skipIf(!configured)("replays real Onefile and Defuddle evidence through CLI a
       expect(await tools.mcp("verify", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
       expect(await tools.mcp("export", { directory, id: claim.id }, true)).toMatchObject({ code: "evidence-invalid" });
     });
-    await journey(root, { ...env, RESEARCH_PANDOC_SHA256: "0".repeat(64) }, async (tools) => {
+    await journey(root, { ...env, RESEARCH_DEFUDDLE_SHA256: "0".repeat(64) }, async (tools) => {
       const input = { directory, archive: onefileFixture };
       const refused = await tools.cli("ingest-onefile", input, 1);
-      expect(refused).toMatchObject({ code: "capability-unavailable", message: expect.stringMatching(/Pandoc.*approved/u) });
+      expect(refused).toMatchObject({ code: "capability-unavailable", message: expect.stringMatching(/Defuddle.*approved/u) });
       expect(await tools.mcp("ingest-onefile", input, true)).toEqual(refused);
     });
   } finally {
@@ -430,6 +428,37 @@ async function canonicalSnapshot(directory: string) {
   }
   return files;
 }
+
+it("reopens a legacy Onefile packet and resolves its original passages without extraction", { timeout: 30_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "research-legacy-onefile-"));
+  const directory = join(root, "relocated-packet");
+  const fixture = new URL("fixtures/legacy-onefile-packet/", import.meta.url);
+  try {
+    await cp(fileURLToPath(new URL("packet/", fixture)), directory, { recursive: true });
+    const expected = Schema.decodeUnknownSync(Schema.Array(Passage))(
+      JSON.parse(await readFile(new URL("passages.json", fixture), "utf8")),
+    );
+    expect(expected.length).toBeGreaterThan(0);
+    const original = await canonicalSnapshot(directory);
+    await journey(root, { PATH: "" }, async (tools) => {
+      expect(await tools.mcp("status", { directory })).toEqual(await tools.cli("status", { directory }));
+      expect(await tools.cli("reindex", { directory })).toMatchObject({ derivatives: 1 });
+      const query = { directory, text: "relative resource references" };
+      const result = { kind: "complete", passages: expected };
+      expect(await tools.cli("query", query)).toEqual(result);
+      expect(await tools.mcp("query", query)).toEqual(result);
+      for (const { derivativeId, startByte, endByte, ...fields } of expected) {
+        const locator = { directory, derivativeId, startByte, endByte };
+        const passage = { derivativeId, startByte, endByte, ...fields };
+        expect(await tools.cli("read", locator)).toEqual(passage);
+        expect(await tools.mcp("read", locator)).toEqual(passage);
+      }
+    });
+    expect(await canonicalSnapshot(directory)).toEqual(original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("refreshes packet views over CLI and MCP, then preserves them if a later claim is corrupt", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "research-packet-views-"));

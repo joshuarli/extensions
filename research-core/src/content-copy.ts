@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { matchesContentCopy, verifiedCaptureInstant, type ContentCopyWitness } from "../../research-acquire/src/evidence-derivative.ts";
+import { DEFUDDLE_EXTRACTOR } from "../../research-acquire/src/onefile-evidence.ts";
 import { Digest, readRecord, writeRecord } from "./offline-records.ts";
 import type { LoadedDerivative, SourceDerivative } from "./store/source-revisions.ts";
 
@@ -71,7 +72,7 @@ const indeterminate = (reason: Indeterminate["reason"]): Indeterminate => ({ kin
 export async function readCaptureEvidence(
   directory: string, { derivative, source, bytes }: LoadedDerivative,
 ): Promise<{ contentSha256: string | null; capturedAt: string } | null | Indeterminate> {
-  if (derivative.extractor.name !== "defuddle-pandoc") return null;
+  if (derivative.extractor.name !== DEFUDDLE_EXTRACTOR && derivative.extractor.name !== "defuddle-pandoc") return null;
   const id = derivative.derivativeId;
   const capture = await readRecord(directory, "captures", id, StoredCapture).catch(() => indeterminate("capture-unreadable"));
   if (capture === null) return indeterminate("capture-missing");
