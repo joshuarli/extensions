@@ -83,8 +83,9 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   Cloud has no musl loader to run it either. Live browser and bzip qualification stay parked
   until chromium-build ships a static Hydrogen. Its
   [static-musl migration](https://github.com/laputa-systems/chromium-build/blob/master/docs/roadmap.md#status)
-  has an unmerged helpers-first design and no product link; the browser also
-  loads EGL/GLES and NSS modules at run time, which static musl cannot
+  now has an amd64 r3 [static sandbox-helper candidate](https://github.com/laputa-systems/chromium-build/pull/59).
+  It retains the r2 dynamic `chrome` and Crashpad bytes, so it does not qualify
+  the browser. Chromium also loads EGL/GLES and NSS at run time, which static musl cannot
   `dlopen`. Then pin that archive and run A1 in Cloud: the R0 setup check and
   an R3 capture. Host or KVM proof alone does not satisfy the Cloud gates.
 - Resume: use the campaign branch. Carry on with the core, offline acquisition
