@@ -41,6 +41,7 @@ jobs:
           curl -fsSL https://registry.npmjs.org/pnpm/-/pnpm-11.0.2.tgz -o "$pnpm_dir/pnpm.tgz"
           echo "6926cf7cd7812b2800e3a210551b5ec845f77ebeba816424a95014de3021d193b3b55c5b4b74bac4eba106979e798aa0505646181ce67247507312532a661787  $pnpm_dir/pnpm.tgz" | sha512sum -c -
           tar -xzf "$pnpm_dir/pnpm.tgz" -C "$pnpm_dir" --strip-components=1
+          chmod 0755 "$pnpm_dir/bin/pnpm.cjs"
           ln -s pnpm.cjs "$pnpm_dir/bin/pnpm"
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
             --env CI=true --env HOME=/tmp/node-ci-home \
