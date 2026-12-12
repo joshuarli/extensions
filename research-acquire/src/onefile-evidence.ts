@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { provenanceUrl } from "../../lib/research-provenance.ts";
 import {
   buildEvidenceDerivative,
   EVIDENCE_DERIVATIVE_LIMITS as limits,
@@ -37,20 +38,18 @@ function hash(bytes: Uint8Array): string {
 /** Join referenced CLI sidecars to exact captured bytes before invoking the raster decoder. */
 export async function extractOnefileEvidence(
   bytes: Uint8Array | undefined,
-  options: { requestedUrl?: string; execute: ExecuteDefuddle; decodePng?: DecodeEvidencePng; normalizeUrl?: (url: string) => string | undefined },
+  options: { requestedUrl?: string; execute: ExecuteDefuddle; decodePng?: DecodeEvidencePng },
 ): Promise<OnefileEvidenceResult> {
   const ingested = ingestOnefileArchive(bytes, options.requestedUrl);
   if (!ingested.ok) return ingested;
   const archive = ingested.value;
-  if (options.normalizeUrl) {
-    const { requestedUrl, finalUrl } = archive.provenance;
-    const requested = requestedUrl === null ? null : options.normalizeUrl(requestedUrl);
-    const saved = options.normalizeUrl(finalUrl);
-    if (requested === undefined || saved === undefined) {
-      return { ok: false, kind: "invalid-provenance", message: "Onefile URL provenance is invalid" };
-    }
-    archive.provenance = { ...archive.provenance, requestedUrl: requested, finalUrl: saved };
+  const { requestedUrl, finalUrl } = archive.provenance;
+  const requested = requestedUrl === null ? null : provenanceUrl(requestedUrl);
+  const saved = provenanceUrl(finalUrl);
+  if (requested === undefined || saved === undefined) {
+    return { ok: false, kind: "invalid-provenance", message: "Onefile URL provenance is invalid" };
   }
+  archive.provenance = { ...archive.provenance, requestedUrl: requested, finalUrl: saved };
   if (archive.layout !== "appended") {
     return { ok: false, kind: "unsupported-archive-format", message: "Defuddle requires appended ZIP Onefile" };
   }

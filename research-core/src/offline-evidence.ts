@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { provenanceUrl } from "../../research-search/src/url.ts";
+import { provenanceUrl } from "../../lib/research-provenance.ts";
 import { readCaptureEvidence, type ContentCopyRead } from "./content-copy.ts";
 import { maxCodePoints } from "./contract.ts";
 import { renderEvidence, type ClaimDescription, type RevisionDates } from "./evidence/render.ts";
