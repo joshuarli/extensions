@@ -1,6 +1,6 @@
 # Development
 
-The root package owns dependencies and scripts for the unified extension. Node.js runs the build script; pnpm manages JavaScript dependencies and the lockfile. Supported Node.js versions are 22.12 through 22.x, 24.x, and 26 or newer.
+The root package owns dependencies and scripts for the unified extension. Node.js runs the build script; pnpm manages JavaScript dependencies and the lockfile. Supported Node.js versions are 22.12 through 22.x, 24.x, and 26 or newer. The `check` CI jobs run the fleet-owned Node 26.14.0 locked in `.github/tools.lock.json`, in an Alpine userspace; the `installed-browser` job still uses upstream Node 22 until the Hydrogen browser gate qualifies.
 
 ## Setup and commands
 
