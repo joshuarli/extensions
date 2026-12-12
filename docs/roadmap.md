@@ -59,6 +59,10 @@ The existing [TODO.md](../TODO.md) remains the deferred ticket queue; this campa
   is pre-integration review, not R8 qualification. Reconcile its provenance,
   archive-work and unresolved-resource findings against the integrated code;
   R8's remaining measurement and hostile-input gates remain open.
+- **Owner hold (2026-12-11):** do not retry live browser or bzip qualification
+  until Threadripper is connected. It has the existing Hydrogen prebuilt and
+  supports KVM. Reconcile the archive and its sidecars then; host or KVM proof
+  alone does not satisfy the Cloud acceptance gates.
 - Resume: use the campaign branch. Carry on with the core, offline acquisition
   and independent ready slices while the browser gate is parked. Integrate only
   accepted changes, then run the real bzip pilot when its gates are qualified.
