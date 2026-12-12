@@ -43,17 +43,23 @@ jobs:
           tar -xzf "$pnpm_dir/pnpm.tgz" -C "$pnpm_dir" --strip-components=1
           chmod 0755 "$pnpm_dir/bin/pnpm.cjs"
           ln -s pnpm.cjs "$pnpm_dir/bin/pnpm"
+          # BusyBox unzip -t does not emit the independent Info-ZIP oracle's output.
+          docker build --tag extensions-node-ci:local - <<'DOCKERFILE'
+          FROM docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+          RUN apk add --no-cache unzip=6.0-r16 && unzip -v | grep -F Info-ZIP
+          DOCKERFILE
           docker run --rm --user "$(id -u):$(id -g)" --cap-drop=ALL --security-opt=no-new-privileges \
             --env CI=true --env HOME=/tmp/node-ci-home \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/src" \
             --mount "type=bind,src=$node_bin,dst=/usr/local/bin/node,readonly" \
             --mount "type=bind,src=$pnpm_dir,dst=/opt/pnpm,readonly" \
-            --workdir /src docker.io/library/alpine@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 \
+            --workdir /src extensions-node-ci:local \
             sh -ec '
               export PATH="/opt/pnpm/bin:$PATH"
               mkdir -p "$HOME"
               node -e "const p = require(\"./.github/tools.lock.json\").tools.node; if (process.version !== \"v\" + p.version || process.execPath !== \"/usr/local/bin/node\") process.exit(1); console.log(process.version, process.arch, process.execPath)"
               test "$(pnpm --version)" = 11.0.2
+              unzip -v | grep -F Info-ZIP
               pnpm install --frozen-lockfile
               pnpm run check
               pnpm run lint
