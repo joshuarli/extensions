@@ -157,6 +157,23 @@ describe("polyglot archive", () => {
     expect(storedMetadata).toMatchObject({ prefixLength: archive.prefixLength });
   });
 
+  it("picks a wrapper that stays clean at its own file-absolute offsets", () => {
+    const pageHtml = `<!DOCTYPE html><html><head><title>t</title></head><body>${"x".repeat(4_074_038)}</body></html>`;
+    const archive = buildPolyglot({
+      pageHtml,
+      loaderSource: "/*loader*/",
+      resources: [{ name: "resources/0.bin", mime: "application/octet-stream", data: new Uint8Array([0]) }],
+      sourceUrl: "https://example.com/",
+      capturedAtMs: 1_700_000_000_000,
+      unresolved: [],
+    });
+    expect(archive.metadata.prefixLength).toBe(archive.prefixLength);
+    const directory = readStoredArchive(archive.fileBytes);
+    expect(extractStoredEntry(directory, "resources/0.bin")).toEqual(new Uint8Array([0]));
+    const storedMetadata: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")));
+    expect(storedMetadata).toMatchObject({ prefixLength: archive.prefixLength });
+  });
+
   it("keeps the html prefix renderable and resource bytes out of it", () => {
     const archive = build(),
       prefixText = textDecoder.decode(archive.fileBytes.subarray(0, archive.prefixLength));

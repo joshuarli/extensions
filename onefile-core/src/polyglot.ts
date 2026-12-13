@@ -168,18 +168,15 @@ export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
       injectMetadataSlot(injectLoaderSlot(request.pageHtml), embeddedIndex(request)),
       request.loaderSource,
     );
-  let archiveStartOffset = 0,
-    prefixLengthGuess = 0;
-  for (let attempt = 0; attempt < zipWrappers.length + 2; attempt++) {
-    const metadataBytes = textEncoder.encode(JSON.stringify({ ...baseMetadata, prefixLength: prefixLengthGuess })),
+  for (const wrapper of zipWrappers) {
+    const prefixBytes = textEncoder.encode(`${pageWithSlots}${wrapper.open}`),
+      prefixLength = prefixBytes.length,
+      metadataBytes = textEncoder.encode(JSON.stringify({ ...baseMetadata, prefixLength })),
       zipBytes = buildStoredZip({
         files: [...resourceFiles, { name: "metadata.json", data: metadataBytes, modifiedMs: request.capturedAtMs }],
-        archiveStartOffset,
-      }),
-      wrapper = selectZipWrapper(zipBytes);
-    if (!wrapper) throw new Error("No HTML wrapper hides this archive without breaking parsing.");
-    const prefixBytes = textEncoder.encode(`${pageWithSlots}${wrapper.open}`);
-    if (prefixBytes.length === archiveStartOffset && prefixLengthGuess === prefixBytes.length) {
+        archiveStartOffset: prefixLength,
+      });
+    if (wrapper.forbidden.every((pattern) => !containsAsciiInsensitive(zipBytes, pattern))) {
       const withPrefix = new Uint8Array(prefixBytes.length + zipBytes.length);
       withPrefix.set(prefixBytes, 0);
       withPrefix.set(zipBytes, prefixBytes.length);
@@ -192,10 +189,8 @@ export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
         metadata: { ...baseMetadata, prefixLength: prefixBytes.length },
       };
     }
-    archiveStartOffset = prefixBytes.length;
-    prefixLengthGuess = prefixBytes.length;
   }
-  throw new Error("Archive offsets did not converge on a parse-safe wrapper.");
+  throw new Error("No HTML wrapper hides this archive without breaking parsing.");
 }
 
 const payloadLineWidth = 76;

@@ -48,15 +48,6 @@ Next: 49
 - **Fix with:** durable-state
 - **Effort:** M
 
-### EXT-46 · P3 · buildPolyglot wrapper choice oscillates on resource-heavy pages
-
-- **Area:** Onefile / archive build
-- **Where:** onefile-core/src/polyglot.ts (buildPolyglot, selectZipWrapper)
-- **Problem:** Building a Onefile archive from `Sentry/Kubernetes： Aligning memory requests and limits in SAAS ｜ Vanguard (2_9_2026 2：01：31 PM).html` with 1,825 embedded images failed with stock `buildPolyglot` because wrapper selection and `archiveStartOffset` did not converge. The 2026-11-29 roundtrip pass succeeded only with a padded-prefix forced-wrapper fallback.
-- **Recommendation:** Reproduce from that source, choose a wrapper that cannot occur in the ZIP bytes before iterating on prefix length, and add a regression test covering a resource-heavy page.
-- **Fix with:** none
-- **Effort:** M
-
 ### EXT-48 · P3 · Release-year crawl may miss films the release index never lists
 
 - **Area:** Letterboxd archive / coverage
