@@ -65,6 +65,7 @@ Next: 50
 - **Recommendation:** Split each source core into a browser-safe package (request recipes, parsing, merge, mapping to an ingest item with provenance and a dedup key) behind a storage interface, and keep filesystem, SQLite, rendering, and CDP in the CLI host. Prove it by bundling the X core into the suite worker with no node: imports. Start with X, then ChatGPT.
 - **Fix with:** api-surface-and-module-boundaries
 - **Effort:** M
+- **Blocked by:** owner: start Tansu roadmap phase 6 (ingestion)
 
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
 
