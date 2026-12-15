@@ -5,7 +5,7 @@ Next: 50
 
 - **Area:** Needs owner · authorize a live bctl run with everyday Helium closed and define the unattended interval
 - **Where:** x-archive-cli/src/backend.ts, x-archive-cli/src/deps.ts, ~/repos/bctl (graphical profile login and CDP gateway); docs/EXT-1-bctl-qualification.md
-- **Problem:** A complete `x download self --backend=bctl` run passed on 2026-11-17 with bctl release-2b858053: the test account signed in headed to the shared shadowdriver-ig guest profile, persisted across a headless restart, and exported bookmarks (folder query not captured) and likes (complete). Unattended reliability and a run with everyday Helium closed remain unproven. See the qualification record. 2026-11-21 re-check: the bctl seam and its planning/cache tests are intact and no offline defect reproduces; closing needs owner-performed real-account acceptance recorded in docs/EXT-1-bctl-qualification.md.
+- **Problem:** A live `dl x download self --backend=bctl` pilot passed on 2026-11-17 with bctl release-2b858053. The test account signed in to the shared `shadowdriver-ig` guest profile in headed mode, persisted across a headless restart, and exported bookmarks with the folder query unavailable and a complete likes scan. A run with everyday Helium closed and an owner-defined unattended interval remain unproven.
 - **Recommendation:** Qualify the repaired browser and actual X login page first, then have the owner sign into the dedicated xarchive guest profile, flush/restart it, and run the real archive through bctl with everyday Helium closed. Reuse the existing 30-day captured-credential cache; keep GraphQL/media host-HTTPS and the no-extension path. Record a complete run and an unattended interval honestly; a short pilot does not establish overnight acceptance.
 - **Fix with:** none
 - **Effort:** M
@@ -13,8 +13,8 @@ Next: 50
 ### EXT-25 · P1 · Publish a versioned, restorable extension release
 
 - **Area:** Release / operations
-- **Where:** .github/workflows/ci.yml:18-71; extension-suite/src/identity.ts:3; README.md:17-23
-- **Problem:** The shipped version is a literal in source, no workflow packages or retains dist/extension-suite, and README.md tells users to obtain a folder from a person; a bad release cannot be identified or restored without rebuilding an old commit.
+- **Where:** .github/workflows/ci.yml:66-89; extension-suite/src/identity.ts:2; README.md:47-55
+- **Problem:** The suite version is hardcoded. CI builds the production bundle for installed-extension checks and uploads browser failure reports. It does not publish or retain the bundle as a release artifact. The README tells users to obtain a built folder from the person who supplied the extension, leaving no documented way to identify or restore a prior release.
 - **Recommendation:** Stamp the release tag into the generated identity module, build and retain each published folder with its tag and commit, and document the restore path.
 - **Fix with:** none
 - **Effort:** M
@@ -23,8 +23,8 @@ Next: 50
 ### EXT-26 · P1 · Remove real X discovery finds from the public repository
 
 - **Area:** X discovery / privacy
-- **Where:** docs/x-discover/movies/finds.jsonl:1-17; docs/x-discover/README.md:15,32; TODO.md:36
-- **Problem:** The committed ledger exposes 17 real third-party handles, author IDs, tweet IDs, post text, resource links and follow timestamps; the README calls it the durable record and normal track and follow runs append more.
+- **Where:** docs/x-discover/movies/finds.jsonl:1-4; docs/x-discover/README.md:15-19; x-discovery-core/projects/movies.json:26; x-discovery-cli/src/run.ts:239,278; x-discovery-cli/src/follow.ts:31,73
+- **Problem:** The public repository tracks four X discovery records with third-party handles, IDs and source URLs, plus links and follow metadata where present. The movies project and its guide still point to that file as the durable ledger. Default `track` runs append records there and `follow` updates their state.
 - **Recommendation:** Replace it with synthetic fixtures, ignore real ledgers, move the durable record to local state, and get the owner's decision on a history purge.
 - **Fix with:** none
 - **Effort:** M
@@ -33,17 +33,17 @@ Next: 50
 ### EXT-30 · P2 · Credentialed media fetches accept URLs from archived data
 
 - **Area:** X / Instagram archive / security
-- **Where:** x-archive-cli/src/media.ts:77-81; lib/x-session.ts:61-66; x-archive-core/src/media.ts:69-95; instagram-client-core/src/client.ts:424-430
-- **Problem:** Media URLs come from archived posts and manifests and are fetched with the full cookie header and no host allowlist; an attacker-controlled URL would exfiltrate the session. Parked: no reachable attacker-controlled URL source was proven, and an allowlist could drop legitimate CDN hosts. Unblock by proving a live X or Instagram response can supply an off-host media URL, then enumerate the exact host set.
-- **Recommendation:** Allowlist media hosts before attaching cookies, record rejected URLs as failures, and prove a reachable input source with a fixture first.
+- **Where:** x-archive-core/src/media.ts:100-114; x-archive-cli/src/media.ts:78-81; lib/x-session.ts:74-78; instagram-client-core/src/client.ts:313-316,619-625; instagram-client-core/src/session.ts:29-44
+- **Problem:** The X and Instagram media fetchers attach session headers without validating the destination host. The set of legitimate media hosts and whether live responses can supply off-host URLs remain unproven.
+- **Recommendation:** Determine which media hosts require session headers, limit credentialed requests to those hosts, and record rejected destinations as failures.
 - **Fix with:** security
 - **Effort:** S
 
 ### EXT-41 · P3 · ChatGPT archive completeness is sticky and early stop checks one page
 
 - **Area:** ChatGPT archive / durable state
-- **Where:** chatgpt-archive-cli/src/download.ts:102-105,200-208; chatgpt-archive-core/src/index.ts:84
-- **Problem:** complete is never reset and listScope stops when the first page is fully covered, so a chat updated later outside that page can stay unarchived. Parked: the live ordering sequence that produces this is unproven. Unblock with a fixture that marks the scope complete, then adds an unarchived chat outside the first page and shows it missing from a later export.
+- **Where:** chatgpt-archive-cli/src/download.ts:89-108,200-208; chatgpt-archive-core/src/index.ts:84; chatgpt-archive-cli/test/parity.test.ts:43
+- **Problem:** Once a scope is marked `complete`, later runs retain that flag and stop at the first page whose chats are all covered. The request uses `order=updated`, but coverage on one page cannot establish that later pages are covered. A live ordering sequence that leaves an unseen or outdated chat after the stopping point remains unproven.
 - **Recommendation:** Require a full enumeration before marking or keeping complete, and clear complete on partial or stopped runs; prove the ordering case with a fixture.
 - **Fix with:** durable-state
 - **Effort:** M
@@ -57,12 +57,12 @@ Next: 50
 - **Fix with:** none
 - **Effort:** M
 
-### EXT-49 · P3 · Source cores cannot run in a browser worker
+### EXT-49 · P3 · Source clients need a browser-worker transport for ingestion
 
 - **Area:** X / ChatGPT archive / architecture
-- **Where:** x-archive-core/src/render.ts:1-2; lib/assets.ts:1-3; lib/archive-lock.ts:1-2; lib/profile-browser.ts:1-4; x-client-core/src/client.ts; x-archive-core/src/parser.ts; x-archive-core/src/merge.ts; chatgpt-archive-core/src
-- **Problem:** Request recipes, parsing, and merging are pure, but the cores pull in node:fs, node:sqlite, and node:child_process through rendering, asset storage, locking, and the CDP profile browser. Tansu's ingestion design runs browser connectors inside extension-suite: they fetch with the user's session on chrome.alarms and upload item batches to a server that owns the cursor. That host cannot load these modules, so every source would be reimplemented for the extension.
-- **Recommendation:** Split each source core into a browser-safe package (request recipes, parsing, merge, mapping to an ingest item with provenance and a dedup key) behind a storage interface, and keep filesystem, SQLite, rendering, and CDP in the CLI host. Prove it by bundling the X core into the suite worker with no node: imports. Start with X, then ChatGPT.
+- **Where:** x-client-core/src/client.ts:1; x-client-core/src/recipe.ts; x-archive-core/src/parser.ts; x-archive-core/src/merge.ts; x-archive-core/src/render.ts:1-2; chatgpt-client-core/src/client.ts:1-12; chatgpt-client-core/src/browser.ts:1; chatgpt-archive-core/src/index.ts:41
+- **Problem:** The X and ChatGPT client entry points pull in Playwright/CDP. X parsing and merging are already separate from the Node renderer, and the ChatGPT archive core already accepts an injected transport. The planned Tansu ingestion connectors need worker-compatible session calls and item mapping so the suite can fetch on `chrome.alarms` and upload batches while the server owns the cursor.
+- **Recommendation:** Reuse the existing recipes, parsers and merge logic with a worker-compatible client transport. Add item mapping with provenance and a deduplication key at the ingestion boundary. Verify that the X connector bundles into the suite worker without Playwright or `node:` imports, then apply the same boundary to the ChatGPT connector.
 - **Fix with:** api-surface-and-module-boundaries
 - **Effort:** M
 - **Blocked by:** owner: start Tansu roadmap phase 6 (ingestion)
@@ -70,9 +70,9 @@ Next: 50
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
 
 - **Area:** Service integration
-- **Where:** x-archive-core/test/api.test.ts; extension-youtube-transcript/test/http.test.ts; extension-youtube-transcript/test/integration.test.ts
-- **Problem:** Service tests use fixtures or mocks, leaving compatibility with live X and YouTube endpoints unverified.
-- **Recommendation:** Define and run an owner-authorized live qualification using suitable accounts and retain no credentials or personal data in fixtures.
+- **Where:** x-archive-core/test/api.test.ts; extension-youtube-transcript/test/http.test.ts; extension-youtube-transcript/test/integration.test.ts:726; docs/EXT-1-bctl-qualification.md:70-99
+- **Problem:** Automated service tests use fixtures or mocks. The EXT-1 pilot provides live evidence for X likes and bookmarks without the folder query. Live evidence for the remaining X operations and YouTube transcript compatibility is still missing.
+- **Recommendation:** Define and run an owner-authorized live qualification for the remaining X operations and YouTube transcripts using suitable accounts. Retain no credentials or personal data in fixtures.
 - **Fix with:** none
 - **Effort:** M
 
