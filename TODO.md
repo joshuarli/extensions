@@ -1,5 +1,5 @@
 Prefix: EXT
-Next: 49
+Next: 50
 
 ### EXT-1 · P1 · Run the X archive CLI inside a bctl appliance instead of everyday Helium
 
@@ -55,6 +55,15 @@ Next: 49
 - **Problem:** `films --all` only reaches films through the earliest-release index for each year. The legacy May 2026 crawl (160,831 films with at least 200 ratings, gathered from Letterboxd's by-year lists) gives a slug list to check coverage against. On 2026-12-05, with 2020-2026 finished, 621 legacy films from 2020-2025 were missing from letterboxd.sqlite by slug. 343 of them matched by TMDB ID because Letterboxd renamed the slug (the-good-boy-2025 is now heel-2025). About 278 remain, e.g. heathers-the-musical with 46k ratings. Whether those have an earliest release in a year not yet crawled, or never appear in the release index, is unproven until the crawl finishes. If the index skips them, the archive silently lacks well-known films.
 - **Recommendation:** After `films --all` completes, list legacy films absent from films by slug, TMDB ID and IMDb ID, and spot-check a few on letterboxd.com to see why the index skips them. If real films are missing, add a fetch-by-slug mode to the CLI that reads a slug list through the existing readFilm path and saves the films.
 - **Fix with:** none
+- **Effort:** M
+
+### EXT-49 · P3 · Source cores cannot run in a browser worker
+
+- **Area:** X / ChatGPT archive / architecture
+- **Where:** x-archive-core/src/render.ts:1-2; lib/assets.ts:1-3; lib/archive-lock.ts:1-2; lib/profile-browser.ts:1-4; x-client-core/src/client.ts; x-archive-core/src/parser.ts; x-archive-core/src/merge.ts; chatgpt-archive-core/src
+- **Problem:** Request recipes, parsing, and merging are pure, but the cores pull in node:fs, node:sqlite, and node:child_process through rendering, asset storage, locking, and the CDP profile browser. Tansu's ingestion design runs browser connectors inside extension-suite: they fetch with the user's session on chrome.alarms and upload item batches to a server that owns the cursor. That host cannot load these modules, so every source would be reimplemented for the extension.
+- **Recommendation:** Split each source core into a browser-safe package (request recipes, parsing, merge, mapping to an ingest item with provenance and a dedup key) behind a storage interface, and keep filesystem, SQLite, rendering, and CDP in the CLI host. Prove it by bundling the X core into the suite worker with no node: imports. Start with X, then ChatGPT.
+- **Fix with:** api-surface-and-module-boundaries
 - **Effort:** M
 
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
