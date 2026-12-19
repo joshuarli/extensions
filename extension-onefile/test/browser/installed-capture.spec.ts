@@ -99,14 +99,14 @@ test("installed suite captures a local page and downloads a readable polyglot ar
     expect(text).toContain('<script id="onefile-loader">');
 
     const directory = readStoredArchive(bytes);
-    const stored = JSON.parse(new TextDecoder().decode(extractStoredEntry(directory, "metadata.json"))) as {
+    const stored = JSON.parse(new TextDecoder().decode(await extractStoredEntry(directory, "metadata.json"))) as {
       sourceUrl: string;
       entries: { name: string; mime: string }[];
     };
     expect(stored.sourceUrl).toBe(fixture.url());
     const image = stored.entries.find((entry) => entry.mime === "image/png");
     if (!image) throw new Error("The installed capture did not archive the fixture image.");
-    expect(extractStoredEntry(directory, image.name)).toEqual(new Uint8Array(onePixelPng));
+    await expect(extractStoredEntry(directory, image.name)).resolves.toEqual(new Uint8Array(onePixelPng));
   } finally {
     await context?.close();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
@@ -184,9 +184,10 @@ test("installed suite archives an HN comment permalink through the real worker a
     expect(html).toContain("<title>Fixture HN</title>");
     expect(html).toContain("<i>First</i></div></article>");
     expect(html).toContain("Second");
-    const data = /<script type="application\/json" id="hn-archive">(.*?)<\/script>/su.exec(html)?.[1];
-    if (!data) throw new Error("No structured HN snapshot");
-    const archive: unknown = JSON.parse(data);
+    const encoded = /<script type="application\/json" id="hn-archive" data-encoding="deflate-base64">([A-Za-z0-9+/=]+)<\/script>/su.exec(html)?.[1];
+    if (!encoded) throw new Error("No structured HN snapshot");
+    const inflated = await new Response(new Blob([Buffer.from(encoded, "base64")]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+    const archive: unknown = JSON.parse(inflated);
     expect(archive).toMatchObject({ rootId: 7, requestedId: 8, items: [{ id: 7 }, { id: 8 }, { id: 9 }] });
   } finally {
     await context?.close();

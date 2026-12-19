@@ -82,7 +82,7 @@ function metadata(item: HnItem): string {
   return `<small>${escape(item.by ?? "[unknown]")}${date ? ` · <time>${date}</time>` : ""} · <a href="${itemUrl(item.id)}">#${item.id}</a>${score}${item.dead ? " · [dead]" : ""}${item.deleted ? " · [deleted]" : ""}</small>`;
 }
 
-export function renderThread(archive: ThreadArchive): string {
+export async function renderThread(archive: ThreadArchive): Promise<string> {
   const byId = new Map(archive.items.map((item) => [item.id, item]));
   const root = byId.get(archive.rootId);
   if (!root) throw new Error("Archive root is missing.");
@@ -111,6 +111,15 @@ export function renderThread(archive: ThreadArchive): string {
     for (const id of [...(item.kids ?? [])].reverse()) stack.push({ id, parent: item.id, depth: next.depth + 1 });
   }
   const json = JSON.stringify(archive).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
-  output.push(`<script type="application/json" id="hn-archive">${json}</script></body></html>\n`);
+  const compressed = new Uint8Array(await new Response(
+    new Blob([new TextEncoder().encode(json)]).stream().pipeThrough(new CompressionStream("deflate-raw")),
+  ).arrayBuffer());
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let encoded = "";
+  for (let offset = 0; offset < compressed.length; offset += 3) {
+    const a = compressed[offset]!, b = compressed[offset + 1] ?? 0, c = compressed[offset + 2] ?? 0;
+    encoded += alphabet[a >> 2]! + alphabet[((a & 3) << 4) | (b >> 4)]! + (offset + 1 < compressed.length ? alphabet[((b & 15) << 2) | (c >> 6)]! : "=") + (offset + 2 < compressed.length ? alphabet[c & 63]! : "=");
+  }
+  output.push(`<script type="application/json" id="hn-archive" data-encoding="deflate-base64">${encoded}</script></body></html>\n`);
   return output.join("\n");
 }

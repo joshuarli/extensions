@@ -15,7 +15,7 @@ export async function run(options = {}) {
       mime: "image/png",
       data: new Uint8Array(4096).fill(index % 251),
     }));
-    const archive = buildPolyglot({
+    const archive = await buildPolyglot({
       pageHtml,
       loaderSource,
       resources,

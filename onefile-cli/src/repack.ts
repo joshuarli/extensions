@@ -21,7 +21,7 @@ export function repackedFilename(archivePath: string, portable: boolean): string
 
 export async function repack(options: RepackOptions): Promise<string> {
   const bytes = new Uint8Array(await readFile(options.archive)),
-    exploded = explodeArchive(bytes),
+    exploded = await explodeArchive(bytes),
     target = join(options.out, repackedFilename(options.archive, options.portable));
   if (resolve(target) === resolve(options.archive)) {
     throw new Error("The archive already has that layout; choose another --out");
@@ -34,7 +34,7 @@ export async function repack(options: RepackOptions): Promise<string> {
       capturedAtMs: exploded.metadata.capturedAtMs,
       unresolved: exploded.metadata.unresolved,
     },
-    archive = options.portable ? buildInlinePolyglot(request) : buildPolyglot(request);
+    archive = options.portable ? await buildInlinePolyglot(request) : await buildPolyglot(request);
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, archive.fileBytes);
   return target;

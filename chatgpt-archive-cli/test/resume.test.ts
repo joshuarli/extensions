@@ -79,7 +79,7 @@ describe("append-only archive and resume", () => {
     expect(splitLines(fs.files.get(RECORDS)!).map((line) => JSON.parse(line).id)).toEqual(["a", "b", "c"]);
   });
 
-  it("preserves undecodable lines and does not count them as completed", async () => {
+  it("compacts undecodable lines and does not count them as completed", async () => {
     const valid = lineFor("a", "Alpha", 100, 300);
     const fs = createMemoryFs({ [RECORDS]: `not-json\n${valid}\n` });
     const summary = await runDownload(
@@ -87,8 +87,8 @@ describe("append-only archive and resume", () => {
       { archive: createFakeArchive({ active: chats }), fs, reporter: createReporter(), now: () => NOW },
     );
     const lines = splitLines(fs.files.get(RECORDS)!);
-    expect(lines[0]).toBe("not-json");
-    expect(lines[1]).toBe(valid);
+    expect(lines).toContain(valid);
+    expect(lines).not.toContain("not-json");
     expect(summary).toMatchObject({ written: 2, skipped: 1, total: 3 });
     expect(fs.files.get(MANIFEST)).toContain('"sha256OfRecords": "' + await sha256Hex(fs.files.get(RECORDS)!) + '"');
   });

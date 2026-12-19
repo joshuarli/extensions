@@ -67,8 +67,8 @@ describe("archive assembly", () => {
   it("writes resources and records failures in the embedded zip", async () => {
     const result = await assembleCapture({ pageUrl: "https://example.com/", title: "Example", capturedAtMs: 1700000000000, pageHtml: '<html><head></head><body><img src="onefile-resource-0"><img src="onefile-resource-1"></body></html>', resources: [{ url: "https://example.com/a.png", kind: "image" }, { url: "https://example.com/missing.png", kind: "image" }], unresolved: [] }, "globalThis.loader=true;", async (url) => { if (url.includes("missing")) throw new Error("unavailable"); return { data: new Uint8Array([1, 2, 3]), mime: "image/png" }; });
     const zip = readStoredArchive(result.bytes);
-    expect(extractStoredEntry(zip, "resources/0.png")).toEqual(new Uint8Array([1, 2, 3]));
-    const metadata = JSON.parse(new TextDecoder().decode(extractStoredEntry(zip, "metadata.json"))) as { unresolved: { url: string; reason: string }[] };
+    await expect(extractStoredEntry(zip, "resources/0.png")).resolves.toEqual(new Uint8Array([1, 2, 3]));
+    const metadata = JSON.parse(new TextDecoder().decode(await extractStoredEntry(zip, "metadata.json"))) as { unresolved: { url: string; reason: string }[] };
     expect(metadata.unresolved).toEqual([{ url: "https://example.com/missing.png", reason: "unavailable" }]);
     expect(result.missingCount).toBe(1);
     expect(new TextDecoder().decode(result.bytes)).toContain("onefile-missing");
@@ -113,14 +113,14 @@ describe("archive assembly", () => {
       expect(portablePath.endsWith(".portable.html")).toBe(true);
       const portable = new Uint8Array(await readFile(portablePath));
       expect(new TextDecoder().decode(portable)).toContain('id="onefile-payload"');
-      const before = explodeArchive(original.bytes),
-        after = explodeArchive(portable);
+      const before = await explodeArchive(original.bytes),
+        after = await explodeArchive(portable);
       expect(new TextDecoder().decode(after.html)).toBe(new TextDecoder().decode(before.html));
       expect(after.files).toEqual(before.files);
       expect(after.metadata).toEqual(before.metadata);
       const appendedPath = await repack({ archive: portablePath, out: workspace, portable: false });
       expect(appendedPath).toBe(join(workspace, repackedFilename(originalPath, false)));
-      const roundTrip = explodeArchive(new Uint8Array(await readFile(appendedPath)));
+      const roundTrip = await explodeArchive(new Uint8Array(await readFile(appendedPath)));
       expect(roundTrip.files).toEqual(before.files);
       expect(roundTrip.metadata).toEqual(before.metadata);
     } finally {

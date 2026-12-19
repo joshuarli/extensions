@@ -55,7 +55,7 @@ export async function main(argv: readonly string[], fetchImpl = globalThis.fetch
   }
   try {
     const archive = await Effect.runPromise(fetchThread(options.id, fetchImpl));
-    const output = options.format === "json" ? JSON.stringify(archive, null, 2) + "\n" : renderThread(archive);
+    const output = options.format === "json" ? JSON.stringify(archive, null, 2) + "\n" : await renderThread(archive);
     if (options.out) {
       await writeArchive(options.out, output);
       process.stderr.write(options.out + "\n");

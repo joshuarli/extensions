@@ -150,15 +150,15 @@ async function main(): Promise<void> {
     return;
   }
   try {
-    const directory = readStoredArchive(ownBytes),
-      metadataBytes = extractStoredEntry(directory, metadataName),
-      metadataText = new TextDecoder().decode(metadataBytes),
-      urls = new Map<string, string>();
+    const directory = readStoredArchive(ownBytes);
+    const metadataBytes = await extractStoredEntry(directory, metadataName);
+    const metadataText = new TextDecoder().decode(metadataBytes);
     void metadataText;
+    const urls = new Map<string, string>();
     for (const entry of directory.entries) {
       if (entry.name === metadataName || !entry.name.startsWith(resourcePrefix)) continue;
       const found = index.entries.find((candidate) => candidate.name === entry.name),
-        data = extractStoredEntry(directory, entry.name);
+        data = await extractStoredEntry(directory, entry.name);
       urls.set(entry.name, URL.createObjectURL(new Blob([data.buffer as ArrayBuffer], { type: found?.mime ?? "application/octet-stream" })));
     }
     upgradeDocument(urls);

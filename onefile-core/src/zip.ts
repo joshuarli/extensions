@@ -4,6 +4,47 @@ export interface ZipInputFile {
   name: string;
   data: Uint8Array;
   modifiedMs: number;
+  mime?: string;
+}
+
+const storedMethod = 0;
+const deflateMethod = 8;
+
+const compressibleMimes = new Set([
+  "text/html",
+  "text/css",
+  "text/javascript",
+  "application/javascript",
+  "module",
+  "application/json",
+  "text/plain",
+  "text/xml",
+  "application/xml",
+  "image/svg+xml",
+  "text/x-component",
+]);
+
+export function shouldDeflate(mime: string | undefined): boolean {
+  if (mime === undefined) return false;
+  return compressibleMimes.has(mime.split(";")[0]!.trim().toLowerCase());
+}
+
+async function compressEntry(data: Uint8Array, mime: string | undefined): Promise<{ data: Uint8Array; method: number }> {
+  if (!shouldDeflate(mime) || data.length === 0) return { data, method: storedMethod };
+  const compressed = new Uint8Array(await new Response(
+    new Blob([data.slice().buffer as ArrayBuffer]).stream().pipeThrough(new CompressionStream("deflate-raw")),
+  ).arrayBuffer());
+  return compressed.length < data.length ? { data: compressed, method: deflateMethod } : { data, method: storedMethod };
+}
+
+async function decompressEntry(data: Uint8Array, expectedSize: number): Promise<Uint8Array> {
+  const inflated = new Uint8Array(await new Response(
+    new Blob([data.slice().buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
+  ).arrayBuffer());
+  if (inflated.length !== expectedSize) {
+    throw new Error("ZIP entry failed integrity check");
+  }
+  return inflated;
 }
 
 interface ZipEntry {
@@ -79,12 +120,15 @@ export function assertZipLimits(
   if (cursor + 22 > maxUint32) throw new Error("ZIP end record exceeds the 32-bit offset range");
 }
 
-export function buildStoredZip(request: ZipBuildRequest): Uint8Array {
+export async function buildStoredZip(request: ZipBuildRequest): Promise<Uint8Array> {
   const { files, archiveStartOffset } = request;
   assertZipLimits(files, archiveStartOffset);
-  const encoded = files.map((file) => ({ ...file, nameBytes: textEncoder.encode(file.name) })),
-    headerSize = encoded.reduce((sum, file) => sum + 30 + file.nameBytes.length, 0),
-    dataSize = encoded.reduce((sum, file) => sum + file.data.length, 0),
+  const encoded = await Promise.all(files.map(async (file) => {
+    const compressed = await compressEntry(file.data, file.mime);
+    return { ...file, nameBytes: textEncoder.encode(file.name), compressedData: compressed.data, method: compressed.method };
+  }));
+  const headerSize = encoded.reduce((sum, file) => sum + 30 + file.nameBytes.length, 0),
+    dataSize = encoded.reduce((sum, file) => sum + file.compressedData.length, 0),
     centralSize = encoded.reduce((sum, file) => sum + 46 + file.nameBytes.length, 0),
     total = headerSize + dataSize + centralSize + 22,
     bytes = new Uint8Array(total),
@@ -98,17 +142,17 @@ export function buildStoredZip(request: ZipBuildRequest): Uint8Array {
     writeU32(view, cursor, localHeaderSignature);
     writeU16(view, cursor + 4, 20);
     writeU16(view, cursor + 6, needsUtf8 ? utf8Flag : 0);
-    writeU16(view, cursor + 8, 0);
+    writeU16(view, cursor + 8, file.method);
     writeU16(view, cursor + 10, time);
     writeU16(view, cursor + 12, date);
     writeU32(view, cursor + 14, crc32(file.data));
-    writeU32(view, cursor + 18, file.data.length);
+    writeU32(view, cursor + 18, file.compressedData.length);
     writeU32(view, cursor + 22, file.data.length);
     writeU16(view, cursor + 26, file.nameBytes.length);
     writeU16(view, cursor + 28, 0);
     bytes.set(file.nameBytes, cursor + 30);
-    bytes.set(file.data, cursor + 30 + file.nameBytes.length);
-    cursor += 30 + file.nameBytes.length + file.data.length;
+    bytes.set(file.compressedData, cursor + 30 + file.nameBytes.length);
+    cursor += 30 + file.nameBytes.length + file.compressedData.length;
   }
   const centralStart = archiveStartOffset + cursor;
   encoded.forEach((file, index) => {
@@ -119,11 +163,11 @@ export function buildStoredZip(request: ZipBuildRequest): Uint8Array {
     writeU16(view, cursor + 4, 20);
     writeU16(view, cursor + 6, 20);
     writeU16(view, cursor + 8, needsUtf8 ? utf8Flag : 0);
-    writeU16(view, cursor + 10, 0);
+    writeU16(view, cursor + 10, file.method);
     writeU16(view, cursor + 12, time);
     writeU16(view, cursor + 14, date);
     writeU32(view, cursor + 16, crc32(file.data));
-    writeU32(view, cursor + 20, file.data.length);
+    writeU32(view, cursor + 20, file.compressedData.length);
     writeU32(view, cursor + 24, file.data.length);
     writeU16(view, cursor + 28, file.nameBytes.length);
     writeU16(view, cursor + 30, 0);
@@ -192,10 +236,12 @@ export function readStoredArchive(fileBytes: Uint8Array): ZipCentralDirectory {
   return { entries, centralStart, fileBytes };
 }
 
-export function extractStoredEntry(directory: ZipCentralDirectory, name: string): Uint8Array {
+export async function extractStoredEntry(directory: ZipCentralDirectory, name: string): Promise<Uint8Array> {
   const entry = directory.entries.find((candidate) => candidate.name === name);
   if (!entry) throw new Error(`ZIP entry ${name} not found`);
-  if (entry.method !== 0) throw new Error(`ZIP entry ${name} uses unsupported method ${entry.method}`);
+  if (entry.method !== storedMethod && entry.method !== deflateMethod) {
+    throw new Error(`ZIP entry ${name} uses unsupported method ${entry.method}`);
+  }
   const view = new DataView(
     directory.fileBytes.buffer,
     directory.fileBytes.byteOffset,
@@ -208,8 +254,14 @@ export function extractStoredEntry(directory: ZipCentralDirectory, name: string)
     extraLength = view.getUint16(entry.dataStart + 28, true),
     dataStart = entry.dataStart + 30 + nameLength + extraLength,
     data = directory.fileBytes.subarray(dataStart, dataStart + entry.compressedSize);
-  if (data.length !== entry.uncompressedSize || crc32(data) !== entry.crc) {
+  if (data.length !== entry.compressedSize) {
     throw new Error(`ZIP entry ${name} failed integrity check`);
   }
-  return data.slice();
+  const decompressed = entry.method === deflateMethod
+    ? await decompressEntry(data, entry.uncompressedSize)
+    : data.slice();
+  if (crc32(decompressed) !== entry.crc) {
+    throw new Error(`ZIP entry ${name} failed integrity check`);
+  }
+  return decompressed;
 }

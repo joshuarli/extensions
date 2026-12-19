@@ -44,7 +44,7 @@ describe("polyglot archive", () => {
   const imageBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
   const unresolved = [{ url: "https://example.com/missing.png", reason: "HTTP 404" }];
 
-  function build(missing: PolyglotUnresolved[] = unresolved) {
+  async function build(missing: PolyglotUnresolved[] = unresolved) {
     return buildPolyglot({
       pageHtml: samplePage,
       loaderSource: "globalThis.onefileProbe = true;",
@@ -55,11 +55,11 @@ describe("polyglot archive", () => {
     });
   }
 
-  it("parses through the appended zip with file-absolute offsets", () => {
-    const archive = build(),
+  it("parses through the appended zip with file-absolute offsets", async () => {
+    const archive = await build(),
       directory = readStoredArchive(archive.fileBytes);
     expect(directory.entries.map((entry) => entry.name)).toEqual(["resources/0.png", "metadata.json"]);
-    expect(extractStoredEntry(directory, "resources/0.png")).toEqual(imageBytes);
+    await expect(extractStoredEntry(directory, "resources/0.png")).resolves.toEqual(imageBytes);
     const expected = {
       generator: "extension-onefile",
       layout: "appended",
@@ -69,18 +69,18 @@ describe("polyglot archive", () => {
       entries: [{ name: "resources/0.png", mime: "image/png", size: 7, crc32: 3348211467 }],
       unresolved,
     };
-    const storedMetadata: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")));
+    const storedMetadata: unknown = JSON.parse(textDecoder.decode(await extractStoredEntry(directory, "metadata.json")));
     expect(storedMetadata).toEqual(expected);
     expect(archive.metadata).toEqual(expected);
     expect(textDecoder.decode(archive.fileBytes.subarray(-3))).toBe("-->");
   });
 
-  it("embeds a bounded unresolved sample and preserves the full archive index", () => {
+  it("embeds a bounded unresolved sample and preserves the full archive index", async () => {
     const missing = Array.from({ length: 26 }, (_, index) => ({
       url: `https://example.com/missing-${index}.png`,
       reason: "HTTP 404",
     }));
-    const archive = build(missing);
+    const archive = await build(missing);
     const prefixText = textDecoder.decode(archive.fileBytes.subarray(0, archive.prefixLength));
     const match = /<script id="onefile-metadata" type="application\/json">([^]*?)<\/script>/.exec(prefixText);
     expect(match).not.toBeNull();
@@ -93,7 +93,7 @@ describe("polyglot archive", () => {
       entries: [{ name: "resources/0.png", mime: "image/png" }],
     });
     const directory = readStoredArchive(archive.fileBytes);
-    const storedMetadata: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")));
+    const storedMetadata: unknown = JSON.parse(textDecoder.decode(await extractStoredEntry(directory, "metadata.json")));
     expect(storedMetadata).toMatchObject({ unresolved: missing });
   });
 
@@ -105,24 +105,24 @@ describe("polyglot archive", () => {
     expect(containsAsciiInsensitive(new TextEncoder().encode("x </SCRIPT> y"), "</script")).toBe(true);
   });
 
-  it("reports no wrapper when every candidate is forbidden by the bytes", () => {
+  it("reports no wrapper when every candidate is forbidden by the bytes", async () => {
     const forbidden = new TextEncoder().encode(
       "<!-- --> --!> </script> </style> </noframes> </noembed> </iframe>",
     );
     expect(selectZipWrapper(forbidden)).toBeNull();
-    expect(() => buildPolyglot({
+    await expect(buildPolyglot({
       pageHtml: samplePage,
       loaderSource: "/*loader*/",
       resources: [{ name: "resources/0.bin", mime: "application/octet-stream", data: forbidden }],
       sourceUrl: "https://example.com/",
       capturedAtMs: 1_700_000_000_000,
       unresolved: [],
-    })).toThrow("No HTML wrapper hides this archive without breaking parsing.");
+    })).rejects.toThrow("No HTML wrapper hides this archive without breaking parsing.");
   });
 
-  it("falls back past the comment wrapper when resource bytes close it", () => {
+  it("falls back past the comment wrapper when resource bytes close it", async () => {
     const hostileBytes = new TextEncoder().encode("-->"),
-      archive = buildPolyglot({
+      archive = await buildPolyglot({
         pageHtml: samplePage,
         loaderSource: "/*loader*/",
         resources: [{ name: "resources/0.bin", mime: "application/octet-stream", data: hostileBytes }],
@@ -136,10 +136,10 @@ describe("polyglot archive", () => {
     expect(prefixText.endsWith('<script type="onefile-data">')).toBe(true);
   });
 
-  it("converges on file-absolute offsets when a large prefix forces a later wrapper", () => {
+  it("converges on file-absolute offsets when a large prefix forces a later wrapper", async () => {
     const largePage = `${samplePage}${"x".repeat(120_000)}`;
     const hostileBytes = new TextEncoder().encode("--> </script> </style> </noframes>");
-    const archive = buildPolyglot({
+    const archive = await buildPolyglot({
       pageHtml: largePage,
       loaderSource: "/*loader*/",
       resources: [{ name: "resources/0.bin", mime: "application/octet-stream", data: hostileBytes }],
@@ -152,14 +152,14 @@ describe("polyglot archive", () => {
     expect(archive.metadata.prefixLength).toBe(archive.prefixLength);
     expect(archive.prefixLength).toBeGreaterThan(120_000);
     const directory = readStoredArchive(archive.fileBytes);
-    expect(extractStoredEntry(directory, "resources/0.bin")).toEqual(hostileBytes);
-    const storedMetadata: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")));
+    await expect(extractStoredEntry(directory, "resources/0.bin")).resolves.toEqual(hostileBytes);
+    const storedMetadata: unknown = JSON.parse(textDecoder.decode(await extractStoredEntry(directory, "metadata.json")));
     expect(storedMetadata).toMatchObject({ prefixLength: archive.prefixLength });
   });
 
-  it("picks a wrapper that stays clean at its own file-absolute offsets", () => {
+  it("picks a wrapper that stays clean at its own file-absolute offsets", async () => {
     const pageHtml = `<!DOCTYPE html><html><head><title>t</title></head><body>${"x".repeat(4_074_038)}</body></html>`;
-    const archive = buildPolyglot({
+    const archive = await buildPolyglot({
       pageHtml,
       loaderSource: "/*loader*/",
       resources: [{ name: "resources/0.bin", mime: "application/octet-stream", data: new Uint8Array([0]) }],
@@ -169,13 +169,13 @@ describe("polyglot archive", () => {
     });
     expect(archive.metadata.prefixLength).toBe(archive.prefixLength);
     const directory = readStoredArchive(archive.fileBytes);
-    expect(extractStoredEntry(directory, "resources/0.bin")).toEqual(new Uint8Array([0]));
-    const storedMetadata: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")));
+    await expect(extractStoredEntry(directory, "resources/0.bin")).resolves.toEqual(new Uint8Array([0]));
+    const storedMetadata: unknown = JSON.parse(textDecoder.decode(await extractStoredEntry(directory, "metadata.json")));
     expect(storedMetadata).toMatchObject({ prefixLength: archive.prefixLength });
   });
 
-  it("keeps the html prefix renderable and resource bytes out of it", () => {
-    const archive = build(),
+  it("keeps the html prefix renderable and resource bytes out of it", async () => {
+    const archive = await build(),
       prefixText = textDecoder.decode(archive.fileBytes.subarray(0, archive.prefixLength));
     expect(prefixText).toContain("<!DOCTYPE html>");
     expect(prefixText).toContain("globalThis.onefileProbe = true;");
@@ -188,7 +188,7 @@ describe("polyglot archive", () => {
 describe("inline archive", () => {
   const imageBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 
-  function buildInline() {
+  async function buildInline() {
     return buildInlinePolyglot({
       pageHtml: samplePage,
       loaderSource: "globalThis.onefileProbe = true;",
@@ -199,15 +199,15 @@ describe("inline archive", () => {
     });
   }
 
-  it("embeds a base64 payload that decodes to the same stored zip", () => {
-    const archive = buildInline(),
+  it("embeds a base64 payload that decodes to the same stored zip", async () => {
+    const archive = await buildInline(),
       text = textDecoder.decode(archive.fileBytes),
       match = /<script id="onefile-payload" type="application\/base64">([\s\S]*?)<\/script>/.exec(text);
     expect(match).not.toBeNull();
     const directory = readStoredArchive(decodeBase64(match?.[1] ?? ""));
     expect(directory.entries.map((entry) => entry.name)).toEqual(["resources/0.png", "metadata.json"]);
-    expect(extractStoredEntry(directory, "resources/0.png")).toEqual(imageBytes);
-    expect(JSON.parse(textDecoder.decode(extractStoredEntry(directory, "metadata.json")))).toEqual({
+    await expect(extractStoredEntry(directory, "resources/0.png")).resolves.toEqual(imageBytes);
+    expect(JSON.parse(textDecoder.decode(await extractStoredEntry(directory, "metadata.json")))).toEqual({
       generator: "extension-onefile",
       layout: "inline",
       sourceUrl: "https://example.com/",
@@ -217,8 +217,8 @@ describe("inline archive", () => {
     });
   });
 
-  it("keeps the payload out of the renderable prefix", () => {
-    const archive = buildInline(),
+  it("keeps the payload out of the renderable prefix", async () => {
+    const archive = await buildInline(),
       prefixText = textDecoder.decode(archive.fileBytes.subarray(0, archive.prefixLength));
     expect(prefixText.startsWith("<!DOCTYPE html>")).toBe(true);
     expect(prefixText.endsWith("</html>")).toBe(true);

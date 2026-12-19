@@ -168,7 +168,7 @@ async function measureOurs(page: Page, origin: string, fixture: FixtureDef, run:
     pageHtml = pageHtml.replaceAll(`onefile-resource-${index}`, name);
     zipResources.push({ name, mime: slot.mime, data: new Uint8Array(Buffer.from(slot.base64, "base64")) });
   });
-  const archive = buildPolyglot({
+  const archive = await buildPolyglot({
     pageHtml,
     loaderSource: distLoader,
     resources: zipResources,

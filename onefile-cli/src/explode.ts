@@ -24,7 +24,7 @@ function safeTarget(root: string, entryName: string): string {
 
 export async function explode(options: ExplodeOptions): Promise<string> {
   const bytes = new Uint8Array(await readFile(options.archive)),
-    exploded = explodeArchive(bytes),
+    exploded = await explodeArchive(bytes),
     name = explodedName(options.archive),
     directory = join(options.out, name),
     htmlPath = join(directory, `${name}.html`);

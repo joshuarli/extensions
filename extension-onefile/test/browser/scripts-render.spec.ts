@@ -62,7 +62,7 @@ function startArchiveServer(archiveBytes: Uint8Array): Promise<{ origin: string;
       }
       const extension = path.slice(path.lastIndexOf("."));
       response.writeHead(200, { "content-type": mimeByExtension[extension] ?? "application/octet-stream" });
-      response.end(Buffer.from(extractStoredEntry(directory, path)));
+      extractStoredEntry(directory, path).then((data) => response.end(Buffer.from(data)));
     }).listen(0, "127.0.0.1", () => {
       const address = server.address(),
         origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
@@ -118,7 +118,7 @@ test("the archive runs the page's own scripts", async ({ page }) => {
         pageHtml = pageHtml.replaceAll(`onefile-resource-${index}`, modules.find((module) => module.url === resource.url)?.name ?? "");
       }
     }
-    const archive = buildPolyglot({
+    const archive = await buildPolyglot({
       pageHtml,
       loaderSource,
       resources: modules.map((module) => ({ name: module.name, mime: module.mime, data: module.data })),

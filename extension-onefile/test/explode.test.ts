@@ -22,8 +22,8 @@ describe("explodeArchive", () => {
   it.each([
     ["appended", buildPolyglot],
     ["inline", buildInlinePolyglot],
-  ] as const)("exports renderable markup and resources from a %s archive", (_label, build) => {
-    const exploded = explodeArchive(build(request).fileBytes),
+  ] as const)("exports renderable markup and resources from a %s archive", async (_label, build) => {
+    const exploded = await explodeArchive((await build(request)).fileBytes),
       html = textDecoder.decode(exploded.html);
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
     expect(html.trimEnd().endsWith("</html>")).toBe(true);
@@ -42,7 +42,7 @@ describe("explodeArchive", () => {
     });
   });
 
-  it("rejects bytes that are neither format", () => {
-    expect(() => explodeArchive(new TextEncoder().encode("<html>plain</html>"))).toThrow();
+  it("rejects bytes that are neither format", async () => {
+    await expect(explodeArchive(new TextEncoder().encode("<html>plain</html>"))).rejects.toThrow();
   });
 });

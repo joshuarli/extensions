@@ -8,6 +8,7 @@ import type {
 import { archiveDir, readArchiveState, readRecordLines, writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
+import { compactRecords } from "./compact.ts";
 import { collectMediaJobs, downloadMediaJobs } from "./media.ts";
 import { sha256Hex, type ArchiveFs } from "./storage.ts";
 
@@ -176,6 +177,14 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
   if (signal?.aborted) stopped = true;
 
+  // Compaction must precede the manifest hash so sha256OfRecords describes
+  // the file as stored. A stopped run keeps its appended versions intact.
+  if (!stopped) {
+    const compaction = await compactRecords(fs, recordsPath, archive);
+    if (compaction.dropped > 0) {
+      reporter.update({ phase: "compact", done: compaction.kept, total: compaction.kept + compaction.dropped, note: `dropped ${compaction.dropped} superseded` });
+    }
+  }
   const content = fs.readText(recordsPath) ?? "";
   const sha256OfRecords = await sha256Hex(content);
   const finalRecords = readRecordLines(fs, recordsPath, archive);

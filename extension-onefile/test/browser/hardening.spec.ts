@@ -87,7 +87,7 @@ test("saved scripts run when the archive opens from file", async ({ page }) => {
   await page.addScriptTag({ path: captureSource });
   const payload = await captureLive(page);
   expect(payload.pageHtml).toContain("<script");
-  const archive = buildPolyglot({
+  const archive = await buildPolyglot({
       pageHtml: payload.pageHtml,
       loaderSource,
       resources: [],

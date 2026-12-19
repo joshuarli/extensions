@@ -22,8 +22,8 @@ const onePixelPng = new Uint8Array([
 const savedPage =
   '<!DOCTYPE html><html><head><title>Probe Page</title><style>p{color:green}</style></head><body><p>saved body text</p><img src="resources/0.png"></body></html>';
 
-function buildProbeArchive(): { fileBytes: Uint8Array; filePath: string } {
-  const archive = buildPolyglot({
+async function buildProbeArchive(): Promise<{ fileBytes: Uint8Array; filePath: string }> {
+  const archive = await buildPolyglot({
     pageHtml: savedPage,
     loaderSource,
     resources: [{ name: "resources/0.png", mime: "image/png", data: onePixelPng }],
@@ -38,7 +38,7 @@ function buildProbeArchive(): { fileBytes: Uint8Array; filePath: string } {
 }
 
 test("loader upgrades images when the archive serves its own bytes", async ({ page }) => {
-  const { fileBytes } = buildProbeArchive(),
+  const { fileBytes } = await buildProbeArchive(),
     externalRequests: string[] = [],
     probeReads: string[] = [];
   let server: Server | null = null;
@@ -81,7 +81,7 @@ test("loader upgrades images when the archive serves its own bytes", async ({ pa
 });
 
 test("archive opens from file with native text and no external requests", async ({ page }) => {
-  const { filePath } = buildProbeArchive(),
+  const { filePath } = await buildProbeArchive(),
     externalRequests: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith("http")) externalRequests.push(request.url());

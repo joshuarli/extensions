@@ -52,8 +52,8 @@ function stripRuntime(html: string): string {
   return result;
 }
 
-function readStoredMetadata(directory: ZipCentralDirectory): StoredMetadata {
-  const parsed: unknown = JSON.parse(textDecoder.decode(extractStoredEntry(directory, metadataName)));
+async function readStoredMetadata(directory: ZipCentralDirectory): Promise<StoredMetadata> {
+  const parsed: unknown = JSON.parse(textDecoder.decode(await extractStoredEntry(directory, metadataName)));
   if (typeof parsed !== "object" || parsed === null) throw new Error("Archive metadata is unreadable");
   return parsed as StoredMetadata;
 }
@@ -87,15 +87,17 @@ function storedMimes(stored: StoredMetadata): Map<string, string> {
   return mimes;
 }
 
-function filesFrom(directory: ZipCentralDirectory, stored: StoredMetadata): ExplodedFile[] {
+async function filesFrom(directory: ZipCentralDirectory, stored: StoredMetadata): Promise<ExplodedFile[]> {
   const mimes = storedMimes(stored);
-  return directory.entries
-    .filter((entry) => entry.name !== metadataName)
-    .map((entry) => ({
+  const files: ExplodedFile[] = [];
+  for (const entry of directory.entries.filter((candidate) => candidate.name !== metadataName)) {
+    files.push({
       name: entry.name,
       mime: mimes.get(entry.name) ?? fallbackMime,
-      data: extractStoredEntry(directory, entry.name),
-    }));
+      data: await extractStoredEntry(directory, entry.name),
+    });
+  }
+  return files;
 }
 
 function payloadOffset(stored: StoredMetadata): number {
@@ -106,26 +108,26 @@ function payloadOffset(stored: StoredMetadata): number {
   return offset;
 }
 
-function explodeAppended(fileBytes: Uint8Array): ExplodedArchive | null {
+async function explodeAppended(fileBytes: Uint8Array): Promise<ExplodedArchive | null> {
   let directory: ZipCentralDirectory;
   try {
     directory = readStoredArchive(fileBytes);
   } catch {
     return null;
   }
-  const stored = readStoredMetadata(directory),
-    offset = payloadOffset(stored),
-    markup = textDecoder.decode(fileBytes.subarray(0, offset)),
-    wrapper = wrapperOpens.find((open) => markup.endsWith(open));
+  const stored = await readStoredMetadata(directory);
+  const offset = payloadOffset(stored);
+  const markup = textDecoder.decode(fileBytes.subarray(0, offset));
+  const wrapper = wrapperOpens.find((open) => markup.endsWith(open));
   if (wrapper === undefined) throw new Error("Archive payload is not preceded by a known wrapper");
   return {
     html: textEncoder.encode(stripRuntime(markup.slice(0, -wrapper.length))),
-    files: filesFrom(directory, stored),
+    files: await filesFrom(directory, stored),
     metadata: archiveMetadata(stored),
   };
 }
 
-function explodeInline(fileBytes: Uint8Array): ExplodedArchive {
+async function explodeInline(fileBytes: Uint8Array): Promise<ExplodedArchive> {
   const text = textDecoder.decode(fileBytes),
     pattern = new RegExp(
       `<script id="${inlinePayloadElementId}" type="application/base64">([\\s\\S]*?)<\\/script>`,
@@ -133,16 +135,16 @@ function explodeInline(fileBytes: Uint8Array): ExplodedArchive {
     match = pattern.exec(text);
   if (!match) throw new Error("Archive holds neither an appended ZIP nor an inline payload");
   const directory = readStoredArchive(decodeBase64(match[1] ?? "")),
-    stored = readStoredMetadata(directory);
+    stored = await readStoredMetadata(directory);
   return {
     html: textEncoder.encode(
       stripRuntime(text.slice(0, match.index) + text.slice(match.index + match[0].length)),
     ),
-    files: filesFrom(directory, stored),
+    files: await filesFrom(directory, stored),
     metadata: archiveMetadata(stored),
   };
 }
 
-export function explodeArchive(fileBytes: Uint8Array): ExplodedArchive {
-  return explodeAppended(fileBytes) ?? explodeInline(fileBytes);
+export async function explodeArchive(fileBytes: Uint8Array): Promise<ExplodedArchive> {
+  return (await explodeAppended(fileBytes)) ?? explodeInline(fileBytes);
 }

@@ -37,7 +37,7 @@ export async function saveHackerNewsThread(
     const filename = `hn-${archive.rootId}.html`;
     await Effect.runPromise(Effect.tryPromise({
       try: async () => {
-        const bytes = new TextEncoder().encode(renderThread(archive));
+        const bytes = new TextEncoder().encode(await renderThread(archive));
         const blob = await createArchiveBlobUrl(bytes.slice().buffer, "text/html;charset=utf-8");
         try {
           await chrome.downloads.download({

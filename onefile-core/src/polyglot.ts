@@ -157,12 +157,13 @@ function archiveMetadata(
   };
 }
 
-export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
+export async function buildPolyglot(request: PolyglotRequest): Promise<PolyglotArchive> {
   const baseMetadata = archiveMetadata(request, "appended"),
     resourceFiles = request.resources.map((resource) => ({
       name: resource.name,
       data: resource.data,
       modifiedMs: request.capturedAtMs,
+      mime: resource.mime,
     })),
     pageWithSlots = fillLoaderSlot(
       injectMetadataSlot(injectLoaderSlot(request.pageHtml), embeddedIndex(request)),
@@ -172,8 +173,8 @@ export function buildPolyglot(request: PolyglotRequest): PolyglotArchive {
     const prefixBytes = textEncoder.encode(`${pageWithSlots}${wrapper.open}`),
       prefixLength = prefixBytes.length,
       metadataBytes = textEncoder.encode(JSON.stringify({ ...baseMetadata, prefixLength })),
-      zipBytes = buildStoredZip({
-        files: [...resourceFiles, { name: "metadata.json", data: metadataBytes, modifiedMs: request.capturedAtMs }],
+      zipBytes = await buildStoredZip({
+        files: [...resourceFiles, { name: "metadata.json", data: metadataBytes, modifiedMs: request.capturedAtMs, mime: "application/json" }],
         archiveStartOffset: prefixLength,
       });
     if (wrapper.forbidden.every((pattern) => !containsAsciiInsensitive(zipBytes, pattern))) {
@@ -203,16 +204,17 @@ function wrapPayload(text: string): string {
   return lines.join("\n");
 }
 
-export function buildInlinePolyglot(request: PolyglotRequest): PolyglotArchive {
+export async function buildInlinePolyglot(request: PolyglotRequest): Promise<PolyglotArchive> {
   const metadata = archiveMetadata(request, "inline"),
-    zipBytes = buildStoredZip({
+    zipBytes = await buildStoredZip({
       files: [
         ...request.resources.map((resource) => ({
           name: resource.name,
           data: resource.data,
           modifiedMs: request.capturedAtMs,
+          mime: resource.mime,
         })),
-        { name: "metadata.json", data: textEncoder.encode(JSON.stringify(metadata)), modifiedMs: request.capturedAtMs },
+        { name: "metadata.json", data: textEncoder.encode(JSON.stringify(metadata)), modifiedMs: request.capturedAtMs, mime: "application/json" },
       ],
       archiveStartOffset: 0,
     }),

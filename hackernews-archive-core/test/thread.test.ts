@@ -33,22 +33,23 @@ test("resolves comment permalinks, traverses every edge once, renders ranked nes
   assert.equal(archive.requestedId, 5);
   assert.deepEqual(archive.items.map((item) => item.id), [1, 3, 2, 4, 5]);
   assert.deepEqual(calls.sort(), [1, 2, 3, 4, 5]);
-  const html = renderThread(archive);
+  const html = await renderThread(archive);
   assert.ok(html.indexOf('id="item-3"') < html.indexOf('id="item-4"'));
   assert.ok(html.indexOf('id="item-5"') < html.indexOf('id="item-2"'));
   assert.match(html, /\[deleted\]/u);
   assert.match(html, /\[dead\]/u);
   assert.match(html, /href="https:\/\/example\.com\/\?a=1&amp;b=2"/u);
-  const json = /<script type="application\/json" id="hn-archive">(.*?)<\/script>/su.exec(html)?.[1];
-  assert.ok(json);
-  assert.deepEqual(JSON.parse(json), archive);
+  const encoded = /<script type="application\/json" id="hn-archive" data-encoding="deflate-base64">([A-Za-z0-9+/=]+)<\/script>/su.exec(html)?.[1];
+  assert.ok(encoded);
+  const inflated = await new Response(new Blob([Buffer.from(encoded, "base64")]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  assert.deepEqual(JSON.parse(inflated), archive);
 });
 
 test("archives poll options and rejects missing or inconsistent edges", async () => {
   const poll: readonly HnItem[] = [{ id: 1, type: "poll", parts: [2], kids: [3] }, { id: 2, type: "pollopt", poll: 1, score: 8 }, { id: 3, deleted: true }];
   const result = await collectThread(2, loader(poll));
   assert.equal(result.items.length, 3);
-  assert.match(renderThread(result), /Poll option/u);
+  assert.match(await renderThread(result), /Poll option/u);
   await assert.rejects(collectThread(1, loader(poll.slice(0, 2))), /missing 3/u);
   await assert.rejects(collectThread(1, loader([{ id: 1, type: "story", kids: [1] }])), /repeated/u);
   await assert.rejects(collectThread(1, loader([{ id: 1, type: "story", kids: [2] }, { id: 2, type: "comment", parent: 9 }])), /does not belong/u);
@@ -74,7 +75,7 @@ test("bounds concurrency and preserves ordering across batches", async () => {
 test("escapes executable markup, preserves text, and safely embeds hostile JSON", async () => {
   const text = '<img src=x onerror=alert(1)><script>alert(2)</script><a href="javascript:alert(3)">bad</a><a href="https://good.test" onclick="alert(4)">also bad</a>&lt;script&gt;';
   const archive = await collectThread(1, loader([{ id: 1, type: "story", title: '</script><img src=x>', url: "javascript:alert(5)", text }]));
-  const html = renderThread(archive);
+  const html = await renderThread(archive);
   assert.doesNotMatch(html, /<img|<script>alert|href="javascript:|<a href="https:\/\/good\.test"/u);
   assert.match(html, /&lt;img/u);
   assert.match(html, /default-src 'none'/u);
@@ -87,7 +88,7 @@ test("isolates malformed formatting per comment and decodes HN link entities", a
     { id: 2, type: "comment", parent: 1, text: 'first<p>second<p><pre><code>code</code></pre><i><a href="https:&#x2F;&#x2F;example.com/?x=1&amp;y=2" rel="nofollow noopener">link' },
     { id: 3, type: "comment", parent: 1, text: '</article></a></i><a href="javascript&#58;alert(1)">next' },
   ]));
-  const html = renderThread(archive);
+  const html = await renderThread(archive);
   assert.match(html, /<title>A &amp; B<\/title>/u);
   assert.match(html, /<h1>A &amp; B<\/h1>/u);
   assert.match(html, /first<p>second<\/p><p><\/p><pre><code>code<\/code><\/pre>/u);
@@ -115,7 +116,7 @@ test("walks and renders a deeply nested thread up to the item limit without recu
     ? { id, type: "story", kids: [2] }
     : { id, type: "comment", parent: id - 1, ...(id < count ? { kids: [id + 1] } : {}) });
   assert.equal(archive.items.length, count);
-  assert.equal((renderThread(archive).match(/<article id=/gu) ?? []).length, count - 1);
+  assert.equal(((await renderThread(archive)).match(/<article id=/gu) ?? []).length, count - 1);
   await assert.rejects(collectThread(1, async (id) => id === 1
     ? { id, type: "story", kids: Array.from({ length: count }, (_, i) => i + 2) }
     : { id, type: "comment", parent: 1 }), /exceeds 10000 items/u);

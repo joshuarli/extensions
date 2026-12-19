@@ -209,8 +209,8 @@ export function saveTab(
           moduleClosure.push({ url: resolved.href, data: fetchedDep.value.data, mime: fetchedDep.value.mime });
         }
       }
-      const archive = yield* Effect.try({
-        try: () => {
+      const archive = yield* Effect.tryPromise({
+        try: async () => {
           const request = {
             pageHtml,
             loaderSource,
@@ -219,7 +219,7 @@ export function saveTab(
             capturedAtMs: payload.capturedAtMs,
             unresolved,
           };
-          return deps.archiveKind === "portable" ? buildInlinePolyglot(request) : buildPolyglot(request);
+          return deps.archiveKind === "portable" ? await buildInlinePolyglot(request) : await buildPolyglot(request);
         },
         catch: (error) => new ArchiveBuildError("Could not assemble the archive bytes.", error),
       });

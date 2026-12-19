@@ -13,8 +13,8 @@ const onePixelPng = new Uint8Array([
 ]);
 
 describe("archive integrity with the system unzip binary", () => {
-  it("passes unzip -t on a generated polyglot", () => {
-    const archive = buildPolyglot({
+  it("passes unzip -t on a generated polyglot", async () => {
+    const archive = await buildPolyglot({
       pageHtml:
         '<!DOCTYPE html><html><head><title>t</title></head><body><img src="onefile-resource-0"></body></html>',
       loaderSource: "/*loader*/",
