@@ -5,7 +5,7 @@
   "bin": {
     "dl": "./cli/src/cli.ts"
   },
-  "packageManager": "pnpm@11.0.2",
+  "packageManager": "pnpm@12.21.0",
   "engines": {
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
