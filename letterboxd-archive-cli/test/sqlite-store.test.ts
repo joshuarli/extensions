@@ -70,7 +70,11 @@ describe("sqlite archive store", () => {
     const store = openArchiveStore(path);
     store.saveFilms([FILM]);
     expect(store.filmCount()).toBe(1);
-    expect(store.knownReleaseDates()).toEqual(new Map([["https://letterboxd.com/film/example-2025/", "2025-01-15"]]));
+    expect(store.knownReleaseDate("example-2025")).toBe("2025-01-15");
+    expect(store.knownReleaseDate("unknown")).toBeNull();
+    expect(store.knownReleaseDateByHref("https://letterboxd.com/film/example-2025/")).toBe("2025-01-15");
+    expect(store.knownReleaseDateByHref("https://letterboxd.com/film/unknown/")).toBeNull();
+    expect(store.knownReleaseDateByHref("https://example.com/film/example-2025/")).toBeNull();
     store.close();
 
     const database = new DatabaseSync(path, { readOnly: true });

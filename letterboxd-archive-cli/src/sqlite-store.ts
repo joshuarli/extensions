@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 
-export const ARCHIVE_SCHEMA_VERSION = 4;
+export const ARCHIVE_SCHEMA_VERSION = 5;
 
 export function archiveDatabasePath(root: string): string {
   return join(root, "letterboxd.sqlite");
@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS films (
   liked_count INTEGER,
   fetched_at INTEGER NOT NULL
 );
+CREATE UNIQUE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS films_year_rating ON films(year, rating DESC);
 CREATE TABLE IF NOT EXISTS people (
   id INTEGER PRIMARY KEY,
   path TEXT NOT NULL UNIQUE,
@@ -91,54 +94,59 @@ CREATE TABLE IF NOT EXISTS film_genres (
   genre_id INTEGER NOT NULL REFERENCES genres(id),
   position INTEGER NOT NULL,
   PRIMARY KEY (film_id, genre_id)
-);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS film_genres_by_genre ON film_genres(genre_id, film_id);
 CREATE TABLE IF NOT EXISTS film_themes (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   theme_id INTEGER NOT NULL REFERENCES themes(id),
   position INTEGER NOT NULL,
   PRIMARY KEY (film_id, theme_id)
-);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS film_themes_by_theme ON film_themes(theme_id, film_id);
 CREATE TABLE IF NOT EXISTS film_studios (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   studio_id INTEGER NOT NULL REFERENCES studios(id),
   position INTEGER NOT NULL,
   PRIMARY KEY (film_id, studio_id)
-);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS film_studios_by_studio ON film_studios(studio_id, film_id);
 CREATE TABLE IF NOT EXISTS film_countries (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   country_id INTEGER NOT NULL REFERENCES countries(id),
   position INTEGER NOT NULL,
   PRIMARY KEY (film_id, country_id)
-);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS film_countries_by_country ON film_countries(country_id, film_id);
 CREATE TABLE IF NOT EXISTS film_languages (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   language_id INTEGER NOT NULL REFERENCES languages(id),
   position INTEGER NOT NULL,
   is_primary INTEGER NOT NULL CHECK (is_primary IN (0, 1)),
   PRIMARY KEY (film_id, language_id)
-);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS film_languages_by_language ON film_languages(language_id, film_id);
 CREATE TABLE IF NOT EXISTS alternative_titles (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   position INTEGER NOT NULL,
   title TEXT NOT NULL,
   PRIMARY KEY (film_id, position)
-);
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS cast_members (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   person_id INTEGER NOT NULL REFERENCES people(id),
   position INTEGER NOT NULL,
   character_name TEXT,
   PRIMARY KEY (film_id, position)
-);
-CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id, film_id, position);
 CREATE TABLE IF NOT EXISTS crew_members (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   role_id INTEGER NOT NULL REFERENCES roles(id),
   person_id INTEGER NOT NULL REFERENCES people(id),
   position INTEGER NOT NULL,
   PRIMARY KEY (film_id, role_id, position)
-);
-CREATE INDEX IF NOT EXISTS crew_members_person ON crew_members(person_id);
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS crew_members_person ON crew_members(person_id, film_id, role_id, position);
 CREATE TABLE IF NOT EXISTS releases (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
@@ -173,6 +181,12 @@ CREATE TABLE IF NOT EXISTS scan_positions (
   last_page INTEGER NOT NULL,
   last_href TEXT NOT NULL
 );
+CREATE VIRTUAL TABLE IF NOT EXISTS films_fts USING fts5(
+  film_id UNINDEXED,
+  title,
+  original_title,
+  alt_titles
+);
 `;
 
 const CHILD_TABLES = [
@@ -188,9 +202,18 @@ const CHILD_TABLES = [
   "reviews",
 ] as const;
 
+const FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS films_fts USING fts5(
+  film_id UNINDEXED,
+  title,
+  original_title,
+  alt_titles
+)`;
+
 export interface ArchiveStore {
   saveFilms(films: readonly FilmMetadata[]): void;
-  knownReleaseDates(): Map<string, string>;
+  rebuildFts(): void;
+  knownReleaseDate(slug: string): string | null;
+  knownReleaseDateByHref(href: string): string | null;
   filmCount(): number;
   completedYears(): Set<number>;
   recordScan(year: number, month: number, filmCount: number): void;
@@ -200,61 +223,235 @@ export interface ArchiveStore {
   close(): void;
 }
 
+/** Bounded LRU: insertion-ordered Map, promoted on hit, evicting oldest. */
+class BoundedCache {
+  private readonly entries = new Map<string, number>();
+  private readonly capacity: number;
+  constructor(capacity: number) {
+    this.capacity = capacity;
+  }
+
+  get(key: string): number | undefined {
+    const value = this.entries.get(key);
+    if (value !== undefined) {
+      this.entries.delete(key);
+      this.entries.set(key, value);
+    }
+    return value;
+  }
+
+  set(key: string, value: number): void {
+    this.entries.delete(key);
+    this.entries.set(key, value);
+    if (this.entries.size > this.capacity) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+    }
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}
+
+function migrateV4ToV5(database: DatabaseSync): void {
+  const countsBefore = new Map<string, number>();
+  for (const table of [...CHILD_TABLES, "films", "people", "authors", "roles", "genres", "themes", "studios", "countries", "languages", "release_types", "scans", "scan_positions", "meta"]) {
+    const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
+    countsBefore.set(table, row?.n ?? 0);
+  }
+  database.exec("PRAGMA foreign_keys = OFF");
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    // Build v5 relation tables under staging names; films/people/taxonomies
+    // are rowid tables with identical DDL, so copy them in place instead.
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS film_genres_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        genre_id INTEGER NOT NULL REFERENCES genres(id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (film_id, genre_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS film_themes_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        theme_id INTEGER NOT NULL REFERENCES themes(id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (film_id, theme_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS film_studios_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        studio_id INTEGER NOT NULL REFERENCES studios(id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (film_id, studio_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS film_countries_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        country_id INTEGER NOT NULL REFERENCES countries(id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (film_id, country_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS film_languages_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        language_id INTEGER NOT NULL REFERENCES languages(id),
+        position INTEGER NOT NULL,
+        is_primary INTEGER NOT NULL CHECK (is_primary IN (0, 1)),
+        PRIMARY KEY (film_id, language_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS alternative_titles_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        PRIMARY KEY (film_id, position)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS cast_members_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        position INTEGER NOT NULL,
+        character_name TEXT,
+        PRIMARY KEY (film_id, position)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS crew_members_v5 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        role_id INTEGER NOT NULL REFERENCES roles(id),
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (film_id, role_id, position)
+      ) WITHOUT ROWID;
+    `);
+    for (const table of ["film_genres", "film_themes", "film_studios", "film_countries", "film_languages", "alternative_titles", "cast_members", "crew_members"]) {
+      database.exec(`INSERT INTO ${table}_v5 SELECT * FROM ${table} ORDER BY film_id`);
+    }
+    for (const table of ["film_genres", "film_themes", "film_studios", "film_countries", "film_languages", "alternative_titles", "cast_members", "crew_members"]) {
+      database.exec(`DROP TABLE ${table}`);
+    }
+    for (const table of ["film_genres", "film_themes", "film_studios", "film_countries", "film_languages", "alternative_titles", "cast_members", "crew_members"]) {
+      database.exec(`ALTER TABLE ${table}_v5 RENAME TO ${table}`);
+    }
+    database.exec(`
+      CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id, film_id, position);
+      CREATE INDEX IF NOT EXISTS crew_members_person ON crew_members(person_id, film_id, role_id, position);
+      CREATE INDEX IF NOT EXISTS film_genres_by_genre ON film_genres(genre_id, film_id);
+      CREATE INDEX IF NOT EXISTS film_themes_by_theme ON film_themes(theme_id, film_id);
+      CREATE INDEX IF NOT EXISTS film_studios_by_studio ON film_studios(studio_id, film_id);
+      CREATE INDEX IF NOT EXISTS film_countries_by_country ON film_countries(country_id, film_id);
+      CREATE INDEX IF NOT EXISTS film_languages_by_language ON film_languages(language_id, film_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS films_year_rating ON films(year, rating DESC);
+      CREATE VIRTUAL TABLE IF NOT EXISTS films_fts USING fts5(
+        film_id UNINDEXED,
+        title,
+        original_title,
+        alt_titles
+      );
+    `);
+    database.exec(`
+      INSERT INTO films_fts(film_id, title, original_title, alt_titles)
+      SELECT f.id, f.title, COALESCE(f.original_title, ''),
+        COALESCE((SELECT group_concat(title, ' ') FROM alternative_titles WHERE film_id = f.id), '')
+      FROM films f;
+    `);
+    for (const [table, before] of countsBefore) {
+      const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
+      if (row?.n !== before) throw new Error(`Migration changed row count for ${table}: ${before} -> ${row?.n}`);
+    }
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  } finally {
+    database.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
 export function openArchiveStore(path: string): ArchiveStore {
   const database = new DatabaseSync(path);
   database.exec("PRAGMA journal_mode = WAL");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec("PRAGMA busy_timeout = 5000");
   database.exec("PRAGMA synchronous = NORMAL");
-  database.exec(SCHEMA);
-  const version = database.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
-  if (version === undefined) {
+  database.exec("PRAGMA wal_autocheckpoint = 1000");
+  const metaExists = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get() !== undefined;
+  if (!metaExists) {
+    database.exec(SCHEMA);
     database.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(String(ARCHIVE_SCHEMA_VERSION));
-  } else if (version.value !== String(ARCHIVE_SCHEMA_VERSION)) {
-    database.close();
-    throw new Error("Letterboxd archive at " + path + " has schema version " + version.value
-      + "; this build writes version " + ARCHIVE_SCHEMA_VERSION + ". Move it aside or export what you need first.");
+  } else {
+    const versionRow = database.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
+    if (versionRow === undefined) {
+      database.exec(SCHEMA);
+      database.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(String(ARCHIVE_SCHEMA_VERSION));
+    } else if (versionRow.value === "4") {
+      migrateV4ToV5(database);
+    } else if (versionRow.value !== String(ARCHIVE_SCHEMA_VERSION)) {
+      database.close();
+      throw new Error("Letterboxd archive at " + path + " has schema version " + versionRow.value
+        + "; this build writes version " + ARCHIVE_SCHEMA_VERSION + ". Move it aside or export what you need first.");
+    } else {
+      database.exec(SCHEMA);
+    }
   }
 
-  const lookupCaches = new Map<string, Map<string, number>>();
-  function lookup(table: string, keyColumn: string, key: string): number {
-    let cache = lookupCaches.get(table);
+  const caches = new Map<string, BoundedCache>();
+  const cacheFor = (table: string): BoundedCache => {
+    let cache = caches.get(table);
     if (cache === undefined) {
-      cache = new Map();
-      lookupCaches.set(table, cache);
+      cache = new BoundedCache(1024);
+      caches.set(table, cache);
     }
-    const cached = cache.get(key);
+    return cache;
+  };
+
+  interface LookupStatements {
+    select: ReturnType<DatabaseSync["prepare"]>;
+    insert: ReturnType<DatabaseSync["prepare"]>;
+  }
+  const lookupStatements = new Map<string, LookupStatements>();
+  function lookupStatementsFor(table: string): LookupStatements {
+    let entry = lookupStatements.get(table);
+    if (entry === undefined) {
+      entry = {
+        select: database.prepare("SELECT id FROM " + table + " WHERE name = ?"),
+        insert: database.prepare("INSERT INTO " + table + " (name) VALUES (?)"),
+      };
+      lookupStatements.set(table, entry);
+    }
+    return entry;
+  }
+
+  function lookup(table: string, name: string): number {
+    const cache = cacheFor(table);
+    const cached = cache.get(name);
     if (cached !== undefined) return cached;
-    const select = database.prepare("SELECT id FROM " + table + " WHERE " + keyColumn + " = ?");
-    const row = select.get(key) as { id: number } | undefined;
+    const statements = lookupStatementsFor(table);
+    const row = statements.select.get(name) as { id: number } | undefined;
     if (row !== undefined) {
-      cache.set(key, row.id);
+      cache.set(name, row.id);
       return row.id;
     }
-    const inserted = database.prepare("INSERT INTO " + table + " (" + keyColumn + ") VALUES (?)").run(key);
+    const inserted = statements.insert.run(name);
     const id = Number(inserted.lastInsertRowid);
-    cache.set(key, id);
+    cache.set(name, id);
     return id;
   }
 
+  const personSelect = database.prepare("SELECT id, name FROM people WHERE path = ?");
+  const personInsert = database.prepare("INSERT INTO people (path, name) VALUES (?, ?)");
+  const personUpdate = database.prepare("UPDATE people SET name = ? WHERE id = ?");
+
   function person(pathValue: string, name: string): number {
-    const cacheKey = pathValue;
-    let cache = lookupCaches.get("people");
-    if (cache === undefined) {
-      cache = new Map();
-      lookupCaches.set("people", cache);
-    }
-    const cached = cache.get(cacheKey);
+    const cache = cacheFor("people");
+    const cached = cache.get(pathValue);
     if (cached !== undefined) return cached;
-    const row = database.prepare("SELECT id, name FROM people WHERE path = ?").get(pathValue) as { id: number; name: string } | undefined;
+    const row = personSelect.get(pathValue) as { id: number; name: string } | undefined;
     if (row !== undefined) {
-      if (row.name !== name) database.prepare("UPDATE people SET name = ? WHERE id = ?").run(name, row.id);
-      cache.set(cacheKey, row.id);
+      if (row.name !== name) personUpdate.run(name, row.id);
+      cache.set(pathValue, row.id);
       return row.id;
     }
-    const inserted = database.prepare("INSERT INTO people (path, name) VALUES (?, ?)").run(pathValue, name);
+    const inserted = personInsert.run(pathValue, name);
     const id = Number(inserted.lastInsertRowid);
-    cache.set(cacheKey, id);
+    cache.set(pathValue, id);
     return id;
   }
 
@@ -269,21 +466,21 @@ export function openArchiveStore(path: string): ArchiveStore {
     return distribution;
   }
 
+  const authorSelect = database.prepare("SELECT id, display_name FROM authors WHERE username = ?");
+  const authorInsert = database.prepare("INSERT INTO authors (username, display_name) VALUES (?, ?)");
+  const authorUpdate = database.prepare("UPDATE authors SET display_name = ? WHERE id = ?");
+
   function author(username: string, displayName: string): number {
-    let cache = lookupCaches.get("authors");
-    if (cache === undefined) {
-      cache = new Map();
-      lookupCaches.set("authors", cache);
-    }
+    const cache = cacheFor("authors");
     const cached = cache.get(username);
     if (cached !== undefined) return cached;
-    const row = database.prepare("SELECT id, display_name FROM authors WHERE username = ?").get(username) as { id: number; display_name: string } | undefined;
+    const row = authorSelect.get(username) as { id: number; display_name: string } | undefined;
     if (row !== undefined) {
-      if (row.display_name !== displayName) database.prepare("UPDATE authors SET display_name = ? WHERE id = ?").run(displayName, row.id);
+      if (row.display_name !== displayName) authorUpdate.run(displayName, row.id);
       cache.set(username, row.id);
       return row.id;
     }
-    const inserted = database.prepare("INSERT INTO authors (username, display_name) VALUES (?, ?)").run(username, displayName);
+    const inserted = authorInsert.run(username, displayName);
     const id = Number(inserted.lastInsertRowid);
     cache.set(username, id);
     return id;
@@ -309,6 +506,8 @@ export function openArchiveStore(path: string): ArchiveStore {
     review: database.prepare(`INSERT INTO reviews (
       viewing_id, film_id, author_id, rank, rating_halves, body_html, language, spoilers, like_count, comment_count
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    releaseDateBySlug: database.prepare("SELECT release_date FROM films WHERE slug = ?"),
+    filmExists: database.prepare("SELECT 1 AS present FROM films WHERE id = ?"),
   };
   const childDeletes = CHILD_TABLES.map((table) => database.prepare("DELETE FROM " + table + " WHERE film_id = ?"));
 
@@ -318,7 +517,10 @@ export function openArchiveStore(path: string): ArchiveStore {
 
   function saveOne(film: FilmMetadata): void {
     const id = film.ids.letterboxd;
-    for (const statement of childDeletes) statement.run(id);
+    // New films have no children to replace; skip ten no-op DELETEs per film.
+    if (statements.filmExists.get(id) !== undefined) {
+      for (const statement of childDeletes) statement.run(id);
+    }
     const fetchedAt = Math.floor(Date.parse(film.capturedAt) / 1000);
     if (!Number.isFinite(fetchedAt)) throw new Error("Film has an unreadable capturedAt timestamp: " + film.ids.slug);
     statements.film.run(
@@ -345,33 +547,33 @@ export function openArchiveStore(path: string): ArchiveStore {
       film.statistics?.liked ?? null,
       fetchedAt,
     );
-    dedupe(film.genres).forEach((name, index) => statements.genre.run(id, lookup("genres", "name", name), index));
-    dedupe(film.themes).forEach((name, index) => statements.theme.run(id, lookup("themes", "name", name), index));
-    dedupe(film.studios).forEach((name, index) => statements.studio.run(id, lookup("studios", "name", name), index));
-    dedupe(film.countries).forEach((name, index) => statements.country.run(id, lookup("countries", "name", name), index));
+    dedupe(film.genres).forEach((name, index) => statements.genre.run(id, lookup("genres", name), index));
+    dedupe(film.themes).forEach((name, index) => statements.theme.run(id, lookup("themes", name), index));
+    dedupe(film.studios).forEach((name, index) => statements.studio.run(id, lookup("studios", name), index));
+    dedupe(film.countries).forEach((name, index) => statements.country.run(id, lookup("countries", name), index));
     dedupe(film.spokenLanguages).forEach((name, index) => {
-      statements.language.run(id, lookup("languages", "name", name), index, name === film.primaryLanguage ? 1 : 0);
+      statements.language.run(id, lookup("languages", name), index, name === film.primaryLanguage ? 1 : 0);
     });
     if (film.primaryLanguage !== null && !film.spokenLanguages.includes(film.primaryLanguage)) {
-      statements.language.run(id, lookup("languages", "name", film.primaryLanguage), -1, 1);
+      statements.language.run(id, lookup("languages", film.primaryLanguage), -1, 1);
     }
     film.alternativeTitles.forEach((title, index) => statements.alternativeTitle.run(id, index, title));
     film.cast.forEach((member, index) => {
       statements.cast.run(id, person(personPath(member.url), member.name), index, member.character);
     });
     for (const credit of film.crew) {
-      const roleId = lookup("roles", "name", credit.role);
+      const roleId = lookup("roles", credit.role);
       credit.people.forEach((member, index) => {
         statements.crew.run(id, roleId, person(personPath(member.url), member.name), index);
       });
     }
     for (const release of film.releases) {
-      const typeId = lookup("release_types", "name", release.type);
+      const typeId = lookup("release_types", release.type);
       if (release.countries.length === 0) {
         statements.release.run(id, release.date, typeId, null, null, null);
       }
       for (const country of release.countries) {
-        statements.release.run(id, release.date, typeId, lookup("countries", "name", country.name), country.certification, country.note);
+        statements.release.run(id, release.date, typeId, lookup("countries", country.name), country.certification, country.note);
       }
     }
     for (const review of film.popularReviews) {
@@ -393,6 +595,16 @@ export function openArchiveStore(path: string): ArchiveStore {
   }
 
   return {
+    rebuildFts() {
+      database.exec("DROP TABLE IF EXISTS films_fts");
+      database.exec(FTS_DDL);
+      database.exec(`
+        INSERT INTO films_fts(film_id, title, original_title, alt_titles)
+        SELECT f.id, f.title, COALESCE(f.original_title, ''),
+          COALESCE((SELECT group_concat(title, ' ') FROM alternative_titles WHERE film_id = f.id), '')
+        FROM films f
+      `);
+    },
     saveFilms(films) {
       if (films.length === 0) return;
       database.exec("BEGIN IMMEDIATE");
@@ -401,13 +613,19 @@ export function openArchiveStore(path: string): ArchiveStore {
         database.exec("COMMIT");
       } catch (error) {
         database.exec("ROLLBACK");
-        lookupCaches.clear();
+        for (const cache of caches.values()) cache.clear();
         throw error;
       }
     },
-    knownReleaseDates() {
-      const rows = database.prepare("SELECT slug, release_date FROM films WHERE release_date IS NOT NULL").all() as { slug: string; release_date: string }[];
-      return new Map(rows.map((row) => ["https://letterboxd.com/film/" + row.slug + "/", row.release_date]));
+    knownReleaseDate(slug) {
+      const row = statements.releaseDateBySlug.get(slug) as { release_date: string | null } | undefined;
+      return row?.release_date ?? null;
+    },
+    knownReleaseDateByHref(href) {
+      const match = /^https:\/\/letterboxd\.com\/film\/([^/]+)\/?$/u.exec(href);
+      if (match === null) return null;
+      const row = statements.releaseDateBySlug.get(match[1]!) as { release_date: string | null } | undefined;
+      return row?.release_date ?? null;
     },
     filmCount() {
       const row = database.prepare("SELECT count(*) AS count FROM films").get() as { count: number };

@@ -8,7 +8,7 @@ import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
 import { parseArgs, USAGE, type Options } from "./options.ts";
 import { archiveDatabasePath, openArchiveStore } from "./sqlite-store.ts";
 
-const WRITE_BATCH_SIZE = 25;
+const WRITE_BATCH_SIZE = 500;
 const FILM_ROTATION_BUDGET = 15_000;
 export const ROTATION_EXIT_CODE = 42;
 
@@ -94,7 +94,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       pageDelayMs: options.pauseMs,
       filmConcurrency: options.concurrency,
       requestRatePerSec: options.rate > 0 ? options.rate : undefined,
-      knownReleaseDates: store.knownReleaseDates(),
+      knownReleaseDate: (href) => store.knownReleaseDateByHref(href),
       onStatus,
       onScanPageComplete: (year, pageNumber, lastEntryHref) => {
         flush();

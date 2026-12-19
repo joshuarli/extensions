@@ -60,8 +60,17 @@ except Exception:
     exit 0
   fi
   lastlog=$logsize
+  # Disk budget: a rotation needs one full live-database copy plus headroom
+  # for the WAL while the new backup is written. Skip (and log) rather than
+  # risk ENOSPC on the live archive when free space is below 2x the live
+  # file plus 256 MiB reserve.
   if [ $((now - lastbackup)) -ge 7200 ]; then
-    if python3 -c "
+    dbbytes=$(stat -f %z "$DB" 2>/dev/null || echo 0)
+    freebytes=$(df -k "$(dirname "$DB")" 2>/dev/null | awk 'NR==2 {print $4 * 1024}')
+    need=$((dbbytes * 2 + 268435456))
+    if [ -n "$freebytes" ] && [ "$freebytes" -lt "$need" ]; then
+      echo "$(date -u +%FT%TZ) BACKUP-SKIPPED free=$freebytes need=$need db=$dbbytes (live+WAL+new-backup budget)"
+    elif python3 -c "
 import sqlite3
 src = sqlite3.connect('file:$DB?mode=ro', uri=True)
 dst = sqlite3.connect('$DB.backup-new')

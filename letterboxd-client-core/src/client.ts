@@ -12,7 +12,8 @@ export interface LetterboxdClientOptions {
   readonly pageDelayMs?: number | undefined;
   readonly filmConcurrency?: number | undefined;
   readonly requestRatePerSec?: number | undefined;
-  readonly knownReleaseDates?: ReadonlyMap<string, string> | undefined;
+  /** Indexed point lookup: return the stored release date for a film href, or null when unknown. */
+  readonly knownReleaseDate?: ((href: string) => string | null) | undefined;
   readonly onScanPageComplete?: ((year: number, pageNumber: number, lastEntryHref: string) => void | Promise<void>) | undefined;
 }
 
@@ -453,7 +454,7 @@ export async function connectLetterboxd(options: LetterboxdClientOptions): Promi
             const href = letterboxdUrl(entry.href);
             if (visitedFilms.has(href)) continue;
             visitedFilms.add(href);
-            unseen.push({ href, knownReleaseDate: options.knownReleaseDates?.get(href) });
+            unseen.push({ href, knownReleaseDate: options.knownReleaseDate?.(href) ?? undefined });
           }
           let read = 0;
           for (let chunkStart = 0; chunkStart < unseen.length && !finishedMonth; chunkStart += filmConcurrency) {
