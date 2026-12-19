@@ -163,7 +163,7 @@ WITHOUT ROWID, FTS, integrity_check, scans/scan_positions preserved).
 
 ## P9 — Direct Google Drive snapshot transport (separate, owner-gated)
 
-Consumer of the [GCSF Rust transfer campaign](https://github.com/joshuarli/gdrive-fuse/blob/master/docs/roadmap.md), tracked in Stuff as `gcsf-rust-transfer`. No FUSE, macFUSE, FSKit, NFS or remote filesystem mounts. The local archive volume in the existing resume instructions is local physical storage, not a Google Drive mount. Density qualification and explicit crawl-resumption hold remain unchanged.
+Consumer of the [GCSF Rust transfer campaign](https://github.com/joshuarli/gdrive-fuse/blob/master/docs/roadmap.md), tracked in Stuff as `gcsf-rust-transfer`. No FUSE, macFUSE, FSKit, NFS or remote filesystem mounts. Before resumption, verify the archive volume in the existing instructions is a local filesystem with SQLite-safe semantics, not a Google Drive or other cloud-backed mount. Density qualification and explicit crawl-resumption hold remain unchanged.
 
 - Use the existing SQLite online backup boundary and a final completion snapshot. Never upload the live database/WAL, never depend on mount visibility for remote success. Bound local staging/disk usage, keep the previous verified generation, and leave failed snapshots recoverable.
 - Use the same S3-style CLI as any other consumer, not a crawler-specific wrapper or OAuth implementation. Example (planned syntax, not executable until GCSF qualifies): `gcsf cp ./letterboxd.sqlite.zst drive://archives/letterboxd/<generation>.sqlite.zst --output json`; reverse `cp` for restore, `stat` for metadata. Configure the root alias once through the GCSF account onboarding; do not put credentials in the crawler.
