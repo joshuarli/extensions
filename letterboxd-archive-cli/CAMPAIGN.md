@@ -160,3 +160,12 @@ WITHOUT ROWID, FTS, integrity_check, scans/scan_positions preserved).
    `scan_positions` / completed `scans` rows.
 4. The watchdog backup rotation now skips (and logs) when free space
    is below 2× live DB + 256 MiB.
+
+## P9 — Direct Google Drive snapshot transport (separate, owner-gated)
+
+Consumer of the [GCSF Rust transfer campaign](https://github.com/joshuarli/gdrive-fuse/blob/master/docs/roadmap.md), tracked in Stuff as `gcsf-rust-transfer`. No FUSE, macFUSE, FSKit, NFS or remote filesystem mounts. The local archive volume in the existing resume instructions is local physical storage, not a Google Drive mount. Density qualification and explicit crawl-resumption hold remain unchanged.
+
+- Use the existing SQLite online backup boundary and a final completion snapshot. Never upload the live database/WAL, never depend on mount visibility for remote success. Bound local staging/disk usage, keep the previous verified generation, and leave failed snapshots recoverable.
+- Use the same S3-style CLI as any other consumer, not a crawler-specific wrapper or OAuth implementation. Example (planned syntax, not executable until GCSF qualifies): `gcsf cp ./letterboxd.sqlite.zst drive://archives/letterboxd/<generation>.sqlite.zst --output json`; reverse `cp` for restore, `stat` for metadata. Configure the root alias once through the GCSF account onboarding; do not put credentials in the crawler.
+- Run transfer jobs noninteractively and outside ingestion, parse versioned JSON and exit codes, require verified success, and retry idempotently. Do not parse human output or use destructive sync. Use `sync --dryrun` and then nondeleting sync for closed immutable snapshot directories only if P2b is qualified and actually useful; single-file cp is sufficient for initial adoption.
+- Gate on a synthetic concurrent-write snapshot, faulted upload/retry, independent download, archive integrity_check, row counts, scan positions and payload fidelity. No real Drive account action, live crawl resumption, or deletion without the existing owner authorization. Pin the qualified GCSF artifact through fleet tooling before adoption.
