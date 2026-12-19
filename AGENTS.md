@@ -8,7 +8,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 
 `make clean` removes this checkout’s build output in `./build` and `./dist`. It refuses symlinks and ordinary files at those paths.
 
-- Install the pinned pnpm CLI with Node.js: `npm install --global pnpm@11.0.2`
+- Install the pinned pnpm CLI with Node.js: `npm install --global pnpm@12.21.0`
 - Install dependencies: `pnpm install`
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
