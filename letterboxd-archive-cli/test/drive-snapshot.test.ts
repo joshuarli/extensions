@@ -175,17 +175,21 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
     drive.chunkBudget = Number.POSITIVE_INFINITY;
     const resumed = await publish();
     expect(resumed).toHaveLength(1);
-    expect(drive.chunks.filter((start) => start === 0)).toHaveLength(2);
+    expect(drive.chunks).toEqual([0, CHUNK, 2 * CHUNK, 0]);
     expect(await snapshot(["verify", resumed[0]?.generation ?? ""])).toMatchObject({ code: 0 });
+    expect(await publish()).toEqual([]);
 
-    drive.chunkBudget = 0;
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-    expect(await snapshot(["publish"])).toMatchObject({ code: 7 });
+    // Generation names have one-second resolution.
     await new Promise((resolve) => setTimeout(resolve, 1100));
     saveFilms(601);
     await backUp();
+    drive.chunkBudget = 0;
+    expect(await snapshot(["publish"])).toMatchObject({ code: 7 });
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    saveFilms(602);
+    await backUp();
     drive.chunkBudget = Number.POSITIVE_INFINITY;
-    expect((await publish({ SNAPSHOT_KEEP: "1" })).map(({ films }) => films)).toEqual([600, 601]);
+    expect((await publish({ SNAPSHOT_KEEP: "1" })).map(({ films }) => films)).toEqual([601, 602]);
     expect(readdirSync(join(home, ".work"))).toHaveLength(1);
   });
 
@@ -203,9 +207,14 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
     database.close();
 
     writeFileSync(restored, "preexisting");
-    const payload = drive.named(".zst");
-    payload.bytes = Buffer.from("tampered");
-    expect((await snapshot(["restore", generation, restored])).stderr).toContain("payload hash mismatch");
+    const manifest = drive.named(".manifest.json");
+    const original = manifest.bytes;
+    manifest.bytes = Buffer.from(original.toString().replace(/"archive_sha256": "[0-9a-f]+"/, '"archive_sha256": "0"'));
+    expect((await snapshot(["restore", generation, restored])).stderr).toContain("archive hash mismatch");
+    manifest.bytes = original;
+    writeFileSync(`${restored}-wal`, "pending");
+    expect((await snapshot(["restore", generation, restored])).stderr).toContain("unfinished changes");
+    expect((await snapshot(["restore", generation, live])).stderr).toContain("live archive");
     expect(readFileSync(restored, "utf8")).toBe("preexisting");
     expect(readdirSync(home).filter((name) => name.startsWith(".drive-snapshot"))).toEqual([]);
   });
