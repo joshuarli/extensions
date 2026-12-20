@@ -14,6 +14,38 @@ function compressJson(value: unknown): Uint8Array {
   return deflateSync(JSON.stringify(value));
 }
 
+/** Pack several page JSON strings into one deflated, length-prefixed block. */
+export function packPageBlock(pages: readonly string[]): Uint8Array {
+  const parts: Buffer[] = [];
+  const count = Buffer.alloc(4);
+  count.writeUInt32LE(pages.length);
+  parts.push(count);
+  for (const page of pages) {
+    const bytes = Buffer.from(page, "utf8");
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(bytes.length);
+    parts.push(length, bytes);
+  }
+  return deflateSync(Buffer.concat(parts));
+}
+
+/** Unpack a block produced by {@link packPageBlock}, in page order. */
+export function unpackPageBlock(block: Uint8Array): string[] {
+  const bytes = Buffer.from(inflateSync(block));
+  const count = bytes.readUInt32LE(0);
+  const pages: string[] = [];
+  let offset = 4;
+  for (let index = 0; index < count; index++) {
+    if (offset + 4 > bytes.length) throw new Error("Truncated page block");
+    const length = bytes.readUInt32LE(offset);
+    offset += 4;
+    if (offset + length > bytes.length) throw new Error("Truncated page in block");
+    pages.push(bytes.subarray(offset, offset + length).toString("utf8"));
+    offset += length;
+  }
+  return pages;
+}
+
 function decompressJson(bytes: Uint8Array): unknown {
   return JSON.parse(inflateSync(bytes).toString("utf8"));
 }
@@ -354,6 +386,43 @@ export class DiscoveryStore {
     } catch {
       return JSON.parse(row.json as unknown as string);
     }
+  }
+
+  /**
+   * Pack every page of a completed run into one shared deflated block and
+   * record the page order. Per-page `raw_pages` rows stay intact until the
+   * block is verified by unpacking it back; only then are they dropped.
+   * Returns the number of pages compacted (0 when the run has no pages).
+   */
+  compactRunPages(runId: string): number {
+    const rows = this.db.prepare("SELECT page, json FROM raw_pages WHERE run_id = ? ORDER BY page").all(runId) as Array<{ page: number; json: Uint8Array }>;
+    if (rows.length === 0) return 0;
+    const pages = rows.map((row) => inflateSync(row.json).toString("utf8"));
+    const block = packPageBlock(pages);
+    const roundTrip = unpackPageBlock(block);
+    if (roundTrip.length !== pages.length || roundTrip.some((page, index) => page !== pages[index])) {
+      throw new Error("Page block round-trip verification failed for run " + runId);
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec("CREATE TABLE IF NOT EXISTS raw_page_blocks (run_id TEXT PRIMARY KEY, pages BLOB NOT NULL, page_count INTEGER NOT NULL)");
+      this.db.prepare("INSERT OR REPLACE INTO raw_page_blocks (run_id, pages, page_count) VALUES (?, ?, ?)").run(runId, block, rows.length);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
+      throw error;
+    }
+    return rows.length;
+  }
+
+  /** Read a compacted page from its run block, or null when not compacted. */
+  compactedPage(runId: string, page: number): unknown {
+    const row = this.db.prepare("SELECT pages, page_count FROM raw_page_blocks WHERE run_id = ?").get(runId) as
+      { pages: Uint8Array; page_count: number } | undefined;
+    if (row === undefined) return null;
+    const pages = unpackPageBlock(row.pages);
+    if (page < 0 || page >= pages.length) return null;
+    return JSON.parse(pages[page]!);
   }
 
   saveDerivation(inputHash: string, version: string, result: unknown, at: string = new Date().toISOString()): void {

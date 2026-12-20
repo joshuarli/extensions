@@ -62,6 +62,19 @@ describe("DiscoveryStore", () => {
     expect(store.accounting(run.runId, 1)).toMatchObject({ posts: 1 });
   });
 
+  it("compacts run pages into a verified block without losing access", () => {
+    const run = newRun("1725684628491739136", "home-for-you", 5);
+    store.beginRun(run);
+    commit(run.runId, 1, "next", [post("1")]);
+    commit(run.runId, 2, "next", [post("2")]);
+    expect(store.compactRunPages(run.runId)).toBe(2);
+    expect(store.compactedPage(run.runId, 0)).toEqual({ data: { page: 1 } });
+    expect(store.compactedPage(run.runId, 1)).toEqual({ data: { page: 2 } });
+    expect(store.compactedPage(run.runId, 2)).toBeNull();
+    expect(store.rawPage(run.runId, 1)).toEqual({ data: { page: 1 } });
+    expect(store.compactRunPages("no-such-run")).toBe(0);
+  });
+
   it("hashes content without engagement counts or tweet id", () => {
     expect(contentHash(post("1", 3))).toBe(contentHash(post("1", 99)));
     expect(contentHash(post("1"))).toBe(contentHash(post("2")));
