@@ -35,16 +35,15 @@ JSON copy of the archive. `renderThread` is async. No production code
 read the snapshot back; both consumers (unit + browser tests) decode
 it with `DecompressionStream`.
 
-### P2 — ChatGPT record compaction
+### P2 — ChatGPT record compaction (REVERTED)
 
-`records.jsonl` is append-only and accumulated a full copy of every
-conversation on every refresh, forever. `compactRecords` now streams
-the file once, keeps the newest line per conversation id (the
-last-line-wins semantic the reader already implements), and publishes
-atomically. Wired into `runDownload` before the manifest hash, so
-`sha256OfRecords` always describes the stored file. Stopped runs skip
-compaction, preserving every appended version. The two tests that
-pinned duplication were updated to the new contract.
+The initial compaction kept only the newest line per conversation id
+and dropped malformed lines. That destroyed historical versions, so it
+was removed entirely. `records.jsonl` is append-only: every refresh
+appends a new line, earlier versions and malformed lines are preserved,
+and the manifest hash describes the complete history. Lossless
+message-level deduplication remains unqualified research, not a
+production default.
 
 ## Before / after (measured)
 
@@ -109,11 +108,37 @@ from the prior campaign (3,094 B/film, 2,814 films/s, flat RSS to
 - **Shared database dependency for Onefile/HN/YouTube:** standalone
   artifacts must open offline with no server or DB.
 
+## Letterboxd schema history
+
+- v4 → v5: WITHOUT ROWID relation tables, unique imdb/tmdb indexes.
+- v5 → v6: imdb/tmdb indexes made non-unique; `INSERT OR REPLACE`
+  replaced with explicit primary-key upserts (REPLACE deleted rows
+  and cascaded to children).
+- v6 → v7: per-film review blocks (`review_bodies`, length-prefixed
+  deflate). Reviews drop from 8.4 MB to 4.7 MB per 10k films.
+- v7 → v8: dictionary encoding of `character_name` and
+  `certification`; verified artwork URL factoring (hash-only storage,
+  round-trip verified at save time, full-URL fallback).
+
+Measured (seed 42, receipts in `docs/benchmarks/`):
+
+| Schema | Bytes/film | Ingest | Peak RSS |
+|---|---:|---:|---:|
+| v4 | 3,308 | 1,480 films/s | 138 MiB |
+| v7 | 2,589 | 2,125 films/s | 212 MiB |
+| v8 @10k | 2,499 | 2,233 films/s | 223 MiB |
+| v8 @100k | 2,368 | 1,104 films/s | 243 MiB (flat) |
+
+The −30% gate is not met (−24.5% at 10k, −28.4% at 100k). The
+remaining lever is synopsis compression (42 B/film, −1.6%) at the
+cost of SQL queryability; it was rejected. All other measured
+candidates were exhausted: deflate levels, zstd (per-record 0.479 vs
+deflate 0.445; blocks 0.238 vs 0.228), dictionary deflate (0.276),
+page size, rating-distribution packing (~0 B).
+
 ## Resume / migration notes
 
-- ChatGPT compaction is automatic on the next successful `download`
-  run; it is atomic (temp + rename) and preserves the newest version
-  of every record. No manual migration needed.
+- ChatGPT: no compaction. Append-only history is the format.
 - Onefile archives written before this change (method 0 only) still
   open; new archives may contain method 8 entries, readable by any
   standard ZIP tool and by this loader.

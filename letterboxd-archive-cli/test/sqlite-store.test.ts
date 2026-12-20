@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { inflateSync } from "node:zlib";
+import { encodeArtworkUrl, expandArtworkUrl, unpackReviewBodies } from "../src/sqlite-store.ts";
 import { describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
@@ -99,7 +99,10 @@ describe("sqlite archive store", () => {
     expect(rows(database, "SELECT title FROM alternative_titles WHERE film_id = 101 ORDER BY position"))
       .toEqual([{ title: "Alt one" }, { title: "Alt two" }]);
     expect(rows(database, `
-      SELECT name, character_name FROM people JOIN cast_members ON id = person_id WHERE film_id = 101 ORDER BY position`))
+      SELECT people.name, characters.name AS character_name FROM people
+      JOIN cast_members ON cast_members.person_id = people.id
+      LEFT JOIN characters ON characters.id = cast_members.character_id
+      WHERE cast_members.film_id = 101 ORDER BY cast_members.position`))
       .toEqual([{ name: "Actor One", character_name: "Character one" }, { name: "Actor Two", character_name: null }]);
     expect(rows(database, `
       SELECT roles.name AS role, people.name AS person FROM crew_members
@@ -111,8 +114,9 @@ describe("sqlite archive store", () => {
         { role: "Writer", person: "Writer Two" },
       ]);
     expect(rows(database, `
-      SELECT date, release_types.name AS type, countries.name AS country, certification, note FROM releases
+      SELECT date, release_types.name AS type, countries.name AS country, certifications.name AS certification, note FROM releases
       JOIN release_types ON release_types.id = type_id JOIN countries ON countries.id = country_id
+      LEFT JOIN certifications ON certifications.id = releases.certification_id
       WHERE film_id = 101 ORDER BY date, country`))
       .toEqual([
         { date: "2025-01-10", type: "Premiere", country: "France", certification: null, note: "Festival" },
@@ -120,13 +124,14 @@ describe("sqlite archive store", () => {
         { date: "2025-01-15", type: "Theatrical", country: "USA", certification: "R", note: null },
       ]);
     const reviewRows = database.prepare(`
-      SELECT rank, rating_halves, body_html, username, display_name FROM reviews
-      JOIN authors ON authors.id = author_id WHERE film_id = 101`).all() as { rank: number; rating_halves: number; body_html: Uint8Array; username: string; display_name: string }[];
+      SELECT rank, rating_halves, username, display_name FROM reviews
+      JOIN authors ON authors.id = author_id WHERE film_id = 101`).all() as { rank: number; rating_halves: number; username: string; display_name: string }[];
     expect(reviewRows).toHaveLength(1);
     expect(reviewRows[0]?.rank).toBe(1);
     expect(reviewRows[0]?.rating_halves).toBe(9);
-    expect(inflateSync(reviewRows[0]!.body_html).toString()).toBe("<p>Loved it</p>");
     expect(reviewRows[0]?.username).toBe("reviewer");
+    const block = database.prepare("SELECT bodies FROM review_bodies WHERE film_id = 101").get() as { bodies: Uint8Array };
+    expect(unpackReviewBodies(block.bodies)).toEqual(["<p>Loved it</p>"]);
     database.close();
   });
 
@@ -181,6 +186,21 @@ describe("sqlite archive store", () => {
     expect(tmdbIndex.sql).toMatch(/^CREATE INDEX/);
     expect(tmdbIndex.sql).not.toContain("UNIQUE");
     db.close();
+  });
+
+  it("factors template artwork URLs and round-trips them exactly", () => {
+    const poster = "https://a.ltrbxd.com/resized/film-poster/1/0/1/101-example-2025-0-600-0-900-crop.jpg?v=abcdef0123";
+    const encoded = encodeArtworkUrl(poster, 101, "example-2025");
+    expect(encoded).toBe("F:p:abcdef0123");
+    expect(expandArtworkUrl(encoded, 101, "example-2025")).toBe(poster);
+    const backdrop = "https://a.ltrbxd.com/resized/alternative-backdrop/1/0/1/tmdb/k3131-1920-1920-1080-1080-crop-000000.jpg?v=00f16aac60";
+    expect(encodeArtworkUrl(backdrop, 101, "example-2025")).toBe("F:b:k3131:00f16aac60");
+    expect(expandArtworkUrl("F:b:k3131:00f16aac60", 101, "example-2025")).toBe(backdrop);
+    // Non-conforming URLs are stored verbatim, never factored.
+    expect(encodeArtworkUrl("https://a.ltrbxd.com/poster.jpg", 101, "example-2025")).toBe("https://a.ltrbxd.com/poster.jpg");
+    expect(encodeArtworkUrl(poster, 999, "example-2025")).toBe(poster);
+    expect(encodeArtworkUrl(null, 101, "example-2025")).toBeNull();
+    expect(expandArtworkUrl("https://a.ltrbxd.com/poster.jpg", 101, "example-2025")).toBe("https://a.ltrbxd.com/poster.jpg");
   });
 
   it("rejects a slug owned by a different film without deleting either film", () => {

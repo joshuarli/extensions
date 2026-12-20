@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 
-export const ARCHIVE_SCHEMA_VERSION = 6;
+export const ARCHIVE_SCHEMA_VERSION = 8;
 
 export function archiveDatabasePath(root: string): string {
   return join(root, "letterboxd.sqlite");
@@ -131,11 +131,15 @@ CREATE TABLE IF NOT EXISTS alternative_titles (
   title TEXT NOT NULL,
   PRIMARY KEY (film_id, position)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS characters (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS cast_members (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   person_id INTEGER NOT NULL REFERENCES people(id),
   position INTEGER NOT NULL,
-  character_name TEXT,
+  character_id INTEGER REFERENCES characters(id),
   PRIMARY KEY (film_id, position)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id, film_id, position);
@@ -147,12 +151,16 @@ CREATE TABLE IF NOT EXISTS crew_members (
   PRIMARY KEY (film_id, role_id, position)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS crew_members_person ON crew_members(person_id, film_id, role_id, position);
+CREATE TABLE IF NOT EXISTS certifications (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS releases (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
   type_id INTEGER NOT NULL REFERENCES release_types(id),
   country_id INTEGER REFERENCES countries(id),
-  certification TEXT,
+  certification_id INTEGER REFERENCES certifications(id),
   note TEXT
 );
 CREATE INDEX IF NOT EXISTS releases_film ON releases(film_id);
@@ -162,13 +170,16 @@ CREATE TABLE IF NOT EXISTS reviews (
   author_id INTEGER NOT NULL REFERENCES authors(id),
   rank INTEGER NOT NULL,
   rating_halves INTEGER CHECK (rating_halves BETWEEN 1 AND 10),
-  body_html BLOB NOT NULL,
   language TEXT,
   spoilers INTEGER NOT NULL CHECK (spoilers IN (0, 1)),
   like_count INTEGER NOT NULL,
   comment_count INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS reviews_film ON reviews(film_id, rank);
+CREATE TABLE IF NOT EXISTS review_bodies (
+  film_id INTEGER PRIMARY KEY REFERENCES films(id) ON DELETE CASCADE,
+  bodies BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS scans (
   year INTEGER NOT NULL,
   month INTEGER NOT NULL,
@@ -198,9 +209,10 @@ const CHILD_TABLES = [
   "alternative_titles",
   "cast_members",
   "crew_members",
-  "releases",
-  "reviews",
-] as const;
+    "releases",
+    "reviews",
+    "review_bodies",
+  ] as const;
 
 const FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS films_fts USING fts5(
   film_id UNINDEXED,
@@ -257,8 +269,12 @@ class BoundedCache {
 function migrateV4ToV5(database: DatabaseSync): void {
   const countsBefore = new Map<string, number>();
   for (const table of [...CHILD_TABLES, "films", "people", "authors", "roles", "genres", "themes", "studios", "countries", "languages", "release_types", "scans", "scan_positions", "meta"]) {
-    const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
-    countsBefore.set(table, row?.n ?? 0);
+    try {
+      const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
+      countsBefore.set(table, row?.n ?? 0);
+    } catch {
+      countsBefore.set(table, 0);
+    }
   }
   database.exec("PRAGMA foreign_keys = OFF");
   database.exec("BEGIN IMMEDIATE");
@@ -352,8 +368,14 @@ function migrateV4ToV5(database: DatabaseSync): void {
       FROM films f;
     `);
     for (const [table, before] of countsBefore) {
-      const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
-      if (row?.n !== before) throw new Error(`Migration changed row count for ${table}: ${before} -> ${row?.n}`);
+      let after: number;
+      try {
+        const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
+        after = row?.n ?? 0;
+      } catch {
+        after = 0;
+      }
+      if (after !== before) throw new Error(`Migration changed row count for ${table}: ${before} -> ${after}`);
     }
     database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run("5");
     database.exec("COMMIT");
@@ -363,6 +385,69 @@ function migrateV4ToV5(database: DatabaseSync): void {
   } finally {
     database.exec("PRAGMA foreign_keys = ON");
   }
+}
+
+/** Pack review bodies into one deflated, length-prefixed block per film. */
+export function packReviewBodies(bodies: readonly string[]): Buffer {
+  const parts: Buffer[] = [];
+  for (const body of bodies) {
+    const bytes = Buffer.from(body, "utf8");
+    const length = Buffer.alloc(4);
+    length.writeUInt32LE(bytes.length);
+    parts.push(length, bytes);
+  }
+  return deflateSync(Buffer.concat(parts));
+}
+
+/**
+ * Artwork URLs embed a digit-path derived from the film id, the film slug,
+ * and a `?v=` hash. When a URL matches the exact expected template, only
+ * the hash needs storing; id and slug are already in the row. Encoding is
+ * verified by round-tripping through `expandArtworkUrl` at save time, so
+ * any URL that does not match exactly is stored in full.
+ */
+export function encodeArtworkUrl(url: string | null, filmId: number, slug: string): string | null {
+  if (url === null) return null;
+  const digitPath = String(filmId).split("").join("/");
+  const poster = /^https:\/\/a\.ltrbxd\.com\/resized\/film-poster\/(\d+(?:\/\d+)*)\/(\d+)-(.+)-0-600-0-900-crop\.jpg\?v=([0-9a-f]+)$/u.exec(url);
+  if (poster !== null && poster[1] === digitPath && poster[2] === String(filmId) && poster[3] === slug) {
+    const encoded = "F:p:" + poster[4];
+    return expandArtworkUrl(encoded, filmId, slug) === url ? encoded : url;
+  }
+  const backdrop = /^https:\/\/a\.ltrbxd\.com\/resized\/alternative-backdrop\/(\d+(?:\/\d+)*)\/tmdb\/(k\d+)-1920-1920-1080-1080-crop-000000\.jpg\?v=([0-9a-f]+)$/u.exec(url);
+  if (backdrop !== null && backdrop[1] === digitPath) {
+    const encoded = "F:b:" + backdrop[2] + ":" + backdrop[3];
+    return expandArtworkUrl(encoded, filmId, slug) === url ? encoded : url;
+  }
+  return url;
+}
+
+export function expandArtworkUrl(stored: string | null, filmId: number, slug: string): string | null {
+  if (stored === null || !stored.startsWith("F:")) return stored;
+  const parts = stored.split(":");
+  const digitPath = String(filmId).split("").join("/");
+  if (parts.length === 3 && parts[1] === "p" && parts[2] !== "") {
+    return `https://a.ltrbxd.com/resized/film-poster/${digitPath}/${filmId}-${slug}-0-600-0-900-crop.jpg?v=${parts[2]}`;
+  }
+  if (parts.length === 4 && parts[1] === "b" && parts[2] !== "" && parts[3] !== "") {
+    return `https://a.ltrbxd.com/resized/alternative-backdrop/${digitPath}/tmdb/${parts[2]}-1920-1920-1080-1080-crop-000000.jpg?v=${parts[3]}`;
+  }
+  throw new Error("Corrupt factored artwork URL: " + stored);
+}
+
+export function unpackReviewBodies(block: Uint8Array): string[] {
+  const bytes = Buffer.from(inflateSync(block));
+  const bodies: string[] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    if (offset + 4 > bytes.length) throw new Error("Truncated review body block");
+    const length = bytes.readUInt32LE(offset);
+    offset += 4;
+    if (offset + length > bytes.length) throw new Error("Truncated review body in block");
+    bodies.push(bytes.subarray(offset, offset + length).toString("utf8"));
+    offset += length;
+  }
+  return bodies;
 }
 
 /** v5 -> v6: drop the unsafe UNIQUE imdb/tmdb indexes and rebuild them non-unique. */
@@ -376,6 +461,126 @@ function migrateV5ToV6(database: DatabaseSync): void {
     database.exec("CREATE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL");
     const after = (database.prepare("SELECT count(*) AS n FROM films").get() as { n: number }).n;
     if (before !== after) throw new Error("v5->v6 migration changed film count: " + before + " -> " + after);
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.exec("COMMIT");
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* primary error wins */ }
+    throw error;
+  }
+}
+
+/** v6 -> v7: move per-review deflated bodies into one block per film. */
+function migrateV6ToV7(database: DatabaseSync): void {
+  const hasBody = (database.prepare("PRAGMA table_info(reviews)").all() as Array<{ name: string }>)
+    .some((column) => column.name === "body_html");
+  if (!hasBody) {
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    return;
+  }
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = database.prepare(
+      "SELECT film_id, rank, body_html FROM reviews ORDER BY film_id, rank",
+    ).all() as Array<{ film_id: number; rank: number; body_html: Uint8Array }>;
+    const before = database.prepare("SELECT count(*) AS n FROM reviews").get() as { n: number };
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS review_bodies (
+        film_id INTEGER PRIMARY KEY REFERENCES films(id) ON DELETE CASCADE,
+        bodies BLOB NOT NULL
+      );
+      CREATE TABLE reviews_v7 (
+        viewing_id INTEGER PRIMARY KEY,
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        author_id INTEGER NOT NULL REFERENCES authors(id),
+        rank INTEGER NOT NULL,
+        rating_halves INTEGER CHECK (rating_halves BETWEEN 1 AND 10),
+        language TEXT,
+        spoilers INTEGER NOT NULL CHECK (spoilers IN (0, 1)),
+        like_count INTEGER NOT NULL,
+        comment_count INTEGER NOT NULL
+      );
+    `);
+    database.exec(`
+      INSERT INTO reviews_v7 (viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count)
+      SELECT viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count
+      FROM reviews;
+    `);
+    const byFilm = new Map<number, string[]>();
+    for (const row of rows) {
+      const bodies = byFilm.get(row.film_id) ?? [];
+      bodies.push(inflateSync(row.body_html).toString("utf8"));
+      byFilm.set(row.film_id, bodies);
+    }
+    const insertBlock = database.prepare("INSERT INTO review_bodies (film_id, bodies) VALUES (?, ?)");
+    for (const [filmId, bodies] of byFilm) insertBlock.run(filmId, packReviewBodies(bodies));
+    database.exec("DROP TABLE reviews");
+    database.exec("ALTER TABLE reviews_v7 RENAME TO reviews");
+    database.exec("CREATE INDEX IF NOT EXISTS reviews_film ON reviews(film_id, rank)");
+    const after = database.prepare("SELECT count(*) AS n FROM reviews").get() as { n: number };
+    if (before.n !== after.n) throw new Error("v6->v7 migration changed review count: " + before.n + " -> " + after.n);
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.exec("COMMIT");
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* primary error wins */ }
+    throw error;
+  }
+}
+
+/** v7 -> v8: dictionary-encode cast character names and release certifications. */
+function migrateV7ToV8(database: DatabaseSync): void {
+  const hasCharacterText = (database.prepare("PRAGMA table_info(cast_members)").all() as Array<{ name: string }>)
+    .some((column) => column.name === "character_name");
+  if (!hasCharacterText) {
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    return;
+  }
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS characters (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS certifications (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS cast_members_v8 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        position INTEGER NOT NULL,
+        character_id INTEGER REFERENCES characters(id),
+        PRIMARY KEY (film_id, position)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS releases_v8 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        type_id INTEGER NOT NULL REFERENCES release_types(id),
+        country_id INTEGER REFERENCES countries(id),
+        certification_id INTEGER REFERENCES certifications(id),
+        note TEXT
+      );
+    `);
+    const characterInsert = database.prepare("INSERT INTO characters (name) VALUES (?) ON CONFLICT(name) DO NOTHING");
+    const characterId = new Map<string, number>();
+    for (const row of database.prepare("SELECT DISTINCT character_name FROM cast_members WHERE character_name IS NOT NULL").all() as Array<{ character_name: string }>) {
+      characterInsert.run(row.character_name);
+      characterId.set(row.character_name, Number((database.prepare("SELECT id FROM characters WHERE name = ?").get(row.character_name) as { id: number } | undefined)?.id ?? 0));
+    }
+    const castInsert = database.prepare("INSERT INTO cast_members_v8 (film_id, person_id, position, character_id) VALUES (?, ?, ?, ?)");
+    for (const row of database.prepare("SELECT film_id, person_id, position, character_name FROM cast_members ORDER BY film_id, position").all() as Array<{ film_id: number; person_id: number; position: number; character_name: string | null }>) {
+      castInsert.run(row.film_id, row.person_id, row.position, (row.character_name === null ? null : characterId.get(row.character_name)) as number | null);
+    }
+    const certificationInsert = database.prepare("INSERT INTO certifications (name) VALUES (?) ON CONFLICT(name) DO NOTHING");
+    const certificationId = new Map<string, number>();
+    for (const row of database.prepare("SELECT DISTINCT certification FROM releases WHERE certification IS NOT NULL").all() as Array<{ certification: string }>) {
+      certificationInsert.run(row.certification);
+      certificationId.set(row.certification, Number((database.prepare("SELECT id FROM certifications WHERE name = ?").get(row.certification) as { id: number } | undefined)?.id ?? 0));
+    }
+    const releaseInsert = database.prepare("INSERT INTO releases_v8 (film_id, date, type_id, country_id, certification_id, note) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const row of database.prepare("SELECT film_id, date, type_id, country_id, certification, note FROM releases ORDER BY film_id, date").all() as Array<{ film_id: number; date: string; type_id: number; country_id: number | null; certification: string | null; note: string | null }>) {
+      releaseInsert.run(row.film_id, row.date, row.type_id, row.country_id, (row.certification === null ? null : certificationId.get(row.certification)) as number | null, row.note);
+    }
+    database.exec("DROP TABLE cast_members");
+    database.exec("ALTER TABLE cast_members_v8 RENAME TO cast_members");
+    database.exec("CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id, film_id, position)");
+    database.exec("DROP TABLE releases");
+    database.exec("ALTER TABLE releases_v8 RENAME TO releases");
+    database.exec("CREATE INDEX IF NOT EXISTS releases_film ON releases(film_id)");
     database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
     database.exec("COMMIT");
   } catch (error) {
@@ -403,8 +608,17 @@ export function openArchiveStore(path: string): ArchiveStore {
     } else if (versionRow.value === "4") {
       migrateV4ToV5(database);
       migrateV5ToV6(database);
+      migrateV6ToV7(database);
+      migrateV7ToV8(database);
     } else if (versionRow.value === "5") {
       migrateV5ToV6(database);
+      migrateV6ToV7(database);
+      migrateV7ToV8(database);
+    } else if (versionRow.value === "6") {
+      migrateV6ToV7(database);
+      migrateV7ToV8(database);
+    } else if (versionRow.value === "7") {
+      migrateV7ToV8(database);
     } else if (versionRow.value !== String(ARCHIVE_SCHEMA_VERSION)) {
       database.close();
       throw new Error("Letterboxd archive at " + path + " has schema version " + versionRow.value
@@ -536,12 +750,13 @@ export function openArchiveStore(path: string): ArchiveStore {
     country: database.prepare("INSERT INTO film_countries (film_id, country_id, position) VALUES (?, ?, ?)"),
     language: database.prepare("INSERT INTO film_languages (film_id, language_id, position, is_primary) VALUES (?, ?, ?, ?)"),
     alternativeTitle: database.prepare("INSERT INTO alternative_titles (film_id, position, title) VALUES (?, ?, ?)"),
-    cast: database.prepare("INSERT INTO cast_members (film_id, person_id, position, character_name) VALUES (?, ?, ?, ?)"),
+    cast: database.prepare("INSERT INTO cast_members (film_id, person_id, position, character_id) VALUES (?, ?, ?, ?)"),
     crew: database.prepare("INSERT INTO crew_members (film_id, role_id, person_id, position) VALUES (?, ?, ?, ?)"),
-    release: database.prepare("INSERT INTO releases (film_id, date, type_id, country_id, certification, note) VALUES (?, ?, ?, ?, ?, ?)"),
+    release: database.prepare("INSERT INTO releases (film_id, date, type_id, country_id, certification_id, note) VALUES (?, ?, ?, ?, ?, ?)"),
     review: database.prepare(`INSERT INTO reviews (
-      viewing_id, film_id, author_id, rank, rating_halves, body_html, language, spoilers, like_count, comment_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    reviewBodies: database.prepare("INSERT INTO review_bodies (film_id, bodies) VALUES (?, ?)"),
     releaseDateBySlug: database.prepare("SELECT release_date FROM films WHERE slug = ?"),
     filmExists: database.prepare("SELECT 1 AS present FROM films WHERE id = ?"),
   };
@@ -569,8 +784,8 @@ export function openArchiveStore(path: string): ArchiveStore {
       film.runtimeMinutes,
       film.tagline,
       film.synopsis,
-      film.artwork.posterUrl,
-      film.artwork.backdropUrl,
+      encodeArtworkUrl(film.artwork.posterUrl, id, film.ids.slug),
+      encodeArtworkUrl(film.artwork.backdropUrl, id, film.ids.slug),
       film.ids.imdb,
       film.ids.tmdb,
       film.ids.tmdbType,
@@ -595,7 +810,7 @@ export function openArchiveStore(path: string): ArchiveStore {
     }
     film.alternativeTitles.forEach((title, index) => statements.alternativeTitle.run(id, index, title));
     film.cast.forEach((member, index) => {
-      statements.cast.run(id, person(personPath(member.url), member.name), index, member.character);
+      statements.cast.run(id, person(personPath(member.url), member.name), index, member.character === null ? null : lookup("characters", member.character));
     });
     for (const credit of film.crew) {
       const roleId = lookup("roles", credit.role);
@@ -609,7 +824,7 @@ export function openArchiveStore(path: string): ArchiveStore {
         statements.release.run(id, release.date, typeId, null, null, null);
       }
       for (const country of release.countries) {
-        statements.release.run(id, release.date, typeId, lookup("countries", country.name), country.certification, country.note);
+        statements.release.run(id, release.date, typeId, lookup("countries", country.name), country.certification === null ? null : lookup("certifications", country.certification), country.note);
       }
     }
     for (const review of film.popularReviews) {
@@ -621,12 +836,14 @@ export function openArchiveStore(path: string): ArchiveStore {
         author(review.authorUsername, review.authorDisplayName),
         review.rank,
         review.rating === null ? null : Math.round(review.rating * 2),
-        deflateSync(review.bodyHtml),
         review.language,
         review.containsSpoilers ? 1 : 0,
         review.likeCount,
         review.commentCount,
       );
+    }
+    if (film.popularReviews.length > 0) {
+      statements.reviewBodies.run(id, packReviewBodies(film.popularReviews.map((review) => review.bodyHtml)));
     }
   }
 
