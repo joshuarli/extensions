@@ -251,7 +251,7 @@ async function scanVendorProfiles(
   pacer: AdaptivePacer,
 ): Promise<{ readonly added: number; readonly images: number; readonly scanned: number }> {
   const { client, store, signal, report, onImage } = deps;
-  const known = new Set(store.loadPosts().map((post) => post.shortcode));
+  const known = new Set((await store.loadPosts()).map((post) => post.shortcode));
   const pause = (): Promise<void> => abortableSleep(pacer.delay, signal);
   let added = 0;
   let images = 0;
@@ -313,9 +313,7 @@ async function scanVendorProfiles(
           onImage,
         });
         images += result.downloaded;
-        store.appendPost(post);
-        known.add(post.shortcode);
-        added++;
+        if (store.appendPost(post, known)) { known.add(post.shortcode); added++; }
         await pause();
       }
       if (!page.hasNext || page.cursor === null) break;
@@ -339,7 +337,7 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
     };
     store.saveState(state);
   }
-  const known = new Set(store.loadPosts().map((post) => post.shortcode));
+  const known = new Set((await store.loadPosts()).map((post) => post.shortcode));
   const pacer = new AdaptivePacer(options.pauseMs);
   const pause = (): Promise<void> => abortableSleep(pacer.delay, signal);
   let images = state.images;
@@ -413,9 +411,7 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
           onImage,
         });
         images += result.downloaded;
-        store.appendPost(post);
-        known.add(post.shortcode);
-        fresh++;
+        if (store.appendPost(post, known)) { known.add(post.shortcode); fresh++; }
         posts = known.size;
         if (posts >= options.limitPosts) break;
       }
@@ -435,13 +431,13 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
     if (posts >= options.limitPosts) break;
   }
 
-  let allPosts: ResearchPost[] = store.loadPosts();
+  let allPosts: ResearchPost[] = await store.loadPosts();
   if (signal.aborted) {
     return {
       posts: allPosts.length,
       images,
       skippedVideos,
-      vendors: store.loadVendors().length,
+      vendors: (await store.loadVendors()).length,
       statePath: store.statePath,
     };
   }
@@ -491,7 +487,7 @@ export async function runResearch(options: ResearchOptions, deps: ResearchDeps):
     const scan = await scanVendorProfiles(options, deps, vendors, pacer);
     images += scan.images;
     report("vendor feeds: " + scan.added + " new posts from " + scan.scanned + " vendors");
-    allPosts = store.loadPosts();
+    allPosts = await store.loadPosts();
   }
 
   store.writeVendors(vendors);

@@ -167,6 +167,16 @@ test("builds chapter headings", () => {
   assert.match(result.text, /### Intro & context/);
 });
 
+test("defers SRT generation until first access", () => {
+  const segments = [{ start: 0, text: "Hello world." }, { start: 5, text: "Second line." }];
+  const result = buildTranscript(segments);
+  const descriptor = Object.getOwnPropertyDescriptor(result, "srt");
+  assert.equal(typeof descriptor?.get, "function");
+  assert.equal(result.text, "**0:00** · Hello world.\n**0:05** · Second line.");
+  assert.match(result.srt, /00:00:00,000 --> 00:00:05,000/u);
+  assert.equal(result.srt, result.srt);
+});
+
 test("extracts explicit and engagement-panel chapters", () => {
   const chapters = extractChapters({
     playerOverlays: {

@@ -3,12 +3,16 @@ import {
   closeSync,
   copyFileSync,
   existsSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readFileSync,
   renameSync,
   rmSync,
   unlinkSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +39,73 @@ function fixPhotoUrl(url: string): string {
 
 export function filterCompletedMedia(jobs: readonly MediaJob[], folder: string): MediaJob[] {
   return jobs.filter((job) => !existsSync(join(folder, "media", job.filename)));
+}
+
+const MEDIA_INDEX_NAME = "media-index.json";
+
+interface MediaIndex {
+  bySha256: Record<string, string>;
+}
+
+function loadMediaIndex(folder: string): MediaIndex {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(folder, MEDIA_INDEX_NAME), "utf8"));
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const bySha256 = (parsed as { bySha256?: unknown }).bySha256;
+      if (bySha256 !== null && typeof bySha256 === "object" && !Array.isArray(bySha256)) {
+        const clean: Record<string, string> = {};
+        for (const [hash, filename] of Object.entries(bySha256 as Record<string, unknown>)) {
+          if (typeof filename === "string") clean[hash] = filename;
+        }
+        return { bySha256: clean };
+      }
+    }
+  } catch { /* missing or corrupt index: rebuild from files */ }
+  return { bySha256: {} };
+}
+
+function saveMediaIndex(folder: string, index: MediaIndex): void {
+  const temporary = join(folder, MEDIA_INDEX_NAME + ".tmp." + process.pid);
+  writeFileSync(temporary, JSON.stringify(index) + "\n", { mode: 0o644 });
+  renameSync(temporary, join(folder, MEDIA_INDEX_NAME));
+}
+
+/**
+ * Replace a freshly downloaded file with a hardlink to an existing file with
+ * the same SHA-256. Returns the linked filename or null when no peer exists.
+ */
+function linkDuplicate(mediaDir: string, target: string, sha256: string, index: MediaIndex): string | null {
+  const peerName = index.bySha256[sha256];
+  if (peerName === undefined || peerName === target.split("/").at(-1)) return null;
+  const peer = join(mediaDir, peerName);
+  try {
+    const peerStat = lstatSync(peer);
+    const targetStat = lstatSync(target);
+    if (peerStat.ino === targetStat.ino) return peerName;
+  } catch {
+    return null;
+  }
+  const temporary = join(mediaDir, ".dedup-" + process.pid + "-" + sha256.slice(0, 12) + ".tmp");
+  try {
+    linkSync(peer, temporary);
+  } catch {
+    return null;
+  }
+  try {
+    renameSync(temporary, target);
+    return peerName;
+  } catch {
+    rmSync(temporary, { force: true });
+    return null;
+  }
+}
+
+function recordDownload(folder: string, mediaDir: string, target: string, sha256: string, index: MediaIndex): void {
+  const linked = linkDuplicate(mediaDir, target, sha256, index);
+  if (linked === null) {
+    index.bySha256[sha256] = target.split("/").at(-1)!;
+    saveMediaIndex(folder, index);
+  }
 }
 
 export const formatSize = formatMediaSize;
@@ -67,6 +138,7 @@ async function fetchOne(
   attempts: number,
   maxBytes: number,
   signal: AbortSignal,
+  mediaIndex: MediaIndex,
 ): Promise<FetchResult> {
   const target = join(folder, "media", job.filename);
   let lastError = "unknown";
@@ -140,7 +212,9 @@ async function fetchOne(
       mkdirSync(join(folder, "media"), { recursive: true });
       placeFile(temporary, target);
       temporary = null;
-      return { kind: "downloaded", bytes: total, sha256: hash.digest("hex") };
+      const digest = hash.digest("hex");
+      recordDownload(folder, join(folder, "media"), target, digest, mediaIndex);
+      return { kind: "downloaded", bytes: total, sha256: digest };
     } catch (error) {
       if (signal.aborted) return { kind: "interrupted" };
       lastError = String(error instanceof Error ? error.message : error).slice(0, 160);
@@ -173,6 +247,7 @@ export async function downloadPostsMedia(
 ): Promise<MediaExportResult> {
   const { session, folder, maxBytes, signal } = options;
   mkdirSync(join(folder, "media"), { recursive: true });
+  const mediaIndex = loadMediaIndex(folder);
   const tempDir = mkdtempSync(join(tmpdir(), "x-archive-media-"));
   const failed: Array<{ filename: string; error: string }> = [];
   const skipped: Array<{ filename: string; bytes: number }> = [];
@@ -187,7 +262,7 @@ export async function downloadPostsMedia(
         const index = cursor;
         cursor += 1;
         const job = jobs[index]!;
-        const result = await fetchOne(session, tempDir, folder, job, 3, maxBytes, signal);
+        const result = await fetchOne(session, tempDir, folder, job, 3, maxBytes, signal, mediaIndex);
         if (result.kind === "downloaded") {
           downloaded += 1;
           downloadedDetails.push({ filename: job.filename, bytes: result.bytes, sha256: result.sha256 });

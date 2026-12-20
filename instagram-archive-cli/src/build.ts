@@ -26,9 +26,16 @@ export interface BuildSummary {
   readonly indexPath: string;
 }
 
+function writeIfChanged(fs: ArchiveFs, path: string, content: string): void {
+  if (fs.readText(path) === content) return;
+  fs.writeAtomicText(path, content);
+}
+
 export function buildSite(fs: ArchiveFs, db: ArchiveDb, outRoot: string, reporter: ProgressReporter, mediaDir = DEFAULT_MEDIA_DIRECTORY): BuildSummary {
   const states: Pick<CollectionState, "key">[] = [];
   let posts = 0;
+  let written = 0;
+  let skipped = 0;
   for (const key of db.listCollections()) {
     const dir = collectionDir(outRoot, key);
     const state = db.collection(key);
@@ -37,17 +44,28 @@ export function buildSite(fs: ArchiveFs, db: ArchiveDb, outRoot: string, reporte
     prepareMediaDirectory(fs, dir, mediaDir);
     const page = renderCollection({ state, posts: collectionPosts, mediaDirectory: mediaDir });
     for (const [name, content] of Object.entries(page.files)) {
-      fs.writeText(join(dir, name), content);
+      const path = join(dir, name);
+      if (fs.readText(path) === content) skipped++;
+      else { writeIfChanged(fs, path, content); written++; }
     }
-    fs.writeText(join(dir, "site.css"), SITE_CSS);
+    const cssPath = join(dir, "site.css");
+    if (fs.readText(cssPath) === SITE_CSS) skipped++;
+    else { writeIfChanged(fs, cssPath, SITE_CSS); written++; }
     states.push(state);
     posts += page.count;
     reporter.update({ phase: "build", done: states.length, total: states.length, note: key });
   }
   const indexPath = join(outRoot, "index.html");
-  fs.writeText(indexPath, renderIndex(states));
-  fs.writeText(join(outRoot, "site.css"), SITE_CSS);
-  fs.writeText(join(outRoot, "README.md"), archiveReadme(mediaDir));
-  reporter.finish("built " + states.length + " collections, " + posts + " posts");
+  const index = renderIndex(states);
+  if (fs.readText(indexPath) === index) skipped++;
+  else { writeIfChanged(fs, indexPath, index); written++; }
+  const rootCss = join(outRoot, "site.css");
+  if (fs.readText(rootCss) === SITE_CSS) skipped++;
+  else { writeIfChanged(fs, rootCss, SITE_CSS); written++; }
+  const readme = archiveReadme(mediaDir);
+  const readmePath = join(outRoot, "README.md");
+  if (fs.readText(readmePath) === readme) skipped++;
+  else { writeIfChanged(fs, readmePath, readme); written++; }
+  reporter.finish(`built ${states.length} collections, ${posts} posts (${written} written, ${skipped} unchanged)`);
   return { collections: states.length, posts, indexPath };
 }

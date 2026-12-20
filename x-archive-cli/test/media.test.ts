@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -59,6 +59,19 @@ function mediaFiles(): string[] {
   const mediaDir = join(root, "media");
   return existsSync(mediaDir) ? readdirSync(mediaDir) : [];
 }
+
+describe("media dedupe", () => {
+  it("hardlinks a second download of identical bytes instead of storing a second copy", async () => {
+    const result = await downloadPostsMedia([
+      job("a.jpg", baseUrl + "/small"),
+      job("b.jpg", baseUrl + "/small"),
+    ], { session, folder: root, maxBytes: 0, signal: new AbortController().signal });
+    expect(result.downloaded).toBe(2);
+    expect(lstatSync(join(root, "media", "a.jpg")).ino).toBe(lstatSync(join(root, "media", "b.jpg")).ino);
+    expect(readFileSync(join(root, "media", "a.jpg"))).toEqual(Buffer.alloc(1024, 7));
+    expect(readFileSync(join(root, "media", "b.jpg"))).toEqual(Buffer.alloc(1024, 7));
+  });
+});
 
 describe("media size limit", () => {
   it("writes files under the limit and records oversized ones as skipped", async () => {

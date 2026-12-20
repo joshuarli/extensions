@@ -68,9 +68,13 @@ export function buildTranscript(
     text.push(`**${timestamp}** · ${segment.text}`);
   }
 
+  let srtCache: string | undefined;
   return {
     text: text.join("\n"),
-    srt: buildSrt(segments),
+    get srt(): string {
+      if (srtCache === undefined) srtCache = buildSrt(segments);
+      return srtCache;
+    },
   };
 }
 

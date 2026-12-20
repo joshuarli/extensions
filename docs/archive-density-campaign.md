@@ -60,36 +60,43 @@ suite pass: **801 tests passed, 2 skipped**. The Letterboxd v5 work
 from the prior campaign (3,094 B/film, 2,814 films/s, flat RSS to
 100k) is the baseline for that family and is unaffected.
 
-## Audit findings not yet implemented (prioritized)
+## Landed in the follow-up pass
 
-1. **X flat stores are O(n²)** (`x-archive-cli/src/fs-store.ts:47-72`):
-   every page re-parses, Schema-decodes, and rewrites the whole
-   `bookmarks.json`/`likes.json`. Migrate to the SQLite pattern the
-   profile store already uses (`profile-db.ts`), or append per-page
-   JSONL with a checkpoint. Biggest single throughput lever in the repo.
-2. **X media has no deduplication** (`x-archive-cli/src/media.ts:33-35`):
-   existence-only skip; the SHA-256 already computed is never used for
-   lookup. Instagram's `media-store.ts` hardlink-by-digest design is
-   the model to copy.
-3. **X Discovery `raw_pages`** (`x-discovery-core/src/store.ts:202-204`)
-   stores the full GraphQL page *and* parsed posts — the largest
-   duplicate in the repo. Keep raw only on parse failure (as
-   `saveFailure` already does), or compress as a BLOB.
-4. **Instagram build rewrites everything every run**
-   (`instagram-archive-cli/src/build.ts:38-50`): hash-skip `site.css`,
-   `index.html`, `data/*.json`, and `*.html` when inputs are
-   unchanged; make writes atomic. Also hoist statement preparation
-   in `ArchiveDb`.
-5. **ChatGPT whole-file reads ×3 per run** (`download.ts:89, 180`):
-   compaction removes duplicate growth; a streaming index (id →
-   updatedMs/title) would remove the remaining full re-parse. Deferred
-   — compaction is the storage win; indexing is a throughput win.
-6. **YouTube transcript builds both `text` and `srt` always**
-   (`youtube-transcript-core/src/transcript.ts:44-67`): lazy format
-   selection halves CPU for the common Markdown path.
-7. **Oedo `loadPosts()` re-parses the whole JSONL per page**
-   (`oedo-researcher/src/store.ts:9-26`) and appends duplicates on
-   write. Photo re-encode is a product decision, not taken here.
+1. **X flat stores → SQLite** (`x-archive-cli/src/fs-store.ts`): one
+   `bookmarks.db`/`likes.db` per account, prepared upserts, WAL, and
+   legacy `bookmarks.json`/`folders.json` migration on first open
+   (legacy files renamed `.migrated`, never deleted). Measured:
+   10,000 posts in 200 pages — 11.2 s → 1.6 s (6.9×); full read
+   82 ms vs 24 ms (one-time export cost, acceptable).
+2. **X media dedupe** (`x-archive-cli/src/media.ts`): per-folder
+   `media-index.json` maps SHA-256 → filename; a second download of
+   identical bytes is hardlinked to the first. Test asserts same inode.
+3. **X Discovery `raw_pages`** now stored deflated as BLOB
+   (`x-discovery-core/src/store.ts`), with a one-time migration for
+   existing TEXT rows. Fixture page: 10,550 B → 398 B (96%). Added
+   `iterPosts()`/`iterObservations()` generators and WAL mode.
+4. **Instagram build write-skip + atomic writes** (`build.ts`):
+   unchanged outputs are skipped and counted; changed files go through
+   `writeAtomicText`. `ArchiveDb` statements are hoisted once in the
+   constructor (after schema creation).
+5. **YouTube transcript SRT is lazy** (`transcript.ts`): `buildTranscript`
+   returns a getter that builds `buildSrt` on first access only;
+   Markdown-only runs skip it entirely.
+6. **Oedo streaming + dedupe on write** (`store.ts`): `readJsonlLines`
+   streams line-by-line, preserving torn-tail tolerance; `appendPost`
+   takes a known-shortcode set and refuses duplicates.
+
+## Remaining opportunities
+
+- **ChatGPT whole-file reads ×3 per run** (`download.ts:89, 180`):
+  compaction removes duplicate growth; a streaming index (id →
+  updatedMs/title) would remove the remaining full re-parse. Deferred
+  — compaction is the storage win; indexing is a throughput win.
+- **Oedo photo re-encode** (resize/strip EXIF): would cut photo bytes
+  50–80%, but is a product decision, not a safe default.
+- **X `allRecords()` full read** is still O(N) at export — acceptable
+  for a cumulative export, but a streaming export would remove the
+  last whole-archive materialization.
 
 ## Deliberately rejected
 

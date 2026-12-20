@@ -66,6 +66,20 @@ export function lockArchive(root: string): () => void {
 
 export class ArchiveDb {
   readonly #db: DatabaseSync;
+  #collection!: ReturnType<DatabaseSync["prepare"]>;
+  #listCollections!: ReturnType<DatabaseSync["prepare"]>;
+  #posts!: ReturnType<DatabaseSync["prepare"]>;
+  #postShortcodes!: ReturnType<DatabaseSync["prepare"]>;
+  #postCount!: ReturnType<DatabaseSync["prepare"]>;
+  #upsertCheckpoint!: ReturnType<DatabaseSync["prepare"]>;
+  #postInsert!: ReturnType<DatabaseSync["prepare"]>;
+  #membershipInsert!: ReturnType<DatabaseSync["prepare"]>;
+  #reconcile!: ReturnType<DatabaseSync["prepare"]>;
+  #savePostUpdate!: ReturnType<DatabaseSync["prepare"]>;
+  #savePostMembership!: ReturnType<DatabaseSync["prepare"]>;
+  #cachedDigest!: ReturnType<DatabaseSync["prepare"]>;
+  #mediaMatches!: ReturnType<DatabaseSync["prepare"]>;
+  #indexMedia!: ReturnType<DatabaseSync["prepare"]>;
 
   constructor(path: string, legacy?: { fs: ArchiveFs; root: string }) {
     this.#db = openPrivateDatabase(path);
@@ -102,9 +116,9 @@ export class ArchiveDb {
           ) STRICT;
           CREATE INDEX media_by_digest ON media_files(digest);
         `);
+        this.#prepareStatements();
         for (const { state, posts } of legacy ? readLegacyCollections(legacy.fs, legacy.root) : []) {
           this.#saveCheckpoint(state);
-          const insert = this.#postInsert();
           const known = new Map<string, string>();
           for (const post of posts) {
             const encoded = JSON.stringify(post);
@@ -113,11 +127,10 @@ export class ArchiveDb {
               throw new Error("Conflicting legacy records for " + post.shortcode + " in @" + state.key);
             }
             known.set(post.shortcode, encoded);
-            insert.run(state.key, post.shortcode, post.username, post.postType, post.caption, JSON.stringify(post.media));
+            this.#postInsert.run(state.key, post.shortcode, post.username, post.postType, post.caption, JSON.stringify(post.media));
           }
-          const membership = this.#membershipInsert();
           for (const record of Object.values(state.membership)) {
-            membership.run(state.key, record.shortcode, record.username, record.postType, record.capturedAt, Number(record.complete));
+            this.#membershipInsert.run(state.key, record.shortcode, record.username, record.postType, record.capturedAt, Number(record.complete));
           }
         }
         this.#db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${VERSION}`);
@@ -126,6 +139,36 @@ export class ArchiveDb {
       this.#db.close();
       throw error;
     }
+    this.#prepareStatements();
+  }
+
+  #prepareStatements(): void {
+    this.#collection = this.#db.prepare("SELECT kind, cursor, complete FROM collections WHERE key = ?");
+    this.#listCollections = this.#db.prepare("SELECT key FROM collections ORDER BY key");
+    this.#posts = this.#db.prepare("SELECT shortcode, username, post_type, caption, media_json FROM posts WHERE collection = ? ORDER BY id");
+    this.#postShortcodes = this.#db.prepare("SELECT shortcode FROM posts WHERE collection = ?");
+    this.#postCount = this.#db.prepare("SELECT count(*) AS count FROM posts WHERE collection = ?");
+    this.#upsertCheckpoint = this.#db.prepare(`
+      INSERT INTO collections (key, kind, cursor, complete) VALUES (?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET cursor = excluded.cursor, complete = excluded.complete
+    `);
+    this.#postInsert = this.#db.prepare(`
+      INSERT INTO posts (collection, shortcode, username, post_type, caption, media_json)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(collection, shortcode) DO NOTHING
+    `);
+    this.#membershipInsert = this.#db.prepare(`
+      INSERT INTO membership (collection, shortcode, username, post_type, captured_at, complete)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(collection, shortcode) DO NOTHING
+    `);
+    this.#reconcile = this.#db.prepare("UPDATE membership SET complete = ? WHERE collection = ? AND shortcode = ? AND complete <> ?");
+    this.#savePostUpdate = this.#db.prepare("UPDATE posts SET username = ?, post_type = ?, caption = ?, media_json = ? WHERE collection = ? AND shortcode = ?");
+    this.#savePostMembership = this.#db.prepare("UPDATE membership SET complete = ? WHERE collection = ? AND shortcode = ?");
+    this.#cachedDigest = this.#db.prepare("SELECT digest FROM media_files WHERE path = ? AND fingerprint = ?");
+    this.#mediaMatches = this.#db.prepare("SELECT path, fingerprint FROM media_files WHERE digest = ? AND path <> ?");
+    this.#indexMedia = this.#db.prepare(`
+      INSERT INTO media_files (path, digest, fingerprint) VALUES (?, ?, ?)
+      ON CONFLICT(path) DO UPDATE SET digest = excluded.digest, fingerprint = excluded.fingerprint
+    `);
   }
 
   close(): void {
@@ -145,7 +188,7 @@ export class ArchiveDb {
   }
 
   collection(key: string): Checkpoint | undefined {
-    const row = this.#db.prepare("SELECT kind, cursor, complete FROM collections WHERE key = ?").get(key);
+    const row = this.#collection.get(key);
     if (row === undefined) return undefined;
     const { kind, cursor, complete } = row;
     if ((kind !== "profile" && kind !== "saved" && kind !== "tagged")
@@ -162,14 +205,14 @@ export class ArchiveDb {
   }
 
   listCollections(): string[] {
-    return this.#db.prepare("SELECT key FROM collections ORDER BY key").all().map(({ key }) => {
+    return this.#listCollections.all().map(({ key }) => {
       if (typeof key !== "string") throw new Error("Invalid collection key");
       return key;
     });
   }
 
   posts(key: string): Post[] {
-    const rows = this.#db.prepare("SELECT shortcode, username, post_type, caption, media_json FROM posts WHERE collection = ? ORDER BY id").all(key);
+    const rows = this.#posts.all(key);
     return rows.map((row) => decodePost({
       shortcode: row["shortcode"],
       username: row["username"],
@@ -180,86 +223,61 @@ export class ArchiveDb {
   }
 
   postShortcodes(key: string): string[] {
-    return this.#db.prepare("SELECT shortcode FROM posts WHERE collection = ?").all(key).map(({ shortcode }) => {
+    return this.#postShortcodes.all(key).map(({ shortcode }) => {
       if (typeof shortcode !== "string") throw new Error("Invalid post shortcode: " + key);
       return shortcode;
     });
   }
 
   postCount(key: string): number {
-    const count = this.#db.prepare("SELECT count(*) AS count FROM posts WHERE collection = ?").get(key)?.["count"];
+    const count = this.#postCount.get(key)?.["count"];
     if (typeof count !== "number") throw new Error("Invalid post count: " + key);
     return count;
   }
 
   #saveCheckpoint(state: Checkpoint): void {
     this.requireKind(state.key, state.kind);
-    this.#db.prepare(`
-      INSERT INTO collections (key, kind, cursor, complete) VALUES (?, ?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET cursor = excluded.cursor, complete = excluded.complete
-    `).run(state.key, state.kind, state.cursor, Number(state.complete));
-  }
-
-  #postInsert() {
-    return this.#db.prepare(`
-      INSERT INTO posts (collection, shortcode, username, post_type, caption, media_json)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(collection, shortcode) DO NOTHING
-    `);
-  }
-
-  #membershipInsert() {
-    return this.#db.prepare(`
-      INSERT INTO membership (collection, shortcode, username, post_type, captured_at, complete)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(collection, shortcode) DO NOTHING
-    `);
+    this.#upsertCheckpoint.run(state.key, state.kind, state.cursor, Number(state.complete));
   }
 
   commitScan(state: Checkpoint, posts: readonly Post[], capturedAt: MembershipRecord["capturedAt"]): void {
     this.#transaction(() => {
       this.#saveCheckpoint(state);
-      const insert = this.#postInsert();
-      const membership = this.#membershipInsert();
       for (const post of posts) {
-        insert.run(state.key, post.shortcode, post.username, post.postType, post.caption, JSON.stringify(post.media));
-        membership.run(state.key, post.shortcode, post.username, post.postType, capturedAt, 0);
+        this.#postInsert.run(state.key, post.shortcode, post.username, post.postType, post.caption, JSON.stringify(post.media));
+        this.#membershipInsert.run(state.key, post.shortcode, post.username, post.postType, capturedAt, 0);
       }
     });
   }
 
   reconcileCompletion(key: string, results: readonly { shortcode: string; complete: boolean }[]): void {
     this.#transaction(() => {
-      const update = this.#db.prepare("UPDATE membership SET complete = ? WHERE collection = ? AND shortcode = ? AND complete <> ?");
-      for (const { shortcode, complete } of results) update.run(Number(complete), key, shortcode, Number(complete));
+      for (const { shortcode, complete } of results) this.#reconcile.run(Number(complete), key, shortcode, Number(complete));
     });
   }
 
   savePost(key: string, post: Post, complete: boolean): void {
     this.#transaction(() => {
-      const result = this.#db.prepare("UPDATE posts SET username = ?, post_type = ?, caption = ?, media_json = ? WHERE collection = ? AND shortcode = ?")
-        .run(post.username, post.postType, post.caption, JSON.stringify(post.media), key, post.shortcode);
+      const result = this.#savePostUpdate.run(post.username, post.postType, post.caption, JSON.stringify(post.media), key, post.shortcode);
       if (result.changes === 0) throw new Error("Post is absent from collection: " + post.shortcode);
-      this.#db.prepare("UPDATE membership SET complete = ? WHERE collection = ? AND shortcode = ?")
-        .run(Number(complete), key, post.shortcode);
+      this.#savePostMembership.run(Number(complete), key, post.shortcode);
     });
   }
 
   cachedDigest(path: string, fingerprint: string): string | undefined {
-    const digest = this.#db.prepare("SELECT digest FROM media_files WHERE path = ? AND fingerprint = ?").get(path, fingerprint)?.["digest"];
+    const digest = this.#cachedDigest.get(path, fingerprint)?.["digest"];
     return typeof digest === "string" ? digest : undefined;
   }
 
   *mediaMatches(digest: string, except: string): Iterable<{ path: string; fingerprint: string }> {
-    for (const row of this.#db.prepare("SELECT path, fingerprint FROM media_files WHERE digest = ? AND path <> ?").iterate(digest, except)) {
+    for (const row of this.#mediaMatches.iterate(digest, except) as Iterable<Record<string, unknown>>) {
       if (typeof row["path"] !== "string" || typeof row["fingerprint"] !== "string") throw new Error("Invalid Instagram media index row");
       yield { path: row["path"], fingerprint: row["fingerprint"] };
     }
   }
 
   indexMedia(path: string, digest: string, fingerprint: string): void {
-    this.#db.prepare(`
-      INSERT INTO media_files (path, digest, fingerprint) VALUES (?, ?, ?)
-      ON CONFLICT(path) DO UPDATE SET digest = excluded.digest, fingerprint = excluded.fingerprint
-    `).run(path, digest, fingerprint);
+    this.#indexMedia.run(path, digest, fingerprint);
   }
 }
 

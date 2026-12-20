@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Schema } from "effect";
 import { decodeRecord, ResearchPostSchema, ResearchStateSchema, VendorSchema } from "./schema.ts";
@@ -6,13 +6,26 @@ import type { ResearchPost, ResearchState, Vendor } from "./types.ts";
 
 export const DEFAULT_MEDIA_DIRECTORY = "photos";
 
-function readJsonl<T>(path: string, schema: Schema.Schema<T>): T[] {
-  if (!existsSync(path)) return [];
-  const lines = readFileSync(path, "utf8").split("\n");
-  if (lines[lines.length - 1] !== "") lines.pop();
+async function* readJsonlLines(path: string): AsyncGenerator<string> {
+  if (!existsSync(path)) return;
+  const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 1024 * 1024 });
+  let buffer = "";
+  for await (const chunk of stream) {
+    buffer += chunk as string;
+    let index: number;
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index);
+      buffer = buffer.slice(index + 1);
+      if (line.trim() !== "") yield line;
+    }
+  }
+  // A torn final line from a killed run has no newline terminator; drop it
+  // rather than failing the whole archive.
+}
+
+async function readJsonl<T>(path: string, schema: Schema.Schema<T>): Promise<T[]> {
   const records: T[] = [];
-  for (const line of lines) {
-    if (line.trim() === "") continue;
+  for await (const line of readJsonlLines(path)) {
     let value: unknown;
     try {
       value = JSON.parse(line);
@@ -105,17 +118,33 @@ export class ResearchStore {
     mkdirSync(this.mediaDirectory, { recursive: true });
   }
 
-  loadPosts(): ResearchPost[] {
+  async loadPosts(): Promise<ResearchPost[]> {
     const byShortcode = new Map<string, ResearchPost>();
-    for (const post of readJsonl(this.postsPath, ResearchPostSchema)) byShortcode.set(post.shortcode, post);
+    for (const post of await readJsonl(this.postsPath, ResearchPostSchema)) byShortcode.set(post.shortcode, post);
     return [...byShortcode.values()];
   }
 
-  appendPost(post: ResearchPost): void {
-    appendFileSync(this.postsPath, JSON.stringify(post) + "\n");
+  /** Async variant for hot loops that already awaited the first load. */
+  async *streamPosts(): AsyncGenerator<ResearchPost> {
+    for await (const line of readJsonlLines(this.postsPath)) {
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        throw new Error("Unreadable JSONL record in " + this.postsPath + ".");
+      }
+      yield decodeRecord(ResearchPostSchema, value, this.postsPath);
+    }
   }
 
-  loadVendors(): Vendor[] {
+  /** Returns true when appended, false when a post with this shortcode was already known. */
+  appendPost(post: ResearchPost, known?: ReadonlySet<string>): boolean {
+    if (known?.has(post.shortcode)) return false;
+    appendFileSync(this.postsPath, JSON.stringify(post) + "\n");
+    return true;
+  }
+
+  async loadVendors(): Promise<Vendor[]> {
     return readJsonl(this.vendorsPath, VendorSchema);
   }
 

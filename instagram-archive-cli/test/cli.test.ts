@@ -363,7 +363,7 @@ describe("buildSite", () => {
     });
 
     expect(summary).toEqual({ collections: 2, posts: 1, indexPath: "/archive/index.html" });
-    expect(finished).toEqual(["built 2 collections, 1 posts"]);
+    expect(finished).toEqual(["built 2 collections, 1 posts (9 written, 0 unchanged)"]);
     const index = fs.readText("/archive/index.html");
     expect(index).toContain('<a href="@alice/alice.html">alice</a>');
     expect(index).toContain('<a href="@alice-saved/alice-saved.html">alice-saved</a>');

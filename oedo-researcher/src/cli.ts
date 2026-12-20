@@ -169,8 +169,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const store = new ResearchStore(outRoot, value("media-dir", parsed) ?? "photos");
 
     if (command.name === "stats") {
-      const posts = store.loadPosts();
-      const vendors = store.loadVendors();
+      const posts = await store.loadPosts();
+      const vendors = await store.loadVendors();
       process.stdout.write(`${posts.length} post(s), ${vendors.length} vendor(s) at ${outRoot}\n`);
       process.stdout.write(`photos: ${store.mediaDirectory}\n`);
       return 0;
@@ -178,7 +178,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     if (command.name === "build") {
       store.init();
       releaseLock = store.acquireLock();
-      const pages = renderSite(store, store.loadPosts(), store.loadVendors());
+      const pages = renderSite(store, await store.loadPosts(), await store.loadVendors());
       process.stdout.write("Built " + pages.indexPath + "\n");
       return 0;
     }
@@ -282,13 +282,13 @@ export async function main(argv: readonly string[]): Promise<number> {
         process.stderr.write("Interrupted. Progress is kept; re-run with --resume.\n");
         return await dieBySignal(interrupt);
       }
-      const pages = renderSite(store, store.loadPosts(), store.loadVendors());
+      const pages = renderSite(store, await store.loadPosts(), await store.loadVendors());
       process.stdout.write(`${report.posts} photo posts, ${report.images} images, ${report.vendors} vendors, ${report.skippedVideos} videos/reels skipped.\n`);
       process.stdout.write("Gallery: " + pages.indexPath + "\nVendors: " + pages.vendorsPath + "\nData: " + report.statePath + "\n");
       return 0;
     } catch (error) {
       if (error instanceof InstagramRequestFailure && error.kind !== "stopped") {
-        parkJob(store, error, store.loadPosts().length);
+        parkJob(store, error, (await store.loadPosts()).length);
         parked = true;
       }
       throw error;

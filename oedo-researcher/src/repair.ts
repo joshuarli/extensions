@@ -69,7 +69,7 @@ async function fetchToPath(
 }
 
 export async function repairMedia(options: RepairOptions, deps: RepairDeps): Promise<RepairReport> {
-  const posts = deps.store.loadPosts();
+  const posts = await deps.store.loadPosts();
   const updates = new Map<string, ResearchPost>();
   const failures: RepairFailure[] = [];
   let checked = 0;
@@ -141,7 +141,7 @@ export async function repairMedia(options: RepairOptions, deps: RepairDeps): Pro
     writeAtomic(deps.store.postsPath, text);
   }
 
-  const remaining = deps.store.loadPosts()
+  const remaining = (await deps.store.loadPosts())
     .filter((post) => missingIndexes(deps.store, post, options.maxImagesPerPost).length > 0).length;
   return { checked, downloaded, refreshed, failed, failures, remaining };
 }

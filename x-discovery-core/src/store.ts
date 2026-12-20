@@ -2,12 +2,21 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { deflateSync, inflateSync } from "node:zlib";
 import { Schema } from "effect";
 import type { PageCommit } from "./collector.ts";
 import { FeedSchema, type Feed, type FeedObservation, type ObservationRun } from "./observation.ts";
 import { DiscoveredPostSchema, type DiscoveredPost } from "./post.ts";
 
 const LEASE_MS = 10 * 60 * 1000;
+
+function compressJson(value: unknown): Uint8Array {
+  return deflateSync(JSON.stringify(value));
+}
+
+function decompressJson(bytes: Uint8Array): unknown {
+  return JSON.parse(inflateSync(bytes).toString("utf8"));
+}
 
 export function contentHash(post: DiscoveredPost): string {
   const normalized = JSON.stringify([
@@ -32,6 +41,8 @@ export class DiscoveryStore {
   constructor(path: string) {
     mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA journal_mode = WAL");
+    this.db.exec("PRAGMA synchronous = NORMAL");
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS runs ("
       + "  run_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, feed TEXT NOT NULL,"
@@ -49,16 +60,16 @@ export class DiscoveryStore {
       + "CREATE TABLE IF NOT EXISTS checkpoints ("
       + "  run_id TEXT PRIMARY KEY, cursor TEXT"
       + ");"
-      + "CREATE TABLE IF NOT EXISTS raw_pages ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, json TEXT NOT NULL,"
+      +       "CREATE TABLE IF NOT EXISTS raw_pages ("
+      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, json BLOB NOT NULL,"
       + "  PRIMARY KEY (run_id, page)"
       + ");"
       + "CREATE TABLE IF NOT EXISTS page_accounting ("
       + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, json TEXT NOT NULL,"
       + "  PRIMARY KEY (run_id, page)"
       + ");"
-      + "CREATE TABLE IF NOT EXISTS page_failures ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, detail TEXT NOT NULL, json TEXT NOT NULL,"
+      +       "CREATE TABLE IF NOT EXISTS page_failures ("
+      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, detail TEXT NOT NULL, json BLOB NOT NULL,"
       + "  PRIMARY KEY (run_id, page)"
       + ");"
       + "CREATE TABLE IF NOT EXISTS derivations ("
@@ -70,6 +81,26 @@ export class DiscoveryStore {
       + ");",
     );
     this.migrateObservations();
+    this.migrateRawPages();
+  }
+
+  private migrateRawPages(): void {
+    const column = this.db.prepare("PRAGMA table_info(raw_pages)").all() as Array<{ type: string }>;
+    if (column.some((entry) => entry.type.toUpperCase() === "BLOB")) return;
+    const rows = this.db.prepare("SELECT run_id, page, json FROM raw_pages").all() as Array<{ run_id: string; page: number; json: string }>;
+    if (rows.length === 0) return;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec("ALTER TABLE raw_pages RENAME TO raw_pages_legacy");
+      this.db.exec("CREATE TABLE raw_pages (run_id TEXT NOT NULL, page INTEGER NOT NULL, json BLOB NOT NULL, PRIMARY KEY (run_id, page))");
+      const insert = this.db.prepare("INSERT INTO raw_pages (run_id, page, json) VALUES (?, ?, ?)");
+      for (const row of rows) insert.run(row.run_id, row.page, deflateSync(row.json));
+      this.db.exec("DROP TABLE raw_pages_legacy");
+      this.db.exec("COMMIT");
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
+      throw error;
+    }
   }
 
   private migrateObservations(): void {
@@ -201,7 +232,7 @@ export class DiscoveryStore {
       const feed = run?.feed ?? input.feed;
       this.assertLease(run?.account_id ?? input.accountId, input.runId, feed);
       this.db.prepare("INSERT OR REPLACE INTO raw_pages (run_id, page, json) VALUES (?, ?, ?)")
-        .run(input.runId, input.page, JSON.stringify(input.data));
+        .run(input.runId, input.page, compressJson(input.data));
       this.db.prepare("INSERT OR REPLACE INTO page_accounting (run_id, page, json) VALUES (?, ?, ?)")
         .run(input.runId, input.page, JSON.stringify(input.accounting));
       input.posts.forEach((post, index) => {
@@ -227,7 +258,7 @@ export class DiscoveryStore {
   }
 
   saveFailure(runId: string, page: number, data: unknown, detail: string): void {
-    const json = JSON.stringify(data);
+    const json = compressJson(data);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const run = this.db.prepare("SELECT account_id, feed FROM runs WHERE run_id = ?").get(runId) as
@@ -256,36 +287,41 @@ export class DiscoveryStore {
     return row?.cursor ?? null;
   }
 
-  allPosts(): DiscoveredPost[] {
-    const rows = this.db.prepare("SELECT json FROM posts ORDER BY observed_at DESC").all() as Array<{ json: string }>;
+  *iterPosts(): Generator<DiscoveredPost> {
     const seen = new Set<string>();
-    const posts: DiscoveredPost[] = [];
-    for (const row of rows) {
-      const parsed: unknown = JSON.parse(row.json);
-      const post = Schema.decodeUnknownSync(DiscoveredPostSchema)(parsed);
+    for (const row of this.db.prepare("SELECT json FROM posts ORDER BY observed_at DESC").iterate() as Iterable<{ json: string }>) {
+      const post = Schema.decodeUnknownSync(DiscoveredPostSchema)(JSON.parse(row.json));
       if (seen.has(post.tweet_id)) continue;
       seen.add(post.tweet_id);
-      posts.push(post);
+      yield post;
     }
-    return posts;
+  }
+
+  allPosts(): DiscoveredPost[] {
+    return [...this.iterPosts()];
+  }
+
+  *iterObservations(runId: string): Generator<FeedObservation> {
+    for (const row of this.db.prepare(
+      "SELECT run_id, page, entry_id, position, tweet_id, author_id, author_handle, relationship, observed_at"
+      + " FROM observations WHERE run_id = ? ORDER BY page, position",
+    ).iterate(runId) as Iterable<Record<string, unknown>>) {
+      yield {
+        runId: String(row["run_id"]),
+        page: Number(row["page"]),
+        entryId: String(row["entry_id"]),
+        position: Number(row["position"]),
+        tweetId: row["tweet_id"] === null ? null : String(row["tweet_id"]),
+        authorId: row["author_id"] === null ? null : String(row["author_id"]),
+        authorHandle: row["author_handle"] === null ? null : String(row["author_handle"]),
+        relationship: String(row["relationship"]),
+        observedAt: String(row["observed_at"]),
+      };
+    }
   }
 
   observations(runId: string): FeedObservation[] {
-    const rows = this.db.prepare(
-      "SELECT run_id, page, entry_id, position, tweet_id, author_id, author_handle, relationship, observed_at"
-      + " FROM observations WHERE run_id = ? ORDER BY page, position",
-    ).all(runId) as Array<Record<string, unknown>>;
-    return rows.map((row) => ({
-      runId: String(row["run_id"]),
-      page: Number(row["page"]),
-      entryId: String(row["entry_id"]),
-      position: Number(row["position"]),
-      tweetId: row["tweet_id"] === null ? null : String(row["tweet_id"]),
-      authorId: row["author_id"] === null ? null : String(row["author_id"]),
-      authorHandle: row["author_handle"] === null ? null : String(row["author_handle"]),
-      relationship: String(row["relationship"]),
-      observedAt: String(row["observed_at"]),
-    }));
+    return [...this.iterObservations(runId)];
   }
 
   runs(accountId?: string): ObservationRun[] {
@@ -311,8 +347,13 @@ export class DiscoveryStore {
 
   rawPage(runId: string, page: number): unknown {
     const row = this.db.prepare("SELECT json FROM raw_pages WHERE run_id = ? AND page = ?")
-      .get(runId, page) as { json: string } | undefined;
-    return row ? JSON.parse(row.json) : null;
+      .get(runId, page) as { json: Uint8Array } | undefined;
+    if (!row) return null;
+    try {
+      return decompressJson(row.json);
+    } catch {
+      return JSON.parse(row.json as unknown as string);
+    }
   }
 
   saveDerivation(inputHash: string, version: string, result: unknown, at: string = new Date().toISOString()): void {

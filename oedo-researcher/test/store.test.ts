@@ -40,7 +40,7 @@ describe("research store", () => {
     expect(job.posts).toBe(7);
   });
 
-  it("ignores a torn final record left by a killed run", () => {
+  it("ignores a torn final record left by a killed run", async () => {
     const target = store();
     const post = {
       shortcode: "AAA111",
@@ -57,10 +57,10 @@ describe("research store", () => {
       sourceQuery: "oedo antique market",
     };
     writeFileSync(target.postsPath, JSON.stringify(post) + "\n" + JSON.stringify(post).slice(0, 40));
-    expect(target.loadPosts().map((entry) => entry.shortcode)).toEqual(["AAA111"]);
+    expect((await target.loadPosts()).map((entry) => entry.shortcode)).toEqual(["AAA111"]);
   });
 
-  it("collapses a replayed post to one record", () => {
+  it("collapses a replayed post to one record", async () => {
     const target = store();
     const post = {
       shortcode: "BBB222",
@@ -77,7 +77,7 @@ describe("research store", () => {
       sourceQuery: "oedo antique market",
     };
     writeFileSync(target.postsPath, JSON.stringify(post) + "\n" + JSON.stringify({ ...post, caption: "second" }) + "\n");
-    const posts = target.loadPosts();
+    const posts = await target.loadPosts();
     expect(posts).toHaveLength(1);
     expect(posts[0]!.caption).toBe("second");
   });
