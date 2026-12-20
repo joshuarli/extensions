@@ -90,7 +90,8 @@ export interface DownloadOptions {
 export type Command =
   | { readonly kind: "help" }
   | { readonly kind: "version" }
-  | { readonly kind: "download"; readonly options: DownloadOptions };
+  | { readonly kind: "download"; readonly options: DownloadOptions }
+  | { readonly kind: "dedup"; readonly outRoot: string };
 
 const schema: ArgSchema = {
   values: ["since", "until", "time-field", "out", "max-media-size", "limit", "backend", "session", "cdp-url"],
@@ -127,6 +128,11 @@ export function parseArgs(argv: readonly string[]): Command {
   const [command, ...rest] = argv;
   if (!command || command === "--help" || command === "-h") return { kind: "help" };
   if (command === "--version" || command === "-v") return { kind: "version" };
+  if (command === "dedup") {
+    if (rest.includes("--help") || rest.includes("-h")) return { kind: "help" };
+    const parsed = parseCliArgs(rest, { values: ["out"], flags: [], maxPositionals: 0 });
+    return { kind: "dedup", outRoot: parsed.values.get("out") ?? (process.env["CHATGPT_ARCHIVE_DOWNLOADS"] || join(downloadRoot(), "chatgpt")) };
+  }
   if (command !== "download") throw new UsageError(`Unknown command "${command}".\n\n${USAGE}`);
   if (rest.includes("--help") || rest.includes("-h")) return { kind: "help" };
   const parsed = parseCliArgs(rest, schema);

@@ -217,6 +217,26 @@ describe("v4 -> v5 migration", () => {
     check.close();
   });
 
+  it("repairs a database incorrectly stamped v9 with a v4 shape", () => {
+    const root = makeTempDir("letterboxd-false-v9-");
+    const path = archiveDatabasePath(root);
+    buildV4(path);
+    const db = new DatabaseSync(path);
+    db.prepare("UPDATE meta SET value = '9' WHERE key = 'schema_version'").run();
+    db.close();
+    const store = openArchiveStore(path);
+    expect(store.filmCount()).toBe(1);
+    expect(store.filmReviews(101)).toEqual([expect.objectContaining({ viewingId: "123456", bodyHtml: "<p>Loved it</p>" })]);
+    expect(store.filmArtwork(101)).toEqual({
+      posterUrl: "https://a.ltrbxd.com/poster.jpg", backdropUrl: "https://a.ltrbxd.com/backdrop.jpg",
+    });
+    store.close();
+    const check = new DatabaseSync(path, { readOnly: true });
+    expect(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()).toEqual({ value: "9" });
+    expect(check.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+    check.close();
+  });
+
   it("rejects a future schema version without modifying the file", () => {
     const root = makeTempDir("letterboxd-future-");
     const path = archiveDatabasePath(root);

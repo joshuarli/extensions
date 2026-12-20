@@ -624,45 +624,23 @@ function migrateV7ToV8(database: DatabaseSync): void {
         note TEXT
       );
     `);
-    const characterInsert = database.prepare("INSERT INTO characters (name) VALUES (?) ON CONFLICT(name) DO NOTHING");
-    const characterId = new Map<string, number>();
-    for (const row of database.prepare("SELECT DISTINCT character_name FROM cast_members WHERE character_name IS NOT NULL").all() as Array<{ character_name: string }>) {
-      characterInsert.run(row.character_name);
-      characterId.set(row.character_name, Number((database.prepare("SELECT id FROM characters WHERE name = ?").get(row.character_name) as { id: number } | undefined)?.id ?? 0));
-    }
-    const castInsert = database.prepare("INSERT INTO cast_members_v8 (film_id, person_id, position, character_id) VALUES (?, ?, ?, ?)");
-    let castCursor: { film_id: number; position: number } | null = null;
-    for (;;) {
-      const batch = (castCursor === null
-        ? database.prepare("SELECT film_id, person_id, position, character_name FROM cast_members ORDER BY film_id, position LIMIT 512").all()
-        : database.prepare("SELECT film_id, person_id, position, character_name FROM cast_members WHERE (film_id, position) > (?, ?) ORDER BY film_id, position LIMIT 512").all(castCursor.film_id, castCursor.position)) as Array<{ film_id: number; person_id: number; position: number; character_name: string | null }>;
-      if (batch.length === 0) break;
-      for (const row of batch) {
-        castInsert.run(row.film_id, row.person_id, row.position, (row.character_name === null ? null : characterId.get(row.character_name)) as number | null);
-      }
-      castCursor = batch[batch.length - 1]!;
-      if (batch.length < 512) break;
-    }
-    const certificationInsert = database.prepare("INSERT INTO certifications (name) VALUES (?) ON CONFLICT(name) DO NOTHING");
-    const certificationId = new Map<string, number>();
-    for (const row of database.prepare("SELECT DISTINCT certification FROM releases WHERE certification IS NOT NULL").all() as Array<{ certification: string }>) {
-      certificationInsert.run(row.certification);
-      certificationId.set(row.certification, Number((database.prepare("SELECT id FROM certifications WHERE name = ?").get(row.certification) as { id: number } | undefined)?.id ?? 0));
-    }
-    const releaseInsert = database.prepare("INSERT INTO releases_v8 (film_id, date, type_id, country_id, certification_id, note) VALUES (?, ?, ?, ?, ?, ?)");
-    // Releases have no surrogate key; paginate by rowid, the physical order.
-    let releaseCursor = 0;
-    for (;;) {
-      const batch = (releaseCursor === 0
-        ? database.prepare("SELECT rowid AS rid, film_id, date, type_id, country_id, certification, note FROM releases ORDER BY rowid LIMIT 512").all()
-        : database.prepare("SELECT rowid AS rid, film_id, date, type_id, country_id, certification, note FROM releases WHERE rowid > ? ORDER BY rowid LIMIT 512").all(releaseCursor)) as Array<{ rid: number; film_id: number; date: string; type_id: number; country_id: number | null; certification: string | null; note: string | null }>;
-      if (batch.length === 0) break;
-      for (const row of batch) {
-        releaseInsert.run(row.film_id, row.date, row.type_id, row.country_id, (row.certification === null ? null : certificationId.get(row.certification)) as number | null, row.note);
-      }
-      releaseCursor = batch[batch.length - 1]!.rid;
-      if (batch.length < 512) break;
-    }
+    // Dictionaries are populated set-wise and resolved with joins, so no
+    // unbounded distinct-string materialization happens in JS.
+    database.exec("INSERT OR IGNORE INTO characters (name) SELECT DISTINCT character_name FROM cast_members WHERE character_name IS NOT NULL");
+    database.exec(`
+      INSERT INTO cast_members_v8 (film_id, person_id, position, character_id)
+      SELECT cm.film_id, cm.person_id, cm.position, ch.id
+      FROM cast_members cm
+      LEFT JOIN characters ch ON ch.name = cm.character_name
+      ORDER BY cm.film_id, cm.position
+    `);
+    database.exec("INSERT OR IGNORE INTO certifications (name) SELECT DISTINCT certification FROM releases WHERE certification IS NOT NULL");
+    database.exec(`
+      INSERT INTO releases_v8 (film_id, date, type_id, country_id, certification_id, note)
+      SELECT r.film_id, r.date, r.type_id, r.country_id, cert.id, r.note
+      FROM releases r
+      LEFT JOIN certifications cert ON cert.name = r.certification
+    `);
     database.exec("DROP TABLE cast_members");
     database.exec("ALTER TABLE cast_members_v8 RENAME TO cast_members");
     database.exec("CREATE INDEX IF NOT EXISTS cast_members_person ON cast_members(person_id, film_id, position)");
@@ -698,25 +676,13 @@ function migrateV8ToV9(database: DatabaseSync): void {
         note_id INTEGER REFERENCES release_notes(id)
       );
     `);
-    const noteInsert = database.prepare("INSERT INTO release_notes (note) VALUES (?) ON CONFLICT(note) DO NOTHING");
-    const noteId = new Map<string, number>();
-    for (const row of database.prepare("SELECT DISTINCT note FROM releases WHERE note IS NOT NULL").all() as Array<{ note: string }>) {
-      noteInsert.run(row.note);
-      noteId.set(row.note, Number((database.prepare("SELECT id FROM release_notes WHERE note = ?").get(row.note) as { id: number } | undefined)?.id ?? 0));
-    }
-    const releaseInsert = database.prepare("INSERT INTO releases_v9 (film_id, date, type_id, country_id, certification_id, note_id) VALUES (?, ?, ?, ?, ?, ?)");
-    let releaseCursor = 0;
-    for (;;) {
-      const batch = (releaseCursor === 0
-        ? database.prepare("SELECT rowid AS rid, film_id, date, type_id, country_id, certification_id, note FROM releases ORDER BY rowid LIMIT 512").all()
-        : database.prepare("SELECT rowid AS rid, film_id, date, type_id, country_id, certification_id, note FROM releases WHERE rowid > ? ORDER BY rowid LIMIT 512").all(releaseCursor)) as Array<{ rid: number; film_id: number; date: string; type_id: number; country_id: number | null; certification_id: number | null; note: string | null }>;
-      if (batch.length === 0) break;
-      for (const row of batch) {
-        releaseInsert.run(row.film_id, row.date, row.type_id, row.country_id, row.certification_id, (row.note === null ? null : noteId.get(row.note)) as number | null);
-      }
-      releaseCursor = batch[batch.length - 1]!.rid;
-      if (batch.length < 512) break;
-    }
+    database.exec("INSERT OR IGNORE INTO release_notes (note) SELECT DISTINCT note FROM releases WHERE note IS NOT NULL");
+    database.exec(`
+      INSERT INTO releases_v9 (film_id, date, type_id, country_id, certification_id, note_id)
+      SELECT r.film_id, r.date, r.type_id, r.country_id, r.certification_id, n.id
+      FROM releases r
+      LEFT JOIN release_notes n ON n.note = r.note
+    `);
     database.exec("DROP TABLE releases");
     database.exec("ALTER TABLE releases_v9 RENAME TO releases");
     database.exec("CREATE INDEX IF NOT EXISTS releases_film ON releases(film_id)");
@@ -725,6 +691,37 @@ function migrateV8ToV9(database: DatabaseSync): void {
   } catch (error) {
     try { database.exec("ROLLBACK"); } catch { /* primary error wins */ }
     throw error;
+  }
+}
+
+/** True only when every migration destination shape is present. */
+function schemaInvariantsHold(database: DatabaseSync): boolean {
+  const columns = (table: string): string[] =>
+    (database.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>).map((row) => row.name);
+  const indexSql = (name: string): string | undefined =>
+    (database.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) as { sql: string } | undefined)?.sql;
+  const tableSql = (name: string): string | undefined =>
+    (database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string } | undefined)?.sql;
+  try {
+    return (
+      tableSql("cast_members")?.includes("WITHOUT ROWID") === true
+      && tableSql("review_bodies") !== undefined
+      && !columns("reviews").includes("body_html")
+      && !columns("cast_members").includes("character_name")
+      && columns("cast_members").includes("character_id")
+      && !columns("releases").includes("certification")
+      && columns("releases").includes("certification_id")
+      && !columns("releases").includes("note")
+      && columns("releases").includes("note_id")
+      && tableSql("characters") !== undefined
+      && tableSql("certifications") !== undefined
+      && tableSql("release_notes") !== undefined
+      && tableSql("films_fts") !== undefined
+      && !(indexSql("films_imdb")?.includes("UNIQUE") ?? false)
+      && !(indexSql("films_tmdb")?.includes("UNIQUE") ?? false)
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -761,6 +758,17 @@ export function openArchiveStore(path: string): ArchiveStore {
       migrateV8ToV9(database);
       database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
     } else {
+      // Never trust the stamp alone: a database incorrectly stamped v9 by
+      // an older build may still carry pre-v9 shapes. Validate the actual
+      // schema and migrate if any invariant is unmet.
+      if (!schemaInvariantsHold(database)) {
+        migrateV4ToV5(database);
+        migrateV5ToV6(database);
+        migrateV6ToV7(database);
+        migrateV7ToV8(database);
+        migrateV8ToV9(database);
+        database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+      }
       database.exec(SCHEMA);
     }
   }
