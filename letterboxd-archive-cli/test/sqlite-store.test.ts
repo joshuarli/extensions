@@ -114,9 +114,10 @@ describe("sqlite archive store", () => {
         { role: "Writer", person: "Writer Two" },
       ]);
     expect(rows(database, `
-      SELECT date, release_types.name AS type, countries.name AS country, certifications.name AS certification, note FROM releases
+      SELECT date, release_types.name AS type, countries.name AS country, certifications.name AS certification, release_notes.note FROM releases
       JOIN release_types ON release_types.id = type_id JOIN countries ON countries.id = country_id
       LEFT JOIN certifications ON certifications.id = releases.certification_id
+      LEFT JOIN release_notes ON release_notes.id = releases.note_id
       WHERE film_id = 101 ORDER BY date, country`))
       .toEqual([
         { date: "2025-01-10", type: "Premiere", country: "France", certification: null, note: "Festival" },

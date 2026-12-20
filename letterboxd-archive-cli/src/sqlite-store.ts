@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { deflateSync, inflateSync } from "node:zlib";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 
-export const ARCHIVE_SCHEMA_VERSION = 8;
+export const ARCHIVE_SCHEMA_VERSION = 9;
 
 export function archiveDatabasePath(root: string): string {
   return join(root, "letterboxd.sqlite");
@@ -155,13 +155,17 @@ CREATE TABLE IF NOT EXISTS certifications (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS release_notes (
+  id INTEGER PRIMARY KEY,
+  note TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS releases (
   film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
   type_id INTEGER NOT NULL REFERENCES release_types(id),
   country_id INTEGER REFERENCES countries(id),
   certification_id INTEGER REFERENCES certifications(id),
-  note TEXT
+  note_id INTEGER REFERENCES release_notes(id)
 );
 CREATE INDEX IF NOT EXISTS releases_film ON releases(film_id);
 CREATE TABLE IF NOT EXISTS reviews (
@@ -589,6 +593,48 @@ function migrateV7ToV8(database: DatabaseSync): void {
   }
 }
 
+/** v8 -> v9: dictionary-encode release notes. */
+function migrateV8ToV9(database: DatabaseSync): void {
+  const hasNoteText = (database.prepare("PRAGMA table_info(releases)").all() as Array<{ name: string }>)
+    .some((column) => column.name === "note");
+  if (!hasNoteText) {
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    return;
+  }
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS release_notes (id INTEGER PRIMARY KEY, note TEXT NOT NULL UNIQUE);
+      CREATE TABLE IF NOT EXISTS releases_v9 (
+        film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        type_id INTEGER NOT NULL REFERENCES release_types(id),
+        country_id INTEGER REFERENCES countries(id),
+        certification_id INTEGER REFERENCES certifications(id),
+        note_id INTEGER REFERENCES release_notes(id)
+      );
+    `);
+    const noteInsert = database.prepare("INSERT INTO release_notes (note) VALUES (?) ON CONFLICT(note) DO NOTHING");
+    const noteId = new Map<string, number>();
+    for (const row of database.prepare("SELECT DISTINCT note FROM releases WHERE note IS NOT NULL").all() as Array<{ note: string }>) {
+      noteInsert.run(row.note);
+      noteId.set(row.note, Number((database.prepare("SELECT id FROM release_notes WHERE note = ?").get(row.note) as { id: number } | undefined)?.id ?? 0));
+    }
+    const releaseInsert = database.prepare("INSERT INTO releases_v9 (film_id, date, type_id, country_id, certification_id, note_id) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const row of database.prepare("SELECT film_id, date, type_id, country_id, certification_id, note FROM releases ORDER BY film_id, date").all() as Array<{ film_id: number; date: string; type_id: number; country_id: number | null; certification_id: number | null; note: string | null }>) {
+      releaseInsert.run(row.film_id, row.date, row.type_id, row.country_id, row.certification_id, (row.note === null ? null : noteId.get(row.note)) as number | null);
+    }
+    database.exec("DROP TABLE releases");
+    database.exec("ALTER TABLE releases_v9 RENAME TO releases");
+    database.exec("CREATE INDEX IF NOT EXISTS releases_film ON releases(film_id)");
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.exec("COMMIT");
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* primary error wins */ }
+    throw error;
+  }
+}
+
 export function openArchiveStore(path: string): ArchiveStore {
   const database = new DatabaseSync(path);
   database.exec("PRAGMA journal_mode = WAL");
@@ -610,15 +656,21 @@ export function openArchiveStore(path: string): ArchiveStore {
       migrateV5ToV6(database);
       migrateV6ToV7(database);
       migrateV7ToV8(database);
+      migrateV8ToV9(database);
     } else if (versionRow.value === "5") {
       migrateV5ToV6(database);
       migrateV6ToV7(database);
       migrateV7ToV8(database);
+      migrateV8ToV9(database);
     } else if (versionRow.value === "6") {
       migrateV6ToV7(database);
       migrateV7ToV8(database);
+      migrateV8ToV9(database);
     } else if (versionRow.value === "7") {
       migrateV7ToV8(database);
+      migrateV8ToV9(database);
+    } else if (versionRow.value === "8") {
+      migrateV8ToV9(database);
     } else if (versionRow.value !== String(ARCHIVE_SCHEMA_VERSION)) {
       database.close();
       throw new Error("Letterboxd archive at " + path + " has schema version " + versionRow.value
@@ -646,9 +698,10 @@ export function openArchiveStore(path: string): ArchiveStore {
   function lookupStatementsFor(table: string): LookupStatements {
     let entry = lookupStatements.get(table);
     if (entry === undefined) {
+      const column = table === "release_notes" ? "note" : "name";
       entry = {
-        select: database.prepare("SELECT id FROM " + table + " WHERE name = ?"),
-        insert: database.prepare("INSERT INTO " + table + " (name) VALUES (?)"),
+        select: database.prepare("SELECT id FROM " + table + " WHERE " + column + " = ?"),
+        insert: database.prepare("INSERT INTO " + table + " (" + column + ") VALUES (?)"),
       };
       lookupStatements.set(table, entry);
     }
@@ -752,7 +805,7 @@ export function openArchiveStore(path: string): ArchiveStore {
     alternativeTitle: database.prepare("INSERT INTO alternative_titles (film_id, position, title) VALUES (?, ?, ?)"),
     cast: database.prepare("INSERT INTO cast_members (film_id, person_id, position, character_id) VALUES (?, ?, ?, ?)"),
     crew: database.prepare("INSERT INTO crew_members (film_id, role_id, person_id, position) VALUES (?, ?, ?, ?)"),
-    release: database.prepare("INSERT INTO releases (film_id, date, type_id, country_id, certification_id, note) VALUES (?, ?, ?, ?, ?, ?)"),
+    release: database.prepare("INSERT INTO releases (film_id, date, type_id, country_id, certification_id, note_id) VALUES (?, ?, ?, ?, ?, ?)"),
     review: database.prepare(`INSERT INTO reviews (
       viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
@@ -824,7 +877,7 @@ export function openArchiveStore(path: string): ArchiveStore {
         statements.release.run(id, release.date, typeId, null, null, null);
       }
       for (const country of release.countries) {
-        statements.release.run(id, release.date, typeId, lookup("countries", country.name), country.certification === null ? null : lookup("certifications", country.certification), country.note);
+        statements.release.run(id, release.date, typeId, lookup("countries", country.name), country.certification === null ? null : lookup("certifications", country.certification), country.note === null ? null : lookup("release_notes", country.note));
       }
     }
     for (const review of film.popularReviews) {
