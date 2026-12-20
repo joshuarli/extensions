@@ -73,11 +73,12 @@ Schema v9. Migrations v4→v5→v6→v7→v8→v9:
 
 - Watchdog rotates a consistent online backup every two hours,
   skipping when free space is below 2× live DB + 256 MiB.
-- `ops/drive-snapshot.sh` (GCSF) publishes immutable generation
-  manifests with SHA-256 payload hashes; restore stages to a temp
-  file, validates hash + integrity + film count, then publishes
-  atomically. Offline round-trip tests against a mock transport
-  cover compressed/uncompressed, tamper, and retention.
+- `ops/drive-snapshot.sh` publishes immutable generations with
+  SHA-256 manifests through `gdrive`; restore stages next to the
+  destination, validates hash + integrity + film count, then
+  publishes atomically. `test/drive-snapshot.test.ts` covers
+  concurrent writes, interruption, compression, tampering and
+  retention against a loopback Drive.
 - The archive must live on a local filesystem with SQLite-safe
   semantics, never a cloud mount.
 
