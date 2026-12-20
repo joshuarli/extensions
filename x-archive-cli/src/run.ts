@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
   collect,
@@ -152,6 +152,7 @@ interface FinishExportInput {
   outDir: string;
   folder: string;
   jsonFile: string;
+  archive: Record<string, unknown>;
   posts: unknown[];
   mediaFailedInArchive: number;
   debugTool: string;
@@ -161,7 +162,7 @@ interface FinishExportInput {
 }
 
 async function finishExport(input: FinishExportInput): Promise<RunSummary> {
-  const { session, credentials, options, status, outDir, folder, jsonFile, posts, mediaFailedInArchive, debugTool, archiveMeta, collectionReason } = input;
+  const { session, credentials, options, status, outDir, folder, jsonFile, archive, posts, mediaFailedInArchive, debugTool, archiveMeta, collectionReason } = input;
   mkdirSync(outDir, { recursive: true });
   const jobsAll = collectMediaJobs(posts);
   const missingFromArchive = jobsAll.missing + mediaFailedInArchive;
@@ -190,10 +191,10 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
     status.add("Media download stopped; saved media files are kept.");
   }
   const mediaDownloaded = jobsAll.jobs.length - jobs.length + media.downloaded;
-  const exportPath = join(outDir, jsonFile);
-  const exportData = JSON.parse(readFileSync(exportPath, "utf8")) as Record<string, unknown>;
-  exportData["media_manifest"] = buildMediaManifest(jobsAll.jobs, media);
-  writeJsonFile(exportPath, exportData, 0o644);
+  // The archive is still in memory: augment and rewrite it directly instead
+  // of re-reading, parsing, and re-serializing the whole export.
+  const exportData: Record<string, unknown> = { ...archive, media_manifest: buildMediaManifest(jobsAll.jobs, media) };
+  writeJsonFile(join(outDir, jsonFile), exportData, 0o644);
   const failures: string[] = [];
   const report = buildDebugReport(
     {
@@ -285,6 +286,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
   return finishExport({
     session, credentials, options, status, outDir, folder,
     jsonFile: "bookmarks.json",
+    archive: archive as unknown as Record<string, unknown>,
     posts: archive.bookmarks,
     mediaFailedInArchive: 0,
     contextPosts: 0,
@@ -335,6 +337,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
   return finishExport({
     session, credentials, options, status, outDir, folder,
     jsonFile: "likes.json",
+    archive: archive as unknown as Record<string, unknown>,
     posts: archive.likes,
     mediaFailedInArchive: 0,
     contextPosts: 0,
@@ -450,6 +453,7 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
   const summary = await finishExport({
     session, credentials, options, status, outDir, folder,
     jsonFile: "posts.json",
+    archive: archive as unknown as Record<string, unknown>,
     posts: archive.posts,
     mediaFailedInArchive: 0,
     contextPosts: rawContext.length,

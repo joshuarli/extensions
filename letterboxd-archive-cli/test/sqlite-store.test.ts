@@ -261,6 +261,53 @@ describe("sqlite archive store", () => {
     store.close();
   });
 
+  it("reconstructs reviews, artwork, releases, and cast through read APIs", () => {
+    const root = makeTempDir("letterboxd-read-apis-");
+    const store = openArchiveStore(archiveDatabasePath(root));
+    store.saveFilms([FILM]);
+    expect(store.filmReviews(101)).toEqual([{
+      viewingId: "123456", rank: 1, authorUsername: "reviewer", authorDisplayName: "A Reviewer",
+      ratingHalves: 9, bodyHtml: "<p>Loved it</p>", language: "en", containsSpoilers: false,
+      likeCount: 100, commentCount: 5,
+    }]);
+    expect(store.filmArtwork(101)).toEqual({
+      posterUrl: "https://a.ltrbxd.com/poster.jpg", backdropUrl: "https://a.ltrbxd.com/backdrop.jpg",
+    });
+    expect(store.filmArtwork(999)).toBeNull();
+    expect(store.filmReleases(101)).toEqual([
+      { date: "2025-01-10", type: "Premiere", country: "France", certification: null, note: "Festival" },
+      { date: "2025-01-15", type: "Theatrical", country: "Canada", certification: "18A", note: null },
+      { date: "2025-01-15", type: "Theatrical", country: "USA", certification: "R", note: null },
+    ]);
+    expect(store.filmCast(101)).toEqual([
+      { position: 0, personPath: "/actor/actor-one/", personName: "Actor One", character: "Character one" },
+      { position: 1, personPath: "/actor/actor-two/", personName: "Actor Two", character: null },
+    ]);
+    expect(store.filmReviews(999)).toEqual([]);
+    store.close();
+  });
+
+  it("keeps bodies with their own review when ranks are duplicated or unsorted", () => {
+    const root = makeTempDir("letterboxd-dup-rank-");
+    const store = openArchiveStore(archiveDatabasePath(root));
+    const duplicated: FilmMetadata = {
+      ...FILM,
+      popularReviews: [
+        { rank: 2, viewingId: "222", authorUsername: "second", authorDisplayName: "Second", rating: 3, bodyHtml: "<p>second body</p>", language: "en", containsSpoilers: false, likeCount: 1, commentCount: 0 },
+        { rank: 1, viewingId: "333", authorUsername: "first", authorDisplayName: "First", rating: 5, bodyHtml: "<p>first body</p>", language: "en", containsSpoilers: false, likeCount: 2, commentCount: 0 },
+        { rank: 1, viewingId: "111", authorUsername: "earlier", authorDisplayName: "Earlier", rating: 4, bodyHtml: "<p>earlier body</p>", language: "en", containsSpoilers: false, likeCount: 3, commentCount: 0 },
+      ],
+    };
+    store.saveFilms([duplicated]);
+    const reviews = store.filmReviews(101);
+    expect(reviews.map((review) => [review.viewingId, review.rank, review.bodyHtml])).toEqual([
+      ["111", 1, "<p>earlier body</p>"],
+      ["333", 1, "<p>first body</p>"],
+      ["222", 2, "<p>second body</p>"],
+    ]);
+    store.close();
+  });
+
   it("rejects an archive written by another schema version", () => {
     const root = makeTempDir("letterboxd-sqlite-version-");
     const path = archiveDatabasePath(root);

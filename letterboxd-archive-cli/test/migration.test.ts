@@ -191,6 +191,32 @@ describe("v4 -> v5 migration", () => {
     db.close();
   });
 
+  it.each([
+    "5",
+    "6",
+    "7",
+    "8",
+  ] as const)("interrupts after version %s and resumes to v9", (version) => {
+    const root = makeTempDir("letterboxd-interrupt-");
+    const path = archiveDatabasePath(root);
+    buildV4(path);
+    const db = new DatabaseSync(path);
+    db.exec("BEGIN IMMEDIATE");
+    db.exec("UPDATE meta SET value = '" + version + "' WHERE key = 'schema_version'");
+    db.exec("COMMIT");
+    db.close();
+    // A pre-stamped DB with the old shape must still migrate: the marker
+    // column check, not the version alone, decides whether work remains.
+    const store = openArchiveStore(path);
+    expect(store.filmCount()).toBe(1);
+    expect(store.filmReviews(101)).toEqual([expect.objectContaining({ viewingId: "123456", bodyHtml: "<p>Loved it</p>" })]);
+    store.close();
+    const check = new DatabaseSync(path, { readOnly: true });
+    expect(check.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()).toEqual({ value: "9" });
+    expect(check.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+    check.close();
+  });
+
   it("rejects a future schema version without modifying the file", () => {
     const root = makeTempDir("letterboxd-future-");
     const path = archiveDatabasePath(root);
