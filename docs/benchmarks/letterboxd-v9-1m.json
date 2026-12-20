@@ -1,0 +1,436 @@
+{
+  "films": 1000000,
+  "seed": 42,
+  "revision": "eca7869",
+  "node": "v26.14.0",
+  "sqlite": "3.54.1",
+  "host": "arm64/darwin",
+  "ingestMs": 1686305,
+  "filmsPerSec": 593,
+  "peakRssMiB": 223,
+  "mainBytes": 2334924800,
+  "dbFileBytesBeforeCheckpoint": 2334924800,
+  "walBytesBeforeCheckpoint": 29569272,
+  "bytesPerFilm": 2335,
+  "knownReleaseDateMs": 0,
+  "knownReleaseDateSample": null,
+  "components": [
+    {
+      "name": "review_bodies",
+      "allocated": 583983104,
+      "logical": 495114729,
+      "rows": 0
+    },
+    {
+      "name": "films",
+      "allocated": 312602624,
+      "logical": 292396731,
+      "rows": 1000000
+    },
+    {
+      "name": "releases",
+      "allocated": 164753408,
+      "logical": 125740075,
+      "rows": 5685672
+    },
+    {
+      "name": "crew_members_person",
+      "allocated": 150433792,
+      "logical": 102248615,
+      "rows": 0
+    },
+    {
+      "name": "crew_members",
+      "allocated": 149155840,
+      "logical": 102248615,
+      "rows": 9350056
+    },
+    {
+      "name": "cast_members",
+      "allocated": 138096640,
+      "logical": 95486091,
+      "rows": 8393014
+    },
+    {
+      "name": "reviews",
+      "allocated": 126537728,
+      "logical": 90930777,
+      "rows": 4316404
+    },
+    {
+      "name": "cast_members_person",
+      "allocated": 119635968,
+      "logical": 81463621,
+      "rows": 0
+    },
+    {
+      "name": "alternative_titles",
+      "allocated": 94666752,
+      "logical": 75409475,
+      "rows": 2499611
+    },
+    {
+      "name": "releases_film",
+      "allocated": 78204928,
+      "logical": 51138153,
+      "rows": 0
+    },
+    {
+      "name": "reviews_film",
+      "allocated": 73588736,
+      "logical": 51287231,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_films_1",
+      "allocated": 35721216,
+      "logical": 29066760,
+      "rows": 0
+    },
+    {
+      "name": "film_languages",
+      "allocated": 32706560,
+      "logical": 21490826,
+      "rows": 2359026
+    },
+    {
+      "name": "film_genres",
+      "allocated": 32186368,
+      "logical": 20615647,
+      "rows": 2498859
+    },
+    {
+      "name": "film_genres_by_genre",
+      "allocated": 27942912,
+      "logical": 17367702,
+      "rows": 0
+    },
+    {
+      "name": "film_languages_by_language",
+      "allocated": 26288128,
+      "logical": 16365293,
+      "rows": 0
+    },
+    {
+      "name": "film_themes",
+      "allocated": 25755648,
+      "logical": 16485706,
+      "rows": 2001329
+    },
+    {
+      "name": "film_studios",
+      "allocated": 25427968,
+      "logical": 16208818,
+      "rows": 2000070
+    },
+    {
+      "name": "film_themes_by_theme",
+      "allocated": 22454272,
+      "logical": 13883641,
+      "rows": 0
+    },
+    {
+      "name": "film_studios_by_studio",
+      "allocated": 22441984,
+      "logical": 13875636,
+      "rows": 0
+    },
+    {
+      "name": "films_year_rating",
+      "allocated": 22278144,
+      "logical": 17000000,
+      "rows": 0
+    },
+    {
+      "name": "films_imdb",
+      "allocated": 18952192,
+      "logical": 13793070,
+      "rows": 0
+    },
+    {
+      "name": "films_tmdb",
+      "allocated": 18403328,
+      "logical": 13372080,
+      "rows": 0
+    },
+    {
+      "name": "film_countries",
+      "allocated": 16416768,
+      "logical": 10435130,
+      "rows": 1300040
+    },
+    {
+      "name": "film_countries_by_country",
+      "allocated": 14520320,
+      "logical": 9035134,
+      "rows": 0
+    },
+    {
+      "name": "authors",
+      "allocated": 569344,
+      "logical": 457780,
+      "rows": 20000
+    },
+    {
+      "name": "sqlite_autoindex_authors_1",
+      "allocated": 389120,
+      "logical": 288762,
+      "rows": 0
+    },
+    {
+      "name": "people",
+      "allocated": 372736,
+      "logical": 325260,
+      "rows": 8100
+    },
+    {
+      "name": "sqlite_autoindex_people_1",
+      "allocated": 294912,
+      "logical": 240352,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_schema",
+      "allocated": 16384,
+      "logical": 8499,
+      "rows": 0
+    },
+    {
+      "name": "themes",
+      "allocated": 4096,
+      "logical": 193,
+      "rows": 16
+    },
+    {
+      "name": "studios",
+      "allocated": 4096,
+      "logical": 207,
+      "rows": 16
+    },
+    {
+      "name": "sqlite_autoindex_themes_1",
+      "allocated": 4096,
+      "logical": 208,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_studios_1",
+      "allocated": 4096,
+      "logical": 222,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_scans_1",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_roles_1",
+      "allocated": 4096,
+      "logical": 118,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_release_types_1",
+      "allocated": 4096,
+      "logical": 90,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_release_notes_1",
+      "allocated": 4096,
+      "logical": 21,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_meta_1",
+      "allocated": 4096,
+      "logical": 17,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_languages_1",
+      "allocated": 4096,
+      "logical": 173,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_genres_1",
+      "allocated": 4096,
+      "logical": 224,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_countries_1",
+      "allocated": 4096,
+      "logical": 215,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_characters_1",
+      "allocated": 4096,
+      "logical": 409,
+      "rows": 0
+    },
+    {
+      "name": "sqlite_autoindex_certifications_1",
+      "allocated": 4096,
+      "logical": 157,
+      "rows": 0
+    },
+    {
+      "name": "scans",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "scan_positions",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "roles",
+      "allocated": 4096,
+      "logical": 111,
+      "rows": 8
+    },
+    {
+      "name": "release_types",
+      "allocated": 4096,
+      "logical": 83,
+      "rows": 8
+    },
+    {
+      "name": "release_notes",
+      "allocated": 4096,
+      "logical": 21,
+      "rows": 0
+    },
+    {
+      "name": "meta",
+      "allocated": 4096,
+      "logical": 18,
+      "rows": 0
+    },
+    {
+      "name": "languages",
+      "allocated": 4096,
+      "logical": 158,
+      "rows": 16
+    },
+    {
+      "name": "genres",
+      "allocated": 4096,
+      "logical": 205,
+      "rows": 20
+    },
+    {
+      "name": "films_fts_idx",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "films_fts_docsize",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "films_fts_data",
+      "allocated": 4096,
+      "logical": 13,
+      "rows": 0
+    },
+    {
+      "name": "films_fts_content",
+      "allocated": 4096,
+      "logical": 0,
+      "rows": 0
+    },
+    {
+      "name": "films_fts_config",
+      "allocated": 4096,
+      "logical": 11,
+      "rows": 0
+    },
+    {
+      "name": "countries",
+      "allocated": 4096,
+      "logical": 196,
+      "rows": 20
+    },
+    {
+      "name": "characters",
+      "allocated": 4096,
+      "logical": 386,
+      "rows": 0
+    },
+    {
+      "name": "certifications",
+      "allocated": 4096,
+      "logical": 134,
+      "rows": 0
+    }
+  ],
+  "totalAllocated": 2334920704,
+  "queries": {
+    "film_by_id": {
+      "p50": 0.03329200018197298,
+      "p95": 0.058250000001862645,
+      "p99": 0.41975000011734664,
+      "plan": "SEARCH films USING INTEGER PRIMARY KEY (rowid=?)"
+    },
+    "film_by_slug": {
+      "p50": 0.022375000175088644,
+      "p95": 0.04458300000987947,
+      "p99": 0.10633400012739003,
+      "plan": "SEARCH films USING INDEX sqlite_autoindex_films_1 (slug=?)"
+    },
+    "film_by_imdb": {
+      "p50": 0.023499999893829226,
+      "p95": 0.030500000109896064,
+      "p99": 0.04383299988694489,
+      "plan": "SEARCH films USING INDEX films_imdb (imdb_id=?)"
+    },
+    "film_by_tmdb": {
+      "p50": 0.03575000003911555,
+      "p95": 0.04662499995902181,
+      "p99": 0.047291000140830874,
+      "plan": "SEARCH films USING INDEX films_tmdb (tmdb_id=?)"
+    },
+    "genre_filmography": {
+      "p50": 125.7902499998454,
+      "p95": 130.71974999993108,
+      "p99": 135.1806659998838,
+      "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH fg USING COVERING INDEX film_genres_by_genre (genre_id=?) | SEARCH f USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR ORDER BY"
+    },
+    "person_filmography": {
+      "p50": 14.513250000076368,
+      "p95": 14.82195800007321,
+      "p99": 15.904957999940962,
+      "plan": "SEARCH p USING COVERING INDEX sqlite_autoindex_people_1 (path=?) | SEARCH c USING COVERING INDEX cast_members_person (person_id=?) | SEARCH f USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR ORDER BY"
+    },
+    "year_genre_rating": {
+      "p50": 0.10345899988897145,
+      "p95": 0.13629200006835163,
+      "p99": 0.4133750000037253,
+      "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH f USING COVERING INDEX films_year_rating (year=? AND rating>?) | SEARCH fg USING PRIMARY KEY (film_id=? AND genre_id=?)"
+    },
+    "review_by_film": {
+      "p50": 0.009917000075802207,
+      "p95": 0.017958000069484115,
+      "p99": 0.026540999999269843,
+      "plan": "SEARCH reviews USING INDEX reviews_film (film_id=?)"
+    },
+    "count_by_genre": {
+      "p50": 3.0384169998578727,
+      "p95": 3.093542000046,
+      "p99": 3.6238329999614507,
+      "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH fg USING COVERING INDEX film_genres_by_genre (genre_id=?)"
+    }
+  }
+}
