@@ -70,17 +70,8 @@ except Exception:
     need=$((dbbytes * 2 + 268435456))
     if [ -n "$freebytes" ] && [ "$freebytes" -lt "$need" ]; then
       echo "$(date -u +%FT%TZ) BACKUP-SKIPPED free=$freebytes need=$need db=$dbbytes (live+WAL+new-backup budget)"
-    elif python3 -c "
-import sqlite3
-src = sqlite3.connect('file:$DB?mode=ro', uri=True)
-dst = sqlite3.connect('$DB.backup-new')
-src.backup(dst)
-dst.close()
-src.close()
-" 2>/dev/null; then
-      mv -f "$DB.backup-new" "$DB.backup" 2>/dev/null && lastbackup=$now
-    else
-      rm -f "$DB.backup-new"
+    elif python3 letterboxd-archive-cli/ops/sqlite-backup.py "$DB" "$DB.backup" 2>/dev/null; then
+      lastbackup=$now
     fi
   fi
 done
