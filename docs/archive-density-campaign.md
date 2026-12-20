@@ -128,6 +128,8 @@ Measured (seed 42, receipts in `docs/benchmarks/`):
 | v7 | 2,589 | 2,125 films/s | 212 MiB |
 | v8 @10k | 2,499 | 2,233 films/s | 223 MiB |
 | v8 @100k | 2,368 | 1,104 films/s | 243 MiB (flat) |
+| v9 @10k | 2,480 | 2,294 films/s | 221 MiB |
+| v9 @100k | 2,347 | 1,086 films/s | 222 MiB (flat) |
 
 The −30% gate is not met (−24.5% at 10k, −28.4% at 100k). The
 remaining lever is synopsis compression (42 B/film, −1.6%) at the

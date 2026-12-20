@@ -126,20 +126,20 @@ Findings:
 - 2026-12-19: Rotation removal deferred until RSS-flatness is proven
   at 100k; the supervisor/watchdog scripts stay compatible with v5.
 
-## Results (v5, after edits)
+## Results (v9, after edits)
 
-| Metric | v4 @10k | v5 @10k | v5 @100k |
+| Metric | v4 @10k | v9 @10k | v9 @100k |
 |---|---:|---:|---:|
-| Bytes/film | 3,308 | 3,094 | 2,853 |
-| Ingest | 1,480 films/s | 2,814 films/s | 1,350 films/s* |
-| Peak RSS | 138 MiB | 219 MiB | 226 MiB |
-| Warm query p95 (worst) | 20 ms (person LIKE scan) | 0.83 ms | <1 ms |
-| `film_by_imdb` / `film_by_tmdb` | SCAN, 1.44 ms | index, 0.02 ms | index, 0.02 ms |
+| Bytes/film | 3,308 | 2,480 | 2,347 |
+| Ingest | 1,480 films/s | 2,294 films/s | 1,086 films/s |
+| Peak RSS | 138 MiB | 221 MiB | 222 MiB |
+| Warm query p95 (worst) | 20 ms (person LIKE scan) | 1.08 ms | 12.8 ms (genre_filmography) |
+| `film_by_imdb` / `film_by_tmdb` | SCAN, 1.44 ms | index, 0.03 ms | index, 0.03 ms |
 
-\* 100k run used the pre-reverse-index build; RSS is flat (219 → 226 MiB),
-proving the 15,000-film rotation is masking nothing in the store. The
-rotation is kept for now because RSS is process-level, not store-level,
-and the supervisor already handles exit 42 gracefully.
+\* RSS is flat (221 → 222 MiB), proving the 15,000-film rotation is
+masking nothing in the store. The rotation is kept for now because RSS is
+process-level, not store-level, and the supervisor already handles exit
+42 gracefully. Receipts: `docs/benchmarks/letterboxd-v9-*.json`.
 
 Storage trade: reverse taxonomy indexes add ~152 B/film; WITHOUT ROWID
 and the dropped PK autoindexes more than offset them. Reviews remain
