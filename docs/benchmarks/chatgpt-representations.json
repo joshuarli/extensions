@@ -1,0 +1,14 @@
+{
+  "workload": "20 versions of one conversation, one new node per version, realistic message sizes",
+  "originalBytes": 191645,
+  "representations": {
+    "originalJsonl": 191645,
+    "blockDeflate": 2211,
+    "nodesPlusVersionsRaw": 22581,
+    "nodesPlusVersionsDeflated": 934,
+    "installedWithSidecar": 214226
+  },
+  "conclusion": "Block deflate beats node dedup on a single conversation (2,211 vs 22,581 raw). Node dedup only wins when nodes repeat across conversations. The dedup sidecar increases installed size until records.jsonl is replaced; keep both until a verified migration is authorized.",
+  "nodeCount": 21,
+  "versionCount": 20
+}

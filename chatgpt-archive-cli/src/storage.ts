@@ -1,5 +1,6 @@
 import {
   appendFileSync,
+  createReadStream,
   existsSync,
   linkSync,
   mkdirSync,
@@ -14,6 +15,8 @@ import { dirname } from "node:path";
 export interface ArchiveFs {
   mkdir(path: string): void;
   readText(path: string): string | null;
+  /** Stream lines without materializing the whole file. */
+  readLines(path: string): AsyncIterable<string>;
   appendText(path: string, text: string): void;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
@@ -36,6 +39,21 @@ export function createNodeArchiveFs(): ArchiveFs {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
       }
+    },
+    async *readLines(path) {
+      const stream = createReadStream(path, { encoding: "utf8" });
+      let buffer = "";
+      for await (const chunk of stream) {
+        buffer += chunk as string;
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (line !== "") yield line;
+          newline = buffer.indexOf("\n");
+        }
+      }
+      if (buffer !== "") yield buffer;
     },
     appendText(path, text) {
       appendFileSync(path, text, { mode: 0o600 });

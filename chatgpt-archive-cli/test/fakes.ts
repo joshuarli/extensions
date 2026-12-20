@@ -32,6 +32,13 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     readText(path) {
       return filesByName.get(path) ?? null;
     },
+    async *readLines(path) {
+      const text = filesByName.get(path);
+      if (text === undefined) return;
+      for (const line of text.split("\n")) {
+        if (line !== "") yield line;
+      }
+    },
     appendText(path, text) {
       filesByName.set(path, (filesByName.get(path) ?? "") + text);
     },
@@ -56,11 +63,11 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       filesByName.delete(path);
     },
     rename(from, to) {
-      if (filesByName.has(to) || bytesByName.has(to)) {
-        throw new Error("Refusing to overwrite existing media file: " + to);
-      }
       const data = bytesByName.get(from);
       if (data !== undefined) {
+        if (bytesByName.has(to) || filesByName.has(to)) {
+          throw new Error("Refusing to overwrite existing media file: " + to);
+        }
         bytesByName.delete(from);
         bytesByName.set(to, data);
       } else {

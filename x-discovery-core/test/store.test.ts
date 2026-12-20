@@ -68,10 +68,11 @@ describe("DiscoveryStore", () => {
     commit(run.runId, 1, "next", [post("1")]);
     commit(run.runId, 2, "next", [post("2")]);
     expect(store.compactRunPages(run.runId)).toBe(2);
-    expect(store.compactedPage(run.runId, 0)).toEqual({ data: { page: 1 } });
-    expect(store.compactedPage(run.runId, 1)).toEqual({ data: { page: 2 } });
-    expect(store.compactedPage(run.runId, 2)).toBeNull();
+    expect(store.compactedPage(run.runId, 1)).toEqual({ data: { page: 1 } });
+    expect(store.compactedPage(run.runId, 2)).toEqual({ data: { page: 2 } });
+    expect(store.compactedPage(run.runId, 3)).toBeNull();
     expect(store.rawPage(run.runId, 1)).toEqual({ data: { page: 1 } });
+    expect(store.rawPage(run.runId, 2)).toEqual({ data: { page: 2 } });
     expect(store.compactRunPages("no-such-run")).toBe(0);
   });
 

@@ -3,42 +3,86 @@ import { splitRecord, mergeRecord, canonicalNodeJson, type NodeVersion } from ".
 import { canonicalizeJson } from "../../chatgpt-archive-core/src/hash.ts";
 import { sha256Hex, type ArchiveFs } from "./storage.ts";
 
+export interface DedupSummary {
+  nodes: number;
+  versions: number;
+  quarantined: number;
+}
+
 /**
  * Build a lossless, content-addressed view of `records.jsonl`:
  *   nodes.jsonl    — one line per unique mapping node, keyed by content hash
  *   versions.jsonl — one line per record version, referencing node hashes
- * `records.jsonl` itself is never modified. Rebuilding is idempotent:
- * the same input always yields the same two files.
+ *   quarantine.jsonl — lines that could not be decoded or split (kept, never dropped)
+ * `records.jsonl` itself is never modified. The two index files are
+ * written to `.part` files and renamed into place only after the
+ * input is fully consumed, so an interrupted build never leaves a
+ * half-written index behind. Memory is bounded by the largest single
+ * record plus the set of distinct node hashes.
  */
-export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRecordLine: (line: string) => { id: string; createdMs: number; updatedMs: number; recordSha256: string; record: unknown } | null): Promise<{ nodes: number; versions: number }> {
-  const content = fs.readText(join(outputDir, "records.jsonl")) ?? "";
+export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRecordLine: (line: string) => { id: string; createdMs: number; updatedMs: number; recordSha256: string; record: unknown } | null): Promise<DedupSummary> {
+  const nodesPart = join(outputDir, "nodes.jsonl.part");
+  const versionsPart = join(outputDir, "versions.jsonl.part");
+  const quarantinePart = join(outputDir, "quarantine.jsonl.part");
+  fs.mkdir(outputDir);
+  fs.writeText(nodesPart, "");
+  fs.writeText(versionsPart, "");
+  fs.writeText(quarantinePart, "");
   const seenNodes = new Set<string>();
-  const nodeLines: string[] = [];
-  const versionLines: string[] = [];
-  for (const line of content.split("\n")) {
-    if (line.trim() === "") continue;
-    const decoded = decodeRecordLine(line);
-    if (decoded === null) continue;
-    const { nodes, version } = await splitRecord(decoded.record);
-    for (const entry of nodes) {
-      if (!seenNodes.has(entry.hash)) {
-        seenNodes.add(entry.hash);
-        nodeLines.push(JSON.stringify({ hash: entry.hash, node: JSON.parse(canonicalNodeJson(entry.node)) }));
+  let nodeCount = 0;
+  let versionCount = 0;
+  let quarantined = 0;
+  const quarantine = (line: string, reason: string): void => {
+    quarantined++;
+    fs.appendText(quarantinePart, JSON.stringify({ reason, line }) + "\n");
+  };
+  try {
+    for await (const line of fs.readLines(join(outputDir, "records.jsonl"))) {
+      const decoded = decodeRecordLine(line);
+      if (decoded === null) {
+        quarantine(line, "decode-failed");
+        continue;
       }
+      let split;
+      try {
+        split = await splitRecord(decoded.record);
+      } catch {
+        quarantine(line, "split-failed");
+        continue;
+      }
+      for (const entry of split.nodes) {
+        if (!seenNodes.has(entry.hash)) {
+          seenNodes.add(entry.hash);
+          nodeCount++;
+          fs.appendText(nodesPart, JSON.stringify({ hash: entry.hash, node: JSON.parse(canonicalNodeJson(entry.node)) }) + "\n");
+        }
+      }
+      versionCount++;
+      fs.appendText(versionsPart, JSON.stringify({
+        id: decoded.id,
+        recordSha256: decoded.recordSha256,
+        createdMs: decoded.createdMs,
+        updatedMs: decoded.updatedMs,
+        nodes: split.version.nodes,
+        extra: split.version.extra,
+        ...(split.version.currentNode !== undefined ? { currentNode: split.version.currentNode } : {}),
+      }) + "\n");
     }
-    versionLines.push(JSON.stringify({
-      id: decoded.id,
-      recordSha256: decoded.recordSha256,
-      createdMs: decoded.createdMs,
-      updatedMs: decoded.updatedMs,
-      nodes: version.nodes,
-      extra: version.extra,
-      ...(version.currentNode !== undefined ? { currentNode: version.currentNode } : {}),
-    }));
+  } catch (error) {
+    // An interrupted read must not publish partial indexes.
+    for (const part of [nodesPart, versionsPart, quarantinePart]) {
+      try { fs.remove(part); } catch { /* best effort */ }
+    }
+    throw error;
   }
-  fs.writeText(join(outputDir, "nodes.jsonl"), nodeLines.length > 0 ? nodeLines.join("\n") + "\n" : "");
-  fs.writeText(join(outputDir, "versions.jsonl"), versionLines.length > 0 ? versionLines.join("\n") + "\n" : "");
-  return { nodes: seenNodes.size, versions: versionLines.length };
+  fs.rename(nodesPart, join(outputDir, "nodes.jsonl"));
+  fs.rename(versionsPart, join(outputDir, "versions.jsonl"));
+  if (quarantined > 0) {
+    fs.rename(quarantinePart, join(outputDir, "quarantine.jsonl"));
+  } else {
+    try { fs.remove(quarantinePart); } catch { /* none */ }
+  }
+  return { nodes: nodeCount, versions: versionCount, quarantined };
 }
 
 /** Verify a rebuilt version against the original record line. */

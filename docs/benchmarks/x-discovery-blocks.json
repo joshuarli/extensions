@@ -1,0 +1,32 @@
+{
+  "pages": 100,
+  "rawBytes": 818680,
+  "perPageDeflateBytes": 50679,
+  "perPageRatio": 0.062,
+  "blocks": [
+    {
+      "blockSize": 16,
+      "bytes": 31719,
+      "ratio": 0.039,
+      "unpackMs": 1.2
+    },
+    {
+      "blockSize": 32,
+      "bytes": 30835,
+      "ratio": 0.038,
+      "unpackMs": 0.9
+    },
+    {
+      "blockSize": 64,
+      "bytes": 30325,
+      "ratio": 0.037,
+      "unpackMs": 1.5
+    },
+    {
+      "blockSize": 128,
+      "bytes": 30040,
+      "ratio": 0.037,
+      "unpackMs": 0.6
+    }
+  ]
+}

@@ -1,12 +1,12 @@
 {
   "films": 100000,
   "seed": 42,
-  "revision": "b432b62",
+  "revision": "1b546bf",
   "node": "v26.14.0",
   "sqlite": "3.54.1",
   "host": "arm64/darwin",
-  "ingestMs": 92056,
-  "filmsPerSec": 1086,
+  "ingestMs": 95431,
+  "filmsPerSec": 1048,
   "peakRssMiB": 222,
   "mainBytes": 234717184,
   "dbFileBytesBeforeCheckpoint": 234717184,
@@ -379,57 +379,57 @@
   "totalAllocated": 234717184,
   "queries": {
     "film_by_id": {
-      "p50": 0.032124999997904524,
-      "p95": 0.052041999995708466,
-      "p99": 0.3942090000055032,
+      "p50": 0.03245800000149757,
+      "p95": 0.044500000003608875,
+      "p99": 0.40337499999441206,
       "plan": "SEARCH films USING INTEGER PRIMARY KEY (rowid=?)"
     },
     "film_by_slug": {
-      "p50": 0.022166000009747222,
-      "p95": 0.03787499999452848,
-      "p99": 0.04624999999941792,
+      "p50": 0.023083000007318333,
+      "p95": 0.033208000008016825,
+      "p99": 0.03820799999812152,
       "plan": "SEARCH films USING INDEX sqlite_autoindex_films_1 (slug=?)"
     },
     "film_by_imdb": {
-      "p50": 0.023665999993681908,
-      "p95": 0.027999999991152436,
-      "p99": 0.03800000000046566,
+      "p50": 0.02329099999042228,
+      "p95": 0.038499999995110556,
+      "p99": 0.045499999992898665,
       "plan": "SEARCH films USING INDEX films_imdb (imdb_id=?)"
     },
     "film_by_tmdb": {
-      "p50": 0.03525000000081491,
-      "p95": 0.04575000000477303,
-      "p99": 0.055165999991004355,
+      "p50": 0.035209000008762814,
+      "p95": 0.04662500000267755,
+      "p99": 0.058042000004206784,
       "plan": "SEARCH films USING INDEX films_tmdb (tmdb_id=?)"
     },
     "genre_filmography": {
-      "p50": 12.676375000010012,
-      "p95": 12.78108400000201,
-      "p99": 12.789749999996275,
+      "p50": 12.551957999996375,
+      "p95": 12.636624999999185,
+      "p99": 12.821624999996857,
       "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH fg USING COVERING INDEX film_genres_by_genre (genre_id=?) | SEARCH f USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR ORDER BY"
     },
     "person_filmography": {
-      "p50": 1.1670420000009472,
-      "p95": 1.2807920000050217,
-      "p99": 1.5705829999933485,
+      "p50": 1.138334000002942,
+      "p95": 1.1783750000031432,
+      "p99": 1.4612919999926817,
       "plan": "SEARCH p USING COVERING INDEX sqlite_autoindex_people_1 (path=?) | SEARCH c USING COVERING INDEX cast_members_person (person_id=?) | SEARCH f USING INTEGER PRIMARY KEY (rowid=?) | USE TEMP B-TREE FOR ORDER BY"
     },
     "year_genre_rating": {
-      "p50": 0.0716250000114087,
-      "p95": 0.09970800000883173,
-      "p99": 0.29912499999045394,
+      "p50": 0.07720899999549147,
+      "p95": 0.10608299999148585,
+      "p99": 0.3010409999988042,
       "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH f USING COVERING INDEX films_year_rating (year=? AND rating>?) | SEARCH fg USING PRIMARY KEY (film_id=? AND genre_id=?)"
     },
     "review_by_film": {
-      "p50": 0.008958999998867512,
-      "p95": 0.01704200000676792,
-      "p99": 0.030665999991470017,
+      "p50": 0.008750000008149073,
+      "p95": 0.015417000002344139,
+      "p99": 0.032707999998820014,
       "plan": "SEARCH reviews USING INDEX reviews_film (film_id=?)"
     },
     "count_by_genre": {
-      "p50": 0.32079100000555627,
-      "p95": 0.336209000000963,
-      "p99": 0.3864999999932479,
+      "p50": 0.3196250000037253,
+      "p95": 0.33299999999871943,
+      "p99": 0.4036249999917345,
       "plan": "SEARCH g USING COVERING INDEX sqlite_autoindex_genres_1 (name=?) | SEARCH fg USING COVERING INDEX film_genres_by_genre (genre_id=?)"
     }
   }
