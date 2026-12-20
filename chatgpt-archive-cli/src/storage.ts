@@ -1,19 +1,13 @@
 import {
   appendFileSync,
-  closeSync,
-  createReadStream,
   existsSync,
-  fsyncSync,
   linkSync,
   mkdirSync,
-  openSync,
   readFileSync,
   readdirSync,
   renameSync,
-  rmSync,
   unlinkSync,
   writeFileSync,
-  writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
 
@@ -23,10 +17,6 @@ export interface ArchiveFs {
   appendText(path: string, text: string): void;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
-  /** Stream the file line by line without loading it whole. */
-  readLines(path: string): AsyncIterable<string>;
-  /** Atomically replace a file with the lines produced by `write`. */
-  rewriteLines(path: string, write: (emit: (line: string) => void) => AsyncIterable<void> | void): Promise<void>;
   listDirs(path: string): readonly string[];
   exists(path: string): boolean;
   writeBytes(path: string, bytes: Uint8Array): void;
@@ -46,37 +36,6 @@ export function createNodeArchiveFs(): ArchiveFs {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw error;
       }
-    },
-    async *readLines(path) {
-      const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 1024 * 1024 });
-      let buffer = "";
-      for await (const chunk of stream) {
-        buffer += chunk as string;
-        let index: number;
-        while ((index = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, index);
-          buffer = buffer.slice(index + 1);
-          if (line.length > 0) yield line;
-        }
-      }
-      if (buffer.length > 0) yield buffer;
-    },
-    async rewriteLines(path, write) {
-      mkdirSync(dirname(path), { recursive: true });
-      const part = path + ".compact." + process.pid + ".part";
-      const descriptor = openSync(part, "w", 0o600);
-      try {
-        const emit = (line: string): void => { writeSync(descriptor, line + "\n"); };
-        const result = write(emit);
-        if (result !== undefined) await result;
-        fsyncSync(descriptor);
-      } catch (error) {
-        try { rmSync(part, { force: true }); } catch { /* best effort */ }
-        throw error;
-      } finally {
-        closeSync(descriptor);
-      }
-      renameSync(part, path);
     },
     appendText(path, text) {
       appendFileSync(path, text, { mode: 0o600 });

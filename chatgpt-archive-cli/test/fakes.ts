@@ -42,18 +42,6 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       filesByName.delete(path + ".part");
       filesByName.set(path, text);
     },
-    async *readLines(path) {
-      const text = filesByName.get(path);
-      if (text === undefined) return;
-      for (const line of text.split("\n")) {
-        if (line.length > 0) yield line;
-      }
-    },
-    async rewriteLines(path, write) {
-      const lines: string[] = [];
-      await write((line) => lines.push(line));
-      filesByName.set(path, lines.length === 0 ? "" : lines.join("\n") + "\n");
-    },
     listDirs(path) {
       const prefix = path.endsWith("/") ? path : path + "/";
       return [...dirs]

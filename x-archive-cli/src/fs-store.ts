@@ -93,12 +93,17 @@ class SqliteCollectionStore {
       );
     `);
     const version = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
-    if (version === undefined) {
-      this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(SCHEMA_VERSION);
-      this.migrateLegacy();
-    } else if (version.value !== SCHEMA_VERSION) {
+    if (version !== undefined && version.value !== SCHEMA_VERSION) {
       this.db.close();
       throw new Error("Unsupported " + kind + " archive schema version: " + version.value);
+    }
+    // Import first, then mark the schema in the same transaction. A crash
+    // before commit leaves no marker and no partial import; a crash after
+    // commit but before the legacy files are renamed leaves them in place,
+    // and the next open re-imports idempotently before renaming.
+    if (this.hasLegacyFiles()) this.migrateLegacy();
+    if (version === undefined) {
+      this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(SCHEMA_VERSION);
     }
     const columns = this.db.prepare("PRAGMA table_info(posts)").all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === "inserted")) {
@@ -127,43 +132,53 @@ class SqliteCollectionStore {
     };
   }
 
+  private hasLegacyFiles(): boolean {
+    return existsSync(this.legacyPath)
+      || (this.legacyFoldersPath !== "" && existsSync(this.legacyFoldersPath));
+  }
+
   private migrateLegacy(): void {
     const legacyExists = existsSync(this.legacyPath);
     const foldersExist = this.legacyFoldersPath !== "" && existsSync(this.legacyFoldersPath);
     if (!legacyExists && !foldersExist) return;
+    // Parse before opening the transaction: a corrupt legacy file must
+    // leave the database completely untouched.
+    const records = legacyExists ? parseLegacyRecords(this.legacyPath).map((record) => decodeBookmark(record)) : [];
+    const folders = foldersExist
+      ? parseLegacyRecords(this.legacyFoldersPath).filter(
+          (record): record is { id: string; name: string } =>
+            typeof (record as { id?: unknown }).id === "string"
+            && typeof (record as { name?: unknown }).name === "string",
+        )
+      : [];
     const upsert = this.db.prepare(
       "INSERT INTO posts (tweet_id, json, raw_tweet, inserted) VALUES (?, ?, ?, ?)"
-      + " ON CONFLICT(tweet_id) DO UPDATE SET json = excluded.json, raw_tweet = excluded.raw_tweet",
+      + " ON CONFLICT(tweet_id) DO UPDATE SET json = excluded.json, raw_tweet = excluded.raw_tweet, inserted = posts.inserted",
     );
     const folderUpsert = this.db.prepare(
       "INSERT INTO folders (id, name, inserted) VALUES (?, ?, ?)"
-      + " ON CONFLICT(id) DO UPDATE SET name = excluded.name",
+      + " ON CONFLICT(id) DO UPDATE SET name = excluded.name, inserted = folders.inserted",
     );
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (legacyExists) {
-        const records = parseLegacyRecords(this.legacyPath);
-        records.forEach((record, index) => {
-          const decoded = decodeBookmark(record);
-          upsert.run(decoded.tweet_id, JSON.stringify(normalizedFields(decoded)), serializeRawTweet(decoded), index);
-        });
-      }
-      if (foldersExist) {
-        for (const record of parseLegacyRecords(this.legacyFoldersPath)) {
-          const folder = record as { id?: unknown; name?: unknown };
-          if (typeof folder.id === "string" && typeof folder.name === "string") {
-            folderUpsert.run(folder.id, folder.name, 0);
-          }
-        }
-      }
+      records.forEach((decoded, index) => {
+        upsert.run(decoded.tweet_id, JSON.stringify(normalizedFields(decoded)), serializeRawTweet(decoded), index);
+      });
+      folders.forEach((folder, index) => folderUpsert.run(folder.id, folder.name, index));
+      this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('legacy_migrated', '1')").run();
       this.db.exec("COMMIT");
-      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      if (legacyExists) renameSync(this.legacyPath, this.legacyPath + ".migrated");
-      if (foldersExist) renameSync(this.legacyFoldersPath, this.legacyFoldersPath + ".migrated");
     } catch (error) {
       try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
       throw error;
     }
+    // Only after the import is committed do we move the legacy files aside.
+    // A crash between commit and rename is safe: the next open sees the
+    // legacy files, re-imports idempotently, and renames them again.
+    try {
+      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } catch { /* checkpoint is best-effort; the data is committed */ }
+    if (legacyExists) renameSync(this.legacyPath, this.legacyPath + ".migrated");
+    if (foldersExist) renameSync(this.legacyFoldersPath, this.legacyFoldersPath + ".migrated");
   }
 
   savePage(items: RawBookmark[], folderId?: string): void {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
@@ -148,6 +149,40 @@ describe("sqlite collection stores", () => {
     await store.savePage([incoming]);
     expect((await store.allRecords()).map((r) => (r as { tweet_id: string }).tweet_id)).toEqual(["100", "200", "300"]);
     store.close();
+  });
+
+  it("re-imports idempotently when legacy files survive a crash after commit", async () => {
+    const dir = useTempStateRoot();
+    const old = Schema.decodeUnknownSync(BookmarkSchema)(post("100", "café"));
+    const legacy = join(dir, "x-archive", "stores", "123");
+    mkdirSync(legacy, { recursive: true });
+    writeFileSync(join(legacy, "bookmarks.json"), JSON.stringify([old]));
+    writeFileSync(join(legacy, "folders.json"), JSON.stringify([{ id: "keep", name: "old" }]));
+    const first = new FsBookmarksStore("123");
+    expect((await first.allRecords()).map((r) => (r as { tweet_id: string }).tweet_id)).toEqual(["100"]);
+    first.close();
+    // Simulate a crash between commit and rename: legacy files are back.
+    renameSync(join(legacy, "bookmarks.json.migrated"), join(legacy, "bookmarks.json"));
+    renameSync(join(legacy, "folders.json.migrated"), join(legacy, "folders.json"));
+    const second = new FsBookmarksStore("123");
+    expect((await second.allRecords()).map((r) => (r as { tweet_id: string }).tweet_id)).toEqual(["100"]);
+    expect(await second.allFolders()).toEqual([{ id: "keep", name: "old" }]);
+    expect(existsSync(join(legacy, "bookmarks.json.migrated"))).toBe(true);
+    second.close();
+  });
+
+  it("leaves no schema marker when legacy import fails", async () => {
+    const dir = useTempStateRoot();
+    const legacy = join(dir, "x-archive", "stores", "123");
+    mkdirSync(legacy, { recursive: true });
+    const path = join(legacy, "bookmarks.json");
+    writeFileSync(path, JSON.stringify([post("100", "first"), { tweet_id: "broken" }]));
+    await expect(Promise.resolve().then(() => new FsBookmarksStore("123"))).rejects.toThrow();
+    const db = new DatabaseSync(join(legacy, "bookmarks.db"), { readOnly: true });
+    expect(db.prepare("SELECT count(*) AS n FROM meta WHERE key = 'schema_version'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM posts").get()).toEqual({ n: 0 });
+    db.close();
+    expect(readFileSync(path, "utf8")).toContain('"first"');
   });
 
   it("rejects a corrupt legacy archive and leaves it untouched", async () => {

@@ -156,11 +156,53 @@ describe("sqlite archive store", () => {
     database.close();
   });
 
+  it("keeps distinct films that share an IMDb and TMDB identifier", () => {
+    const root = makeTempDir("letterboxd-shared-ids-");
+    const path = archiveDatabasePath(root);
+    const store = openArchiveStore(path);
+    const second: FilmMetadata = {
+      ...FILM,
+      ids: { letterboxd: 202, slug: "example-2025-copy", imdb: FILM.ids.imdb, tmdb: FILM.ids.tmdb, tmdbType: FILM.ids.tmdbType },
+      title: "Example copy",
+      popularReviews: [{ ...FILM.popularReviews[0]!, viewingId: "654321" }],
+    };
+    store.saveFilms([FILM, second]);
+    expect(store.filmCount()).toBe(2);
+    store.close();
+    const db = new DatabaseSync(path, { readOnly: true });
+    expect(rows(db, "SELECT id, title FROM films WHERE imdb_id = ? ORDER BY id", "tt0000101"))
+      .toEqual([{ id: 101, title: "Example" }, { id: 202, title: "Example copy" }]);
+    expect(rows(db, "SELECT count(*) AS n FROM cast_members WHERE film_id = 101")).toEqual([{ n: 2 }]);
+    expect(rows(db, "SELECT count(*) AS n FROM cast_members WHERE film_id = 202")).toEqual([{ n: 2 }]);
+    const imdbIndex = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'films_imdb'").get() as { sql: string };
+    expect(imdbIndex.sql).toMatch(/^CREATE INDEX/);
+    expect(imdbIndex.sql).not.toContain("UNIQUE");
+    const tmdbIndex = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'films_tmdb'").get() as { sql: string };
+    expect(tmdbIndex.sql).toMatch(/^CREATE INDEX/);
+    expect(tmdbIndex.sql).not.toContain("UNIQUE");
+    db.close();
+  });
+
+  it("rejects a slug owned by a different film without deleting either film", () => {
+    const root = makeTempDir("letterboxd-slug-conflict-");
+    const path = archiveDatabasePath(root);
+    const store = openArchiveStore(path);
+    store.saveFilms([FILM]);
+    const conflicting: FilmMetadata = { ...FILM, ids: { ...FILM.ids, letterboxd: 303 } };
+    expect(() => store.saveFilms([conflicting])).toThrow(/UNIQUE constraint failed: films\.slug/);
+    expect(store.filmCount()).toBe(1);
+    store.close();
+    const db = new DatabaseSync(path, { readOnly: true });
+    expect(db.prepare("SELECT title FROM films WHERE id = 101").get()).toEqual({ title: "Example" });
+    expect(db.prepare("SELECT count(*) AS n FROM cast_members WHERE film_id = 101").get()).toEqual({ n: 2 });
+    db.close();
+  });
+
   it("rolls back a batch when a film is invalid", () => {
     const root = makeTempDir("letterboxd-sqlite-rollback-");
     const path = archiveDatabasePath(root);
     const store = openArchiveStore(path);
-    const invalid: FilmMetadata = { ...FILM, ids: { ...FILM.ids, letterboxd: 102 }, popularReviews: [{ ...FILM.popularReviews[0]!, viewingId: "not-a-number" }] };
+    const invalid: FilmMetadata = { ...FILM, ids: { ...FILM.ids, letterboxd: 102, slug: "invalid-2025" }, popularReviews: [{ ...FILM.popularReviews[0]!, viewingId: "not-a-number" }] };
     expect(() => store.saveFilms([FILM, invalid])).toThrow(/viewing id/iu);
     expect(store.filmCount()).toBe(0);
     store.saveFilms([FILM]);

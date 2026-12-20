@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -70,6 +71,35 @@ describe("media dedupe", () => {
     expect(lstatSync(join(root, "media", "a.jpg")).ino).toBe(lstatSync(join(root, "media", "b.jpg")).ino);
     expect(readFileSync(join(root, "media", "a.jpg"))).toEqual(Buffer.alloc(1024, 7));
     expect(readFileSync(join(root, "media", "b.jpg"))).toEqual(Buffer.alloc(1024, 7));
+  });
+});
+
+describe("media dedupe hardening", () => {
+  it("does not link to a peer whose contents changed after indexing", async () => {
+    const first = await downloadPostsMedia([
+      job("a.jpg", baseUrl + "/small"),
+    ], { session, folder: root, maxBytes: 0, signal: new AbortController().signal });
+    expect(first.downloaded).toBe(1);
+    const digest = createHash("sha256").update(Buffer.alloc(1024, 7)).digest("hex");
+    expect(JSON.parse(readFileSync(join(root, "media-index.json"), "utf8"))).toMatchObject({ bySha256: { [digest]: "a.jpg" } });
+    // Tamper with the indexed peer, then download identical fresh bytes.
+    writeFileSync(join(root, "media", "a.jpg"), Buffer.alloc(1024, 9));
+    const second = await downloadPostsMedia([
+      job("b.jpg", baseUrl + "/small"),
+    ], { session, folder: root, maxBytes: 0, signal: new AbortController().signal });
+    expect(second.downloaded).toBe(1);
+    expect(readFileSync(join(root, "media", "b.jpg"))).toEqual(Buffer.alloc(1024, 7));
+    expect(lstatSync(join(root, "media", "a.jpg")).ino).not.toBe(lstatSync(join(root, "media", "b.jpg")).ino);
+  });
+
+  it("ignores index entries with unsafe filenames", async () => {
+    const digest = createHash("sha256").update(Buffer.alloc(1024, 7)).digest("hex");
+    writeFileSync(join(root, "media-index.json"), JSON.stringify({ bySha256: { [digest]: "../escape.jpg" } }));
+    const result = await downloadPostsMedia([
+      job("safe.jpg", baseUrl + "/small"),
+    ], { session, folder: root, maxBytes: 0, signal: new AbortController().signal });
+    expect(result.downloaded).toBe(1);
+    expect(readFileSync(join(root, "media", "safe.jpg"))).toEqual(Buffer.alloc(1024, 7));
   });
 });
 

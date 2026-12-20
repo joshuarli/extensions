@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 
-export const ARCHIVE_SCHEMA_VERSION = 5;
+export const ARCHIVE_SCHEMA_VERSION = 6;
 
 export function archiveDatabasePath(root: string): string {
   return join(root, "letterboxd.sqlite");
@@ -48,8 +48,8 @@ CREATE TABLE IF NOT EXISTS films (
   liked_count INTEGER,
   fetched_at INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS films_year_rating ON films(year, rating DESC);
 CREATE TABLE IF NOT EXISTS people (
   id INTEGER PRIMARY KEY,
@@ -335,8 +335,8 @@ function migrateV4ToV5(database: DatabaseSync): void {
       CREATE INDEX IF NOT EXISTS film_studios_by_studio ON film_studios(studio_id, film_id);
       CREATE INDEX IF NOT EXISTS film_countries_by_country ON film_countries(country_id, film_id);
       CREATE INDEX IF NOT EXISTS film_languages_by_language ON film_languages(language_id, film_id);
-      CREATE UNIQUE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
-      CREATE UNIQUE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS films_year_rating ON films(year, rating DESC);
       CREATE VIRTUAL TABLE IF NOT EXISTS films_fts USING fts5(
         film_id UNINDEXED,
@@ -355,13 +355,32 @@ function migrateV4ToV5(database: DatabaseSync): void {
       const row = database.prepare("SELECT count(*) AS n FROM " + table).get() as { n: number } | undefined;
       if (row?.n !== before) throw new Error(`Migration changed row count for ${table}: ${before} -> ${row?.n}`);
     }
-    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run("5");
     database.exec("COMMIT");
   } catch (error) {
     database.exec("ROLLBACK");
     throw error;
   } finally {
     database.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
+/** v5 -> v6: drop the unsafe UNIQUE imdb/tmdb indexes and rebuild them non-unique. */
+function migrateV5ToV6(database: DatabaseSync): void {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const before = (database.prepare("SELECT count(*) AS n FROM films").get() as { n: number }).n;
+    database.exec("DROP INDEX IF EXISTS films_imdb");
+    database.exec("DROP INDEX IF EXISTS films_tmdb");
+    database.exec("CREATE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL");
+    database.exec("CREATE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL");
+    const after = (database.prepare("SELECT count(*) AS n FROM films").get() as { n: number }).n;
+    if (before !== after) throw new Error("v5->v6 migration changed film count: " + before + " -> " + after);
+    database.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(ARCHIVE_SCHEMA_VERSION));
+    database.exec("COMMIT");
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* primary error wins */ }
+    throw error;
   }
 }
 
@@ -383,6 +402,9 @@ export function openArchiveStore(path: string): ArchiveStore {
       database.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(String(ARCHIVE_SCHEMA_VERSION));
     } else if (versionRow.value === "4") {
       migrateV4ToV5(database);
+      migrateV5ToV6(database);
+    } else if (versionRow.value === "5") {
+      migrateV5ToV6(database);
     } else if (versionRow.value !== String(ARCHIVE_SCHEMA_VERSION)) {
       database.close();
       throw new Error("Letterboxd archive at " + path + " has schema version " + versionRow.value
@@ -487,13 +509,27 @@ export function openArchiveStore(path: string): ArchiveStore {
   }
 
   const statements = {
-    film: database.prepare(`INSERT OR REPLACE INTO films (
+    film: database.prepare(`INSERT INTO films (
       id, slug, title, original_title, year, release_date, runtime_minutes, tagline, synopsis,
       poster_url, backdrop_url, imdb_id, tmdb_id, tmdb_type, rating, rating_count, review_count,
       rating_dist_1, rating_dist_2, rating_dist_3, rating_dist_4, rating_dist_5,
       rating_dist_6, rating_dist_7, rating_dist_8, rating_dist_9, rating_dist_10,
       watched_count, listed_count, liked_count, fetched_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      slug = excluded.slug, title = excluded.title, original_title = excluded.original_title,
+      year = excluded.year, release_date = excluded.release_date, runtime_minutes = excluded.runtime_minutes,
+      tagline = excluded.tagline, synopsis = excluded.synopsis, poster_url = excluded.poster_url,
+      backdrop_url = excluded.backdrop_url, imdb_id = excluded.imdb_id, tmdb_id = excluded.tmdb_id,
+      tmdb_type = excluded.tmdb_type, rating = excluded.rating, rating_count = excluded.rating_count,
+      review_count = excluded.review_count, rating_dist_1 = excluded.rating_dist_1,
+      rating_dist_2 = excluded.rating_dist_2, rating_dist_3 = excluded.rating_dist_3,
+      rating_dist_4 = excluded.rating_dist_4, rating_dist_5 = excluded.rating_dist_5,
+      rating_dist_6 = excluded.rating_dist_6, rating_dist_7 = excluded.rating_dist_7,
+      rating_dist_8 = excluded.rating_dist_8, rating_dist_9 = excluded.rating_dist_9,
+      rating_dist_10 = excluded.rating_dist_10, watched_count = excluded.watched_count,
+      listed_count = excluded.listed_count, liked_count = excluded.liked_count,
+      fetched_at = excluded.fetched_at`),
     genre: database.prepare("INSERT INTO film_genres (film_id, genre_id, position) VALUES (?, ?, ?)"),
     theme: database.prepare("INSERT INTO film_themes (film_id, theme_id, position) VALUES (?, ?, ?)"),
     studio: database.prepare("INSERT INTO film_studios (film_id, studio_id, position) VALUES (?, ?, ?)"),
@@ -636,7 +672,8 @@ export function openArchiveStore(path: string): ArchiveStore {
       return new Set(rows.map((row) => row.year));
     },
     recordScan(year, month, filmCount) {
-      database.prepare("INSERT OR REPLACE INTO scans (year, month, finished_at, film_count) VALUES (?, ?, ?, ?)")
+      database.prepare("INSERT INTO scans (year, month, finished_at, film_count) VALUES (?, ?, ?, ?)"
+        + " ON CONFLICT(year, month) DO UPDATE SET finished_at = excluded.finished_at, film_count = excluded.film_count")
         .run(year, month, Math.floor(Date.now() / 1000), filmCount);
     },
     scanPosition(year) {
@@ -644,7 +681,8 @@ export function openArchiveStore(path: string): ArchiveStore {
       return row === undefined ? null : { lastPage: row.last_page, lastHref: row.last_href };
     },
     saveScanPosition(year, lastPage, lastHref) {
-      database.prepare("INSERT OR REPLACE INTO scan_positions (year, last_page, last_href) VALUES (?, ?, ?)")
+      database.prepare("INSERT INTO scan_positions (year, last_page, last_href) VALUES (?, ?, ?)"
+        + " ON CONFLICT(year) DO UPDATE SET last_page = excluded.last_page, last_href = excluded.last_href")
         .run(year, lastPage, lastHref);
     },
     clearScanPosition(year) {

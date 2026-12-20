@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LruCache, freeBytes, parseSize, requireDiskBudget, sha256File, writeAtomicFile } from "../storage.ts";
+import { LruCache, PeakRssTracker, benchmarkReceipt, freeBytes, parseSize, requireDiskBudget, sha256File, writeAtomicFile } from "../storage.ts";
 import { makeTempDir } from "./tmp.ts";
 
 describe("writeAtomicFile", () => {
@@ -53,6 +53,30 @@ describe("disk budgets", () => {
     expect(freeBytes(process.cwd())).toBeGreaterThan(0);
     expect(() => requireDiskBudget(process.cwd(), { requiredBytes: 0, reserveBytes: 0 })).not.toThrow();
     expect(() => requireDiskBudget(process.cwd(), { requiredBytes: Number.MAX_SAFE_INTEGER, reserveBytes: 0 })).toThrow(/Insufficient disk space/);
+  });
+
+  it("fails closed when free space cannot be determined", () => {
+    expect(() => freeBytes("/definitely/not/a/real/path")).toThrow(/Cannot determine free disk space/);
+    expect(() => requireDiskBudget("/definitely/not/a/real/path", { requiredBytes: 0, reserveBytes: 0 }))
+      .toThrow(/Cannot determine free disk space/);
+  });
+});
+
+describe("benchmark receipts", () => {
+  it("reports peak RSS from resource usage, not a single instant", () => {
+    const receipt = benchmarkReceipt("test-tool", 42, { films: 1 });
+    expect(receipt.peakRssMiB).toBeGreaterThan(0);
+    expect(receipt.durationMs).toBe(42);
+    expect(receipt).toMatchObject({ tool: "test-tool", films: 1 });
+  });
+
+  it("PeakRssTracker keeps the maximum across samples", () => {
+    const tracker = new PeakRssTracker();
+    const first = tracker.sample();
+    const second = tracker.sample();
+    expect(second).toBeGreaterThanOrEqual(first);
+    expect(tracker.peakMiBValue).toBeGreaterThan(0);
+    expect(tracker.receipt("tracker-tool", 7).peakRssMiB).toBeGreaterThan(0);
   });
 });
 

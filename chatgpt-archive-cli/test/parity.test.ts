@@ -107,7 +107,7 @@ describe("checkpointed resume", () => {
     expect(fs.files.get(STATE)).toContain('"complete": true');
   });
 
-  it("refreshes a changed chat by appending a newer line and compacting the superseded one", async () => {
+  it("refreshes a changed chat by appending a newer line and preserving the superseded one", async () => {
     const fs = createMemoryFs();
     const first = await runDownload(
       { options: options() },
@@ -120,7 +120,8 @@ describe("checkpointed resume", () => {
       { archive: createFakeArchive({ active: [chat("a", "Renamed", 100, 400)] }), fs, reporter: createReporter(), now: () => DAY_TWO },
     );
     expect(second).toMatchObject({ written: 1, refreshed: 1, total: 1 });
-    expect(ids(fs)).toEqual(["a"]);
+    expect(ids(fs)).toEqual(["a", "a"]);
+    expect(splitLines(fs.files.get(RECORDS)!)[0]).toContain('"title":"Alpha"');
     expect(splitLines(fs.files.get(RECORDS)!).at(-1)).toContain('"title":"Renamed"');
     expect(fs.files.get(MANIFEST)).toContain('"total": 1');
   });

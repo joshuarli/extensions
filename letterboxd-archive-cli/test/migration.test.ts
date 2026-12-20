@@ -151,7 +151,7 @@ describe("v4 -> v5 migration", () => {
     store.close();
 
     const db = new DatabaseSync(path, { readOnly: true });
-    expect(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()).toEqual({ value: "5" });
+    expect(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()).toEqual({ value: "6" });
     expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
     const castSql = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'cast_members'").get() as { sql: string };
     expect(castSql.sql).toContain("WITHOUT ROWID");

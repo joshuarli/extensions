@@ -8,18 +8,25 @@ export interface DiskBudget {
   readonly reserveBytes: number;
 }
 
+/**
+ * Free bytes at `path`, or throw when it cannot be determined. Budgeted
+ * operations fail closed: an unknown free-space value must never be read
+ * as "plenty".
+ */
 export function freeBytes(path: string): number {
   try {
     const stats = statfsSync(path) as { bavail: number; bsize: number };
-    return stats.bavail * stats.bsize;
+    if (Number.isFinite(stats.bavail) && Number.isFinite(stats.bsize) && stats.bavail >= 0 && stats.bsize > 0) {
+      return stats.bavail * stats.bsize;
+    }
   } catch { /* fall through to df */ }
   try {
     const out = execFileSync("df", ["-k", path], { encoding: "utf8" });
     const line = out.trim().split("\n").at(-1);
     const availKb = Number(line?.split(/\s+/u).at(3));
-    if (Number.isFinite(availKb)) return availKb * 1024;
+    if (Number.isFinite(availKb) && availKb >= 0) return availKb * 1024;
   } catch { /* unknown */ }
-  return Number.POSITIVE_INFINITY;
+  throw new Error("Cannot determine free disk space at " + path + ". Refusing to assume space is available.");
 }
 
 /** Throws when free space is below requiredBytes + reserveBytes. */
@@ -31,28 +38,54 @@ export function requireDiskBudget(path: string, budget: DiskBudget): void {
   }
 }
 
+/** Best-effort fsync of a directory so a rename survives a crash. */
+export function fsyncDirectory(path: string): void {
+  try {
+    const descriptor = openSync(path, "r");
+    try {
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch { /* directory fsync is unsupported on some filesystems */ }
+}
+
+function writeAllSync(descriptor: number, bytes: Buffer): void {
+  let offset = 0;
+  while (offset < bytes.length) {
+    const written = writeSync(descriptor, bytes, offset, bytes.length - offset);
+    if (written === 0) throw new Error("Short write while publishing file.");
+    offset += written;
+  }
+}
+
 /**
  * Atomic file publication: write to a unique sibling temp file, fsync,
- * then rename over the destination. The temp file is removed on failure.
+ * then rename over the destination. The temp file is removed on every
+ * failure path, and the parent directory is fsynced after the rename.
  * Unlike the per-package variants this fsyncs the file and uses a unique
  * temp name so concurrent writers do not clobber each other's staging.
  */
 export function writeAtomicFile(path: string, data: Uint8Array | string, mode = 0o600): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp.${process.pid}.${randomUUID()}`;
-  const descriptor = openSync(temporary, "w", mode);
+  const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
+  let descriptor: number | undefined;
   try {
-    writeSync(descriptor, typeof data === "string" ? Buffer.from(data, "utf8") : data);
+    descriptor = openSync(temporary, "w", mode);
+    writeAllSync(descriptor, bytes);
     fsyncSync(descriptor);
-  } finally {
     closeSync(descriptor);
-  }
-  try {
+    descriptor = undefined;
     renameSync(temporary, path);
   } catch (error) {
+    if (descriptor !== undefined) {
+      try { closeSync(descriptor); } catch { /* already closed */ }
+    }
     try { rmSync(temporary, { force: true }); } catch { /* best effort */ }
     throw error;
   }
+  fsyncDirectory(dirname(path));
 }
 
 /** Streaming SHA-256 of a file; never loads the whole file into memory. */
@@ -77,6 +110,15 @@ export interface BenchmarkReceipt {
   readonly [key: string]: unknown;
 }
 
+function peakRssMiB(): number {
+  // process.resourceUsage().maxRSS is the process peak in KiB on POSIX;
+  // fall back to the current RSS only when the runtime does not report it.
+  const usage = process.resourceUsage();
+  const peakKiB = usage.maxRSS;
+  if (Number.isFinite(peakKiB) && peakKiB > 0) return Math.round(peakKiB / 1024);
+  return Math.round(process.memoryUsage().rss / 1048576);
+}
+
 export function benchmarkReceipt(tool: string, durationMs: number, extra: Record<string, unknown> = {}): BenchmarkReceipt {
   let revision = "unknown";
   try {
@@ -90,9 +132,31 @@ export function benchmarkReceipt(tool: string, durationMs: number, extra: Record
     arch: process.arch,
     startedAt: new Date().toISOString(),
     durationMs: Math.round(durationMs),
-    peakRssMiB: Math.round(process.memoryUsage().rss / 1048576),
+    peakRssMiB: peakRssMiB(),
     ...extra,
   };
+}
+
+/** Tracks the maximum RSS observed across `sample()` calls. */
+export class PeakRssTracker {
+  private peakMiB: number;
+
+  constructor() {
+    this.peakMiB = Math.round(process.memoryUsage().rss / 1048576);
+  }
+
+  sample(): number {
+    this.peakMiB = Math.max(this.peakMiB, Math.round(process.memoryUsage().rss / 1048576));
+    return this.peakMiB;
+  }
+
+  get peakMiBValue(): number {
+    return this.peakMiB;
+  }
+
+  receipt(tool: string, durationMs: number, extra: Record<string, unknown> = {}): BenchmarkReceipt {
+    return { ...benchmarkReceipt(tool, durationMs, extra), peakRssMiB: this.sample() };
+  }
 }
 
 /** Bounded LRU keyed by string. Insertion-ordered; hits promote, overflow evicts the oldest. */

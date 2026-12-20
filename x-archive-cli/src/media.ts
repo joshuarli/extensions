@@ -1,8 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   copyFileSync,
+  createReadStream,
   existsSync,
+  fsyncSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -12,7 +14,6 @@ import {
   renameSync,
   rmSync,
   unlinkSync,
-  writeFileSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,6 +48,11 @@ interface MediaIndex {
   bySha256: Record<string, string>;
 }
 
+function isSafeFilename(filename: string): boolean {
+  return filename !== "" && filename !== "." && filename !== ".."
+    && !filename.includes("/") && !filename.includes("\\") && !filename.includes("\0");
+}
+
 function loadMediaIndex(folder: string): MediaIndex {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(folder, MEDIA_INDEX_NAME), "utf8"));
@@ -55,7 +61,9 @@ function loadMediaIndex(folder: string): MediaIndex {
       if (bySha256 !== null && typeof bySha256 === "object" && !Array.isArray(bySha256)) {
         const clean: Record<string, string> = {};
         for (const [hash, filename] of Object.entries(bySha256 as Record<string, unknown>)) {
-          if (typeof filename === "string") clean[hash] = filename;
+          if (typeof hash === "string" && /^[0-9a-f]{64}$/u.test(hash) && typeof filename === "string" && isSafeFilename(filename)) {
+            clean[hash] = filename;
+          }
         }
         return { bySha256: clean };
       }
@@ -65,27 +73,60 @@ function loadMediaIndex(folder: string): MediaIndex {
 }
 
 function saveMediaIndex(folder: string, index: MediaIndex): void {
-  const temporary = join(folder, MEDIA_INDEX_NAME + ".tmp." + process.pid);
-  writeFileSync(temporary, JSON.stringify(index) + "\n", { mode: 0o644 });
-  renameSync(temporary, join(folder, MEDIA_INDEX_NAME));
+  const temporary = join(folder, MEDIA_INDEX_NAME + ".tmp." + process.pid + "." + randomUUID());
+  const descriptor = openSync(temporary, "w", 0o644);
+  try {
+    writeSync(descriptor, Buffer.from(JSON.stringify(index) + "\n", "utf8"));
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  try {
+    renameSync(temporary, join(folder, MEDIA_INDEX_NAME));
+  } catch (error) {
+    try { rmSync(temporary, { force: true }); } catch { /* best effort */ }
+    throw error;
+  }
+}
+
+async function hashFile(path: string): Promise<string> {
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
+  const hash = createHash("sha256");
+  const stream = createReadStream(path);
+  stream.on("data", (chunk: Buffer | string) => hash.update(chunk));
+  stream.on("error", reject);
+  stream.on("end", () => resolve(hash.digest("hex")));
+  return promise;
 }
 
 /**
  * Replace a freshly downloaded file with a hardlink to an existing file with
- * the same SHA-256. Returns the linked filename or null when no peer exists.
+ * the same SHA-256 — but only after re-hashing the peer. A stale index entry
+ * (peer modified, replaced, or pointing at a path) never replaces verified
+ * bytes with unverified ones. Returns the linked filename or null.
  */
-function linkDuplicate(mediaDir: string, target: string, sha256: string, index: MediaIndex): string | null {
+async function linkDuplicateVerified(mediaDir: string, target: string, sha256: string, index: MediaIndex): Promise<string | null> {
   const peerName = index.bySha256[sha256];
-  if (peerName === undefined || peerName === target.split("/").at(-1)) return null;
+  if (peerName === undefined || !isSafeFilename(peerName)) return null;
+  if (peerName === target.split("/").at(-1)) return null;
   const peer = join(mediaDir, peerName);
   try {
     const peerStat = lstatSync(peer);
+    if (!peerStat.isFile()) return null;
     const targetStat = lstatSync(target);
     if (peerStat.ino === targetStat.ino) return peerName;
   } catch {
     return null;
   }
-  const temporary = join(mediaDir, ".dedup-" + process.pid + "-" + sha256.slice(0, 12) + ".tmp");
+  // Never trust the index: the peer must still hash to the expected digest.
+  let peerDigest: string;
+  try {
+    peerDigest = await hashFile(peer);
+  } catch {
+    return null;
+  }
+  if (peerDigest !== sha256) return null;
+  const temporary = join(mediaDir, ".dedup-" + process.pid + "-" + randomUUID() + ".tmp");
   try {
     linkSync(peer, temporary);
   } catch {
@@ -100,8 +141,8 @@ function linkDuplicate(mediaDir: string, target: string, sha256: string, index: 
   }
 }
 
-function recordDownload(folder: string, mediaDir: string, target: string, sha256: string, index: MediaIndex): void {
-  const linked = linkDuplicate(mediaDir, target, sha256, index);
+async function recordDownload(folder: string, mediaDir: string, target: string, sha256: string, index: MediaIndex): Promise<void> {
+  const linked = await linkDuplicateVerified(mediaDir, target, sha256, index);
   if (linked === null) {
     index.bySha256[sha256] = target.split("/").at(-1)!;
     saveMediaIndex(folder, index);
@@ -213,7 +254,7 @@ async function fetchOne(
       placeFile(temporary, target);
       temporary = null;
       const digest = hash.digest("hex");
-      recordDownload(folder, join(folder, "media"), target, digest, mediaIndex);
+      await recordDownload(folder, join(folder, "media"), target, digest, mediaIndex);
       return { kind: "downloaded", bytes: total, sha256: digest };
     } catch (error) {
       if (signal.aborted) return { kind: "interrupted" };
