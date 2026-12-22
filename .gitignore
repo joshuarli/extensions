@@ -4,3 +4,6 @@ node_modules/
 **/.generated/
 .work/
 .vitest/
+
+# Real X discovery ledgers are local state (EXT-26); synthetic fixtures use finds.synthetic.jsonl
+docs/x-discover/*/finds.jsonl

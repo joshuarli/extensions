@@ -68,6 +68,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         handles: args.handles,
         project,
         ledgerPath: args.ledger,
+        outDir: args.outDir,
         dryRun: args.dryRun,
         cdpUrl: args.cdpUrl,
         backend: args.backend,

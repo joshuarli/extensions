@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join } from "node:path";
 import { connectX, type XClient } from "../../x-client-core/src/client.ts";
 import { followingFromUserLookup } from "../../x-client-core/src/follow.ts";
 import { extractLookupUserId } from "../../x-archive-core/src/collector.ts";
@@ -9,6 +9,7 @@ export interface FollowOptions {
   handles: readonly string[];
   project: ProjectConfig;
   ledgerPath?: string | undefined;
+  outDir?: string | undefined;
   dryRun?: boolean | undefined;
   cdpUrl?: string | undefined;
   backend?: string | undefined;
@@ -28,7 +29,7 @@ export interface FollowSummary {
 
 export async function followHandles(options: FollowOptions): Promise<FollowSummary> {
   if (options.handles.length === 0) throw new Error("follow needs --handles=a,b.");
-  const ledgerPath = options.ledgerPath ?? resolve(process.cwd(), options.project.ledger_path);
+  const ledgerPath = options.ledgerPath ?? join(options.outDir ?? process.cwd(), "finds.jsonl");
   const tracked = new Set(readLedger(ledgerPath).filter((record) => record.status === "followed")
     .map((record) => record.author_id));
   const client = options.client ?? await connectX({

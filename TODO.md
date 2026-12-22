@@ -24,8 +24,8 @@ Next: 50
 
 - **Area:** X discovery / privacy
 - **Where:** docs/x-discover/movies/finds.jsonl:1-4; docs/x-discover/README.md:15-19; x-discovery-core/projects/movies.json:26; x-discovery-cli/src/run.ts:239,278; x-discovery-cli/src/follow.ts:31,73
-- **Problem:** The public repository tracks four X discovery records with third-party handles, IDs and source URLs, plus links and follow metadata where present. The movies project and its guide still point to that file as the durable ledger. Default `track` runs append records there and `follow` updates their state.
-- **Recommendation:** Replace it with synthetic fixtures, ignore real ledgers, move the durable record to local state, and get the owner's decision on a history purge.
+- **Problem:** The code side is fixed: the ledger defaults to local state (`$DL_ROOT/x/discovery/<project>/finds.jsonl`), the checked-in file is a synthetic fixture, and real ledgers are gitignored. Git history still contains the original four real records, so the exposure remains until history is purged.
+- **Recommendation:** Decide on a history purge of the original finds entries (accepting clone coordination), per docs/rfc/EXT-26-discovery-ledger-privacy.md.
 - **Fix with:** none
 - **Effort:** M
 - **Design:** docs/rfc/EXT-26-discovery-ledger-privacy.md
