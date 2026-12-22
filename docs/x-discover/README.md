@@ -12,7 +12,7 @@ Outputs are isolated too: `$DL_ROOT/x/discovery/<project>/` (`~/.local/share/dl/
 
 ## Ledger
 
-`docs/x-discover/<project>/finds.jsonl` is the durable record of notable posts. Each line is a `FindRecord`: tweet id, author id and handle, source URL, topic score, resource links, a note, discovery time, and `seen` or `followed` status. `x discover track` reads every relevant or resource-bearing post in the store and appends new finds without duplicating tweet ids; the three-example cap in account findings is display-only. Delete nothing from this file unless the find was wrong; rerunning `derive` and `track` is safe.
+The durable record of notable posts is the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (`~/.local/share/dl/x/discovery/<project>/finds.jsonl` by default), alongside the store and derived outputs. Each line is a `FindRecord`: tweet id, author id and handle, source URL, topic score, resource links, a note, discovery time, and `seen` or `followed` status. `x discover track` reads every relevant or resource-bearing post in the store and appends new finds without duplicating tweet ids; the three-example cap in account findings is display-only. Delete nothing from the local ledger unless the find was wrong; rerunning `derive` and `track` is safe. Real ledgers are local state and are never committed (`docs/x-discover/*/finds.jsonl` is gitignored); `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the same record shape with invented handles and ids.
 
 ## Follow
 

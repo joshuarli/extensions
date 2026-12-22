@@ -13,7 +13,6 @@ export const ProjectConfigSchema = Schema.Struct({
   negative_terms: Schema.optional(Schema.Array(Schema.Tuple([Schema.String, Schema.Number]))),
   relevance_threshold: Schema.Number,
   resource_hosts: Schema.Array(Schema.String),
-  ledger_path: Schema.String,
 });
 
 export type ProjectConfig = Schema.Schema.Type<typeof ProjectConfigSchema>;

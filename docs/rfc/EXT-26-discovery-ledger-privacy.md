@@ -1,6 +1,6 @@
 # EXT-26: Keep real X discovery finds out of the public repository
 
-Status: draft
+Status: accepted 2026-12-22 (coordinator) — code side implemented; history purge still pending
 
 ## Summary
 
@@ -26,4 +26,4 @@ Whether to rewrite git history, given existing clones. Which accounts and posts 
 
 ## Decision
 
-Pending owner. No data or history changes are authorized by this draft.
+Accepted 2026-12-22 by the coordinator: the ledger defaults to the local discovery state directory (`$DL_ROOT/x/discovery/<project>/finds.jsonl`, override with `--ledger`), the checked-in ledger is replaced by synthetic fixtures (`finds.synthetic.jsonl`), and real `docs/x-discover/*/finds.jsonl` paths are gitignored. Git history still contains the original real entries; purging history remains a separate decision because it affects existing clones.

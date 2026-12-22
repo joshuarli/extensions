@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { connectX, operationForFeed } from "../../x-client-core/src/client.ts";
 import { writeJsonFile } from "../../x-archive-cli/src/state.ts";
 import { downloadsRoot } from "../../x-archive-cli/src/state.ts";
@@ -236,7 +236,7 @@ export function trackFinds(options: {
   project: ProjectConfig;
   ledgerPath?: string | undefined;
 }): { added: number; duplicates: number; accounts: string[] } {
-  const ledgerPath = options.ledgerPath ?? resolve(process.cwd(), options.project.ledger_path);
+  const ledgerPath = options.ledgerPath ?? join(options.outDir, "finds.jsonl");
   const store = new DiscoveryStore(storePath(options.outDir));
   let posts: DiscoveredPost[];
   try {
