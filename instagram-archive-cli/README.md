@@ -90,7 +90,8 @@ file, keeps what was saved, and terminates by SIGINT (shell status 130).
 
 Media URLs come from the post's embedded Relay web-info state, not from page
 thumbnails, so avatars and recommended posts are never archived. Images and
-standard video URLs are fetched with the browser's session cookies.
+standard video URLs are signed and fetched without the session cookies, which
+the browser never sends to the media hosts either.
 For video posts the CLI first tries the authenticated DASH manifest and muxes
 the selected video and audio tracks with ffmpeg. When that endpoint is
 unavailable, it uses the standard URL. A mux failure records the file as failed

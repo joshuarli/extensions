@@ -33,7 +33,7 @@ export interface CaptureOptions {
 }
 const CACHE_MAX_AGE_DAYS = 30;
 
-export { readBrowserSession, cookieSession, cookieHeaders, type XSession } from "../../lib/x-session.ts";
+export { readBrowserSession, cookieSession, type XSession } from "../../lib/x-session.ts";
 import { cookieSession, type XSession } from "../../lib/x-session.ts";
 
 interface CachedCredentials {

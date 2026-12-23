@@ -312,7 +312,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
     }),
     fetchBytes: options.dependencies?.fetchBytes ?? (async (url, maxBytes = 0, requestSignal = signal) => {
       const response = await fetch(url, {
-        headers: sessionHeaders(session, "https://www.instagram.com/"),
+        headers: { Accept: "*/*", Referer: "https://www.instagram.com/" },
         signal: requestSignal,
       });
       if (!response.ok) {

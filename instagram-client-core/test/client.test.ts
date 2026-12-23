@@ -327,6 +327,21 @@ describe("connectInstagram", () => {
   });
 });
 
+describe("media credentials", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("fetches a media URL from page data without the Instagram session", async () => {
+    let headers: Headers | undefined;
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      headers = new Headers(init.headers);
+      return new Response(new Uint8Array([1]));
+    });
+    const client = await connectInstagram({ cdpUrl: "http://unused", dependencies: harnessWithoutFetchBytes() });
+    await client.mediaBytes("https://attacker.example/media");
+    expect([...headers!.keys()].sort()).toEqual(["accept", "referer"]);
+  });
+});
+
 describe("media size limit", () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
