@@ -31,6 +31,6 @@ function escapeLine(line: string): string {
     .replace(/^(\d+)([.)])(?=\s|$)/u, String.raw`$1\$2`);
 }
 
-function escapeInline(text: string): string {
+export function escapeInline(text: string): string {
   return text.replaceAll(/[\\`*_[\]<]/gu, String.raw`\$&`);
 }

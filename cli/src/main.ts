@@ -1,3 +1,4 @@
+import { main as appleNotesMain } from "../../apple-notes-cli/src/main.ts";
 import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
 import { main as hnMain } from "../../hackernews-archive-cli/src/main.ts";
 import { main as instagramMain } from "../../instagram-archive-cli/src/main.ts";
@@ -16,6 +17,7 @@ const COMMANDS: Record<string, { description: string; run: (argv: readonly strin
   letterboxd: { description: "archive public Letterboxd film metadata", run: letterboxdMain },
   oedo: { description: "research Oedo Antique Market photos and vendors", run: oedoMain },
   hn: { description: "archive a Hacker News discussion", run: hnMain },
+  "apple-notes": { description: "copy Apple Notes into Tansu once", run: appleNotesMain },
 };
 
 const USAGE = `dl — download and archive web content
@@ -24,8 +26,8 @@ Usage:
   dl <command> [args...]
 
 Commands:
-${Object.entries(COMMANDS).map(([name, command]) => `  ${name.padEnd(8)} ${command.description}`).join("\n")}
-  help     show this help
+${Object.entries(COMMANDS).map(([name, command]) => `  ${name.padEnd(11)} ${command.description}`).join("\n")}
+  help        show this help
 
 DL_ROOT sets the download root for chatgpt, ig, letterboxd, onefile, and x (default ~/.local/share/dl).
 

@@ -12,7 +12,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Install dependencies: `pnpm install`
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
-- Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn> [args...]`; X discovery is `pnpm dl x discover [args...]`
+- Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `pnpm dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, `pnpm run test:browser:right-click`, or `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu`
 
 ## Invariants
@@ -37,6 +37,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - YouTube user and message API: [extension-youtube-transcript/README.md](extension-youtube-transcript/README.md)
 - YouTube transcript domain and CLI: [youtube-transcript-core](youtube-transcript-core/README.md), [youtube-transcript-cli](youtube-transcript-cli/README.md)
 - Tansu import (pages and videos to notes): [extension-tansu/README.md](extension-tansu/README.md)
+- Apple Notes import into Tansu (macOS CLI): [apple-notes-cli/README.md](apple-notes-cli/README.md)
 - X Archive credential capture for the CLI: [extension-x-archive/README.md](extension-x-archive/README.md)
 - Onefile terminal CLI: [onefile-cli/README.md](onefile-cli/README.md)
 - Onefile domain core: [onefile-core/README.md](onefile-core/README.md)
@@ -64,6 +65,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Right-click page behavior: `extension-allow-right-click/test/user-select-restoration.browser.test.ts`. The installed Chromium CI job tests the real service worker and the right-click toggle in `extension-onefile/test/browser/extension-runtime.spec.ts`.
 - YouTube messages: `extension-youtube-transcript/test/message-contract.test.ts`; HTTP and transcript parsing: `http.test.ts`, `transcript.test.ts` in that test directory.
 - Tansu import: connection settings, client requests and the claim loop in `extension-tansu/test/imports.test.ts`; YouTube notes in `youtube-source.test.ts`; page notes and pictures in `page.test.ts` and `image-scanner.test.ts`; saving a page and a video from the installed suite to a real Tansu server in `test/browser/import.spec.ts` (`pnpm run test:browser:tansu`, not run in CI).
+- Apple Notes import: HTML conversion, resume and problem reports, picture conversion (macOS with `cwebp` only) and flags in `apple-notes-cli/test/`. Reading the real Notes app is not tested.
 - Onefile capture messages: `extension-onefile/test/message-contract.test.ts`; ZIP and HTML formats: `zip.test.ts`, `polyglot.test.ts`, `archive-integrity.test.ts`; Chromium capture: `test/browser/capture.spec.ts`.
 - X GraphQL request and response handling: `x-archive-core/test/api.test.ts`, `parser.test.ts`, `merge.test.ts`, `collector.test.ts`, `debug.test.ts`; extension credential capture: `extension-x-archive/test/capture.test.ts`.
 - X CLI flags and exit codes: `x-archive-cli/test/args.test.ts`; backend selection: `x-archive-cli/test/backend.test.ts`; filesystem state: `fs-store.test.ts`; CDP extension hot-load and credential capture: `extension.test.ts`, `credential-capture.test.ts`; archive rendering: `x-archive-core/test/render.test.ts`.
