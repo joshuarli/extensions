@@ -171,7 +171,6 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   status.say("media", "Media: " + jobsAll.jobs.length + " items (" + missingFromArchive + " missing or unavailable); fetching " + jobs.length
     + (options.maxMediaBytes > 0 ? ". Skipping files over " + limitText + "." : ". No size limit."));
   const media = await downloadPostsMedia(jobs, {
-    session,
     folder: outDir,
     maxBytes: options.maxMediaBytes,
     signal: options.signal,

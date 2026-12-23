@@ -58,7 +58,7 @@ export async function readBrowserSession(cdpUrl: string, backend: Backend = HELI
   }
 }
 
-export function cookieHeader(session: XSession): string {
+function cookieHeader(session: XSession): string {
   return session.cookies.map((cookie) => cookie.name + "=" + cookie.value).join("; ");
 }
 
@@ -69,12 +69,4 @@ export function cookieSession(session: XSession): {
 } {
   const ct0 = session.cookies.find((cookie) => cookie.name === "ct0");
   return { userId: session.userId, csrfToken: ct0?.value ?? null, cookieHeader: cookieHeader(session) };
-}
-
-export function cookieHeaders(session: XSession): Record<string, string> {
-  return {
-    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
-    Referer: "https://x.com/",
-    Cookie: cookieHeader(session),
-  };
 }

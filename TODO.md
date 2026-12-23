@@ -30,15 +30,6 @@ Next: 50
 - **Effort:** M
 - **Design:** docs/rfc/EXT-26-discovery-ledger-privacy.md
 
-### EXT-30 · P2 · Credentialed media fetches accept URLs from archived data
-
-- **Area:** X / Instagram archive / security
-- **Where:** x-archive-core/src/media.ts:100-114; x-archive-cli/src/media.ts:78-81; lib/x-session.ts:74-78; instagram-client-core/src/client.ts:313-316,619-625; instagram-client-core/src/session.ts:29-44
-- **Problem:** The X and Instagram media fetchers attach session headers without validating the destination host. The set of legitimate media hosts and whether live responses can supply off-host URLs remain unproven.
-- **Recommendation:** Determine which media hosts require session headers, limit credentialed requests to those hosts, and record rejected destinations as failures.
-- **Fix with:** security
-- **Effort:** S
-
 ### EXT-41 · P3 · ChatGPT archive completeness is sticky and early stop checks one page
 
 - **Area:** ChatGPT archive / durable state

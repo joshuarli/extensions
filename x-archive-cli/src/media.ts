@@ -21,10 +21,13 @@ import { join } from "node:path";
 import { type MediaJob } from "../../x-archive-core/src/media.ts";
 import { type MediaExportResult, type MediaExportProgress } from "../../x-archive-core/src/export-types.ts";
 import { formatMediaSize, isErrorContentType } from "../../lib/media.ts";
-import { cookieHeaders, type XSession } from "./deps.ts";
 
 const CONCURRENCY = 4;
 const MIN_BYTES = 512;
+const MEDIA_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+  Referer: "https://x.com/",
+};
 
 type FetchResult =
   | { kind: "downloaded"; bytes: number; sha256: string }
@@ -172,7 +175,6 @@ function placeFile(temporary: string, target: string): void {
 }
 
 async function fetchOne(
-  session: XSession,
   tempDir: string,
   folder: string,
   job: MediaJob,
@@ -189,7 +191,7 @@ async function fetchOne(
     let handle: number | null = null;
     try {
       const response = await fetch(fixPhotoUrl(job.url), {
-        headers: cookieHeaders(session),
+        headers: MEDIA_HEADERS,
         signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
         redirect: "follow",
       });
@@ -275,7 +277,6 @@ async function fetchOne(
 }
 
 export interface MediaDownloadOptions {
-  session: XSession;
   folder: string;
   maxBytes: number;
   signal: AbortSignal;
@@ -286,7 +287,7 @@ export async function downloadPostsMedia(
   jobs: readonly MediaJob[],
   options: MediaDownloadOptions,
 ): Promise<MediaExportResult> {
-  const { session, folder, maxBytes, signal } = options;
+  const { folder, maxBytes, signal } = options;
   mkdirSync(join(folder, "media"), { recursive: true });
   const mediaIndex = loadMediaIndex(folder);
   const tempDir = mkdtempSync(join(tmpdir(), "x-archive-media-"));
@@ -303,7 +304,7 @@ export async function downloadPostsMedia(
         const index = cursor;
         cursor += 1;
         const job = jobs[index]!;
-        const result = await fetchOne(session, tempDir, folder, job, 3, maxBytes, signal, mediaIndex);
+        const result = await fetchOne(tempDir, folder, job, 3, maxBytes, signal, mediaIndex);
         if (result.kind === "downloaded") {
           downloaded += 1;
           downloadedDetails.push({ filename: job.filename, bytes: result.bytes, sha256: result.sha256 });
