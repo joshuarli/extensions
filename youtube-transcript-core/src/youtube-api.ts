@@ -207,7 +207,7 @@ export function fetchNextResponse(
           method: "POST",
           signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         });
-        if (!response.ok) return {};
+        if (!response.ok) throw new CaptionFetchError("YouTube rejected the chapter request.");
         const rawData: unknown = await response.json();
         return Schema.decodeUnknownSync(NextResponseSchema)(rawData);
       },
@@ -238,7 +238,7 @@ function fetchChapters(
   );
 }
 
-function decodePlayerData(input: unknown): PlayerData | undefined {
+export function decodePlayerData(input: unknown): PlayerData | undefined {
   try {
     return Schema.decodeUnknownSync(YouTubePlayerDataSchema)(input);
   } catch {

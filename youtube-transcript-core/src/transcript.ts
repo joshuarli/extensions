@@ -87,7 +87,7 @@ export function groupTranscriptSegments(segments: TranscriptSegment[]): Transcri
     : groupBySentence(segments);
 }
 
-function groupBySentence(segments: TranscriptSegment[]): TranscriptSegment[] {
+export function groupBySentence(segments: TranscriptSegment[]): TranscriptSegment[] {
   const groups: TranscriptSegment[] = [],
     pending: TranscriptSegment[] = [],
     flush = (count?: number): void => {
@@ -429,7 +429,18 @@ export function parseTranscriptXml(
   languageCode?: string,
   chapters: readonly Chapter[] = [],
 ): TranscriptResult | undefined {
-  const segments = [],
+  const segments = parseCaptionSegments(xml);
+  if (segments.length === 0) {
+    return undefined;
+  }
+  return {
+    ...buildTranscript(groupTranscriptSegments(segments), chapters),
+    ...(languageCode === undefined ? {} : { languageCode }),
+  };
+}
+
+export function parseCaptionSegments(xml: string): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = [],
     pRegex = /<p\s+t="(\d+)"[^>]*>([\s\S]*?)<\/p>/gu;
   let match;
   while ((match = pRegex.exec(xml))) {
@@ -464,11 +475,5 @@ export function parseTranscriptXml(
       }
     }
   }
-  if (segments.length === 0) {
-    return undefined;
-  }
-  return {
-    ...buildTranscript(groupTranscriptSegments(segments), chapters),
-    ...(languageCode === undefined ? {} : { languageCode }),
-  };
+  return segments;
 }

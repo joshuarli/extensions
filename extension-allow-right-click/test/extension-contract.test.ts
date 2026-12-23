@@ -12,6 +12,7 @@ test("composes a manifest fragment from every extension package", () => {
     "extension-chatgpt",
     "extension-hackernews-archive",
     "extension-onefile",
+    "extension-tansu",
     "extension-x-archive",
     "extension-youtube-transcript",
   ]);
@@ -40,6 +41,7 @@ test("composes one manifest from the feature fragments", () => {
     "storage",
     "cookies",
     "webRequest",
+    "alarms",
   ]);
   assert.deepEqual(manifest.host_permissions, [
     "https://www.youtube.com/*",
@@ -49,7 +51,10 @@ test("composes one manifest from the feature fragments", () => {
     "https://x.com/*",
     "https://chatgpt.com/*",
     "https://hacker-news.firebaseio.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
   ]);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
   assert.ok(!("content_scripts" in manifest));
   assert.deepEqual(manifest.declarative_net_request, {
     rule_resources: [

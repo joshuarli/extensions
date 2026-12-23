@@ -2,6 +2,7 @@ import { allowRightClickManifest } from "../../extension-allow-right-click/src/m
 import { chatgptManifest } from "../../extension-chatgpt/src/manifest.fragment.ts";
 import { hackerNewsArchiveManifest } from "../../extension-hackernews-archive/src/manifest.fragment.ts";
 import { onefileManifest } from "../../extension-onefile/src/manifest.fragment.ts";
+import { tansuManifest } from "../../extension-tansu/src/manifest.fragment.ts";
 import { xArchiveManifest } from "../../extension-x-archive/src/manifest.fragment.ts";
 import { youtubeTranscriptManifest } from "../../extension-youtube-transcript/src/manifest.fragment.ts";
 import {
@@ -13,6 +14,7 @@ import {
 interface FeatureManifest {
   readonly permissions: readonly chrome.runtime.ManifestPermission[];
   readonly host_permissions?: readonly string[];
+  readonly optional_host_permissions?: readonly string[];
 }
 
 export const featureManifests: readonly FeatureManifest[] = [
@@ -22,6 +24,7 @@ export const featureManifests: readonly FeatureManifest[] = [
   xArchiveManifest,
   chatgptManifest,
   hackerNewsArchiveManifest,
+  tansuManifest,
 ];
 
 function unique<T>(values: readonly T[]): T[] {
@@ -70,6 +73,9 @@ export const manifest = {
   options_page: "options.html",
   permissions: featurePermissions(),
   host_permissions: featureHostPermissions(),
+  optional_host_permissions: unique(
+    featureManifests.flatMap((feature) => [...(feature.optional_host_permissions ?? [])]),
+  ),
   content_security_policy: youtubeTranscriptManifest.content_security_policy,
   externally_connectable: {
     matches: [...youtubeTranscriptManifest.externally_connectable.matches],

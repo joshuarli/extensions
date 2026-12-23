@@ -10,6 +10,7 @@ import {
   handleExternalMessage,
   handleInternalMessage,
 } from "../../extension-youtube-transcript/src/background.ts";
+import { createTansuBackground } from "../../extension-tansu/src/background.ts";
 import { isYouTubeTranscriptMessage } from "../../extension-youtube-transcript/src/message-contract.ts";
 import { handleXArchiveRequest, xArchiveRequestFilter } from "../../extension-x-archive/src/background.ts";
 import { createActionStatus } from "./action-status.ts";
@@ -22,6 +23,7 @@ import {
 } from "./message-contract.ts";
 
 const chatgptApi = createChatgptApi();
+const tansu = createTansuBackground();
 
 const actionStatus = createActionStatus(suiteName, {
   setTitle: (tabId, title) => chrome.action.setTitle({ tabId, title }),
@@ -87,6 +89,10 @@ async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse>
     }
     case "chatgpt/open-dashboard": {
       await openChatgptDashboard();
+      return { ok: true };
+    }
+    case "tansu/save-tab": {
+      await tansu.saveTab(await chrome.tabs.get(request.tabId));
       return { ok: true };
     }
   }
@@ -161,8 +167,12 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   }
 });
 
+chrome.alarms.onAlarm.addListener((alarm) => tansu.handleAlarm(alarm));
+
 chrome.webRequest.onSendHeaders.addListener(
   handleXArchiveRequest,
   xArchiveRequestFilter,
   ["requestHeaders", "extraHeaders"],
 );
+
+void tansu.start().catch((error: unknown) => console.error("Tansu imports did not start:", error));

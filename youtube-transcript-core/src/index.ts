@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { CaptionFetchError, NoTranscriptError } from "./error.ts";
-import { buildMarkdown } from "./metadata.ts";
+import { buildMarkdown, metadataFromPlayer } from "./metadata.ts";
 import type { PageMetadata, TranscriptResult } from "./types.ts";
 import { getVideoId, isYouTubeUrl } from "./url.ts";
 import { fetchPlayerData, fetchTranscript } from "./youtube-api.ts";
@@ -15,32 +15,6 @@ export interface VideoTranscript {
   readonly videoId: string;
   readonly metadata: PageMetadata;
   readonly transcript: TranscriptResult;
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value : undefined;
-}
-
-export function metadataFromPlayer(playerResponse: unknown, source: string, language?: string): PageMetadata {
-  const player = record(playerResponse),
-    details = record(player["videoDetails"]),
-    microformat = record(player["microformat"]),
-    renderer = record(microformat["playerMicroformatRenderer"]);
-  return {
-    title: text(details["title"]),
-    author: text(details["author"]),
-    description: text(details["shortDescription"]),
-    published: text(renderer["publishDate"]),
-    source,
-    site: "YouTube",
-    ...(language ? { language } : {}),
-  };
 }
 
 export function fetchVideoTranscript(
@@ -80,7 +54,7 @@ export function markdownTranscript(result: VideoTranscript): string {
   return buildMarkdown(result.metadata, result.transcript.text);
 }
 
-export { buildMarkdown } from "./metadata.ts";
+export { buildMarkdown, metadataFromPlayer } from "./metadata.ts";
 export { buildSrt } from "./srt.ts";
 export { getVideoId, isYouTubeUrl } from "./url.ts";
 export type { PageMetadata, TranscriptResult } from "./types.ts";
