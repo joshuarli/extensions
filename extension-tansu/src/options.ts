@@ -1,12 +1,14 @@
 import { Effect } from "effect";
 import { errorMessage, requiredElement, setStatus } from "../../lib/extension-ui.ts";
-import { type ClientScope, createTansuClient } from "./client.ts";
+import { type ClientScope, createTansuClient, type SourceStatus } from "./client.ts";
 import {
   forgetTansuConnection,
   parseConnection,
   permissionPattern,
+  readEnabledSources,
   readTansuConnection,
   saveTansuConnection,
+  setSourceEnabled,
   type TansuConnection,
 } from "./settings.ts";
 
@@ -20,13 +22,17 @@ export function mountTansuOptions(root: ParentNode): void {
     connect = requiredElement<HTMLButtonElement>(root, "[data-tansu-connect]", optionsContext),
     disconnect = requiredElement<HTMLButtonElement>(root, "[data-tansu-disconnect]", optionsContext),
     images = requiredElement<HTMLInputElement>(root, "[data-tansu-images]", optionsContext),
-    status = requiredElement<HTMLElement>(root, "[data-tansu-status]", optionsContext);
+    status = requiredElement<HTMLElement>(root, "[data-tansu-status]", optionsContext),
+    sources = [...root.querySelectorAll<HTMLInputElement>("[data-tansu-source]")];
 
   void showSaved().catch(showError);
   connect.addEventListener("click", () => void connectServer().catch(showError));
   disconnect.addEventListener("click", () => void disconnectServer().catch(showError));
 
   images.addEventListener("change", () => void changeImageAccess().catch(showError));
+  for (const source of sources) {
+    source.addEventListener("change", () => void changeSource(source).catch(showError));
+  }
 
   function showError(cause: unknown): void {
     setStatus(status, errorMessage(cause), true);
@@ -34,11 +40,40 @@ export function mountTansuOptions(root: ParentNode): void {
 
   async function showSaved(): Promise<void> {
     images.checked = await chrome.permissions.contains(everySite);
-    const connection = await readTansuConnection();
+    const enabled = await readEnabledSources(),
+      connection = await readTansuConnection();
+    for (const source of sources) source.checked = enabled.includes(source.value);
     disconnect.hidden = !connection;
     if (!connection) return;
     server.value = connection.origin;
     await check(connection);
+    await showSourceHealth(connection);
+  }
+
+  async function showSourceHealth(connection: TansuConnection): Promise<void> {
+    const statuses = await Effect.runPromise(createTansuClient(connection).sources);
+    for (const source of sources) {
+      const known = statuses.find(({ name }) => name === source.value),
+        output = requiredElement<HTMLElement>(root, `[data-tansu-source-status="${source.value}"]`, optionsContext);
+      setStatus(output, source.checked ? healthText(known) : "", known !== undefined && known.health.kind !== "healthy");
+    }
+  }
+
+  /** The server forgets the position of a source that is turned off, so turning it on starts from the beginning. */
+  async function changeSource(source: HTMLInputElement): Promise<void> {
+    const connection = await readTansuConnection();
+    await setSourceEnabled(source.value, source.checked);
+    if (!connection) return;
+    if (!source.checked) {
+      try {
+        await Effect.runPromise(createTansuClient(connection).forgetSource(source.value));
+      } catch (error) {
+        source.checked = true;
+        await setSourceEnabled(source.value, true);
+        throw error;
+      }
+    }
+    await showSourceHealth(connection);
   }
 
   async function connectServer(): Promise<void> {
@@ -87,6 +122,19 @@ export function mountTansuOptions(root: ParentNode): void {
     await removeServerAccess(connection);
     disconnect.hidden = true;
     setStatus(status, "Disconnected. Revoke the token on the server with tansu client revoke.");
+  }
+}
+
+function healthText(status: SourceStatus | undefined): string {
+  if (!status) return "Starts within a minute.";
+  const { health, lastSuccessAtMs } = status;
+  switch (health.kind) {
+    case "healthy":
+      return lastSuccessAtMs === null ? "The first import is running." : `Up to date as of ${new Date(lastSuccessAtMs).toLocaleString()}.`;
+    case "failing":
+      return `${health.error} ${health.action}`;
+    case "overdue":
+      return health.action;
   }
 }
 

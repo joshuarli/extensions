@@ -230,6 +230,13 @@ test("extracts explicit and engagement-panel chapters", () => {
   ]);
 });
 
+test("lists a chapter once when YouTube sends its start in two precisions", () => {
+  const label = { macroMarkersListItemRenderer: { title: { simpleText: "Topic" }, timeDescription: { simpleText: "2:06" } } };
+  const exact = { chapters: [{ chapterRenderer: { title: { simpleText: "Topic" }, timeRangeStartMillis: 126_400 } }] };
+  assert.deepEqual(extractChapters([exact, label]), [{ title: "Topic", start: 126.4 }]);
+  assert.deepEqual(extractChapters([label, exact]), [{ title: "Topic", start: 126.4 }]);
+});
+
 test("selects preferred languages and prefers manual captions", () => {
   const tracks = [
     { languageCode: "en", kind: "asr" },

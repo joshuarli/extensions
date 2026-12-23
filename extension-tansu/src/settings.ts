@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 
 const storageKey = "tansu/connection",
+  sourcesKey = "tansu/sources",
+  SourceNamesSchema = Schema.Array(Schema.String),
   TokenSchema = Schema.String.check(Schema.isPattern(/^tansu_[\w-]+$/u)),
   OriginSchema = Schema.String.check(
     Schema.makeFilter((origin) => URL.canParse(origin) && new URL(origin).origin === origin && isSecure(new URL(origin))),
@@ -46,6 +48,16 @@ export async function saveTansuConnection(connection: TansuConnection): Promise<
 
 export async function forgetTansuConnection(): Promise<void> {
   await chrome.storage.local.remove(storageKey);
+}
+
+export async function readEnabledSources(): Promise<readonly string[]> {
+  const stored: unknown = (await chrome.storage.local.get(sourcesKey))[sourcesKey];
+  return stored === undefined ? [] : Schema.decodeUnknownSync(SourceNamesSchema)(stored);
+}
+
+export async function setSourceEnabled(name: string, enabled: boolean): Promise<void> {
+  const others = (await readEnabledSources()).filter((other) => other !== name);
+  await chrome.storage.local.set({ [sourcesKey]: enabled ? [...others, name] : others });
 }
 
 function isSecure(url: URL): boolean {

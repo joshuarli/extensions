@@ -1,8 +1,7 @@
 import { Effect, Schema } from "effect";
-import type { ImportClaim, IngestItem, TansuClient, TansuError } from "./client.ts";
+import { ignoreLostLease, type ImportClaim, type IngestItem, type TansuClient, type TansuError } from "./client.ts";
 
-const MAX_IMPORTS_PER_RUN = 25,
-  LEASE_LOST = 409;
+const MAX_IMPORTS_PER_RUN = 25;
 
 export class SourceError extends Schema.TaggedError<SourceError>()("SourceError", {
   message: Schema.String,
@@ -36,7 +35,7 @@ function runImport(
       onFailure: (error) => client.fail(claim, error.message, error.retryable),
       onSuccess: (item) => client.complete(claim, item).pipe(Effect.asVoid),
     }),
-    Effect.catch((error) => error.status === LEASE_LOST ? Effect.void : Effect.fail(error)),
+    ignoreLostLease,
   );
 }
 
