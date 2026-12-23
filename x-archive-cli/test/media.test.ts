@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,10 +14,12 @@ const job = (filename: string, path: string): MediaJob => ({
 let server: Server;
 let baseUrl: string;
 let root: string;
+let requestHeaders: IncomingHttpHeaders;
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "x-archive-media-test-"));
   server = createServer((request, response) => {
+    requestHeaders = request.headers;
     if (request.url === "/small") {
       const body = Buffer.alloc(1024, 7);
       response.writeHead(200, { "content-type": "image/jpeg", "content-length": String(body.length) });
@@ -59,6 +61,18 @@ function mediaFiles(): string[] {
   const mediaDir = join(root, "media");
   return existsSync(mediaDir) ? readdirSync(mediaDir) : [];
 }
+
+describe("media credentials", () => {
+  it("fetches an archived media URL without the X session", async () => {
+    const result = await downloadPostsMedia([
+      job("a.jpg", baseUrl + "/small"),
+    ], { folder: root, maxBytes: 0, signal: new AbortController().signal });
+    expect(result.downloaded).toBe(1);
+    expect(requestHeaders).not.toHaveProperty("cookie");
+    expect(requestHeaders).not.toHaveProperty("authorization");
+    expect(requestHeaders).not.toHaveProperty("x-csrf-token");
+  });
+});
 
 describe("media dedupe", () => {
   it("hardlinks a second download of identical bytes instead of storing a second copy", async () => {
