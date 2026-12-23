@@ -23,6 +23,12 @@ describe("Apple Notes text", () => {
     )).toBe("### Part\n\n- a\n  - b\n- c\n  1. one\n  2. two\n\nafter");
   });
 
+  it("keeps a list that sits deeper inside a list item, a cell or a line", () => {
+    expect(convert("<ul><li><div>a<ul><li>b</li><li>c</li></ul></div></li><li><span>d<ul><li>e</li></ul></span></li></ul>"))
+      .toBe("- a\n  - b\n  - c\n- d\n  - e");
+    expect(convert("<table><tr><td>x<ul><li>one</li><li>two</li></ul></td></tr></table>")).toBe("| x one two |\n| --- |");
+  });
+
   it("writes a table with its pipes escaped", () => {
     expect(convert(
       "<div><object><table><tbody><tr><td><div>A|B</div></td><td><div>C</div></td></tr><tr><td><div>1</div><div>2</div></td></tr></tbody></table></object></div>",

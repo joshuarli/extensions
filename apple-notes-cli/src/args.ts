@@ -27,8 +27,9 @@ Options:
   --folder NAME      only the notes in this folder
   --help, -h         show help
 
-Run the same command again to continue after an interruption. Notes that were
-imported before are skipped. Apple Notes is only read, never changed.
+Ctrl-C stops the import and ends the command with SIGINT (130 in a shell). A
+second Ctrl-C stops at once. Run the same command again to continue. Notes that
+were imported before are skipped. Apple Notes is only read, never changed.
 `;
 
 export function parseArgs(argv: readonly string[]): Command {

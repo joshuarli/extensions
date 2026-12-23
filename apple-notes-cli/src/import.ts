@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import type { IngestItem, TansuClient, TansuError } from "../../extension-tansu/src/client.ts";
 import { escapeText, isWebAddress, markdownLink, shortTitle } from "../../extension-tansu/src/markdown.ts";
 import { imageSources, noteMarkdown, parseNote } from "./html.ts";
-import type { NoteContent, NoteRef, NotesApp } from "./notes-app.ts";
-import type { PictureError } from "./webp.ts";
+import type { NoteContent, NoteRef, NotesApp } from "./macos/notes-app.ts";
+import type { PictureError } from "./macos/webp.ts";
 
 const SOURCE = "apple-notes",
   KNOWN_BATCH = 100,

@@ -3,7 +3,7 @@ import { escapeInline, isWebAddress, markdownLink } from "../../extension-tansu/
 
 const LIST_TAGS = new Set(["UL", "OL"]),
   HEADING_PREFIXES = new Map([["H1", "##"], ["H2", "###"], ["H3", "####"], ["H4", "#####"], ["H5", "######"], ["H6", "######"]]),
-  BLOCK_TAGS = new Set(["DIV", "P", "BLOCKQUOTE", "TABLE", ...LIST_TAGS, ...HEADING_PREFIXES.keys()]),
+  BLOCK_TAGS = new Set(["DIV", "P", "BLOCKQUOTE", "TABLE", "LI", ...LIST_TAGS, ...HEADING_PREFIXES.keys()]),
   BLOCK_SELECTOR = [...BLOCK_TAGS].join(","),
   PLAIN: Style = { bold: false, italic: false, strike: false, code: false, href: null };
 
@@ -127,8 +127,8 @@ function readList(list: Element, embedImage: EmbedImage): string {
       if (nested) items.push(indent(nested, list.tagName === "OL" ? 3 : 2));
       continue;
     }
-    const nested = [...child.children].filter(({ tagName }) => LIST_TAGS.has(tagName)).map((inner) => readList(inner, embedImage)),
-      text = lines(readChildren(child, PLAIN, embedImage)).map(renderInline).filter(Boolean),
+    const nested = innerLists(child).map((inner) => readList(inner, embedImage)),
+      text = lines(readChildren(withoutLists(child), PLAIN, embedImage)).map(renderInline).filter(Boolean),
       content = [...text, ...nested.filter(Boolean)].join("\n");
     if (content === "") continue;
     number++;
@@ -136,6 +136,16 @@ function readList(list: Element, embedImage: EmbedImage): string {
     items.push(marker + indent(content, marker.length).trimStart());
   }
   return items.join("\n");
+}
+
+function innerLists(item: Element): Element[] {
+  return [...item.querySelectorAll("ul, ol")].filter((inner) => inner.parentElement?.closest("li, ul, ol") === item);
+}
+
+function withoutLists(item: Element): Element {
+  const copy = item.cloneNode(true) as Element;
+  for (const inner of copy.querySelectorAll("ul, ol")) inner.remove();
+  return copy;
 }
 
 function readTable(table: Element, embedImage: EmbedImage): string {
@@ -147,12 +157,15 @@ function readTable(table: Element, embedImage: EmbedImage): string {
   return header === undefined || width === 0 ? "" : [header, "|" + " --- |".repeat(width), ...rest].join("\n");
 }
 
-/** Reads everything below a node as lines of text, except lists. */
+/** Reads everything below a node as lines of text. */
 function readChildren(parent: Element, style: Style, embedImage: EmbedImage): Inline[] {
   const parts: Inline[] = [];
   for (const node of parent.childNodes) {
-    if (!isElement(node) || !BLOCK_TAGS.has(node.tagName)) readInline(node, style, embedImage, parts);
-    else if (!LIST_TAGS.has(node.tagName)) parts.push(...readChildren(node, style, embedImage), { kind: "break" });
+    if (!isElement(node) || !(BLOCK_TAGS.has(node.tagName) || node.querySelector(BLOCK_SELECTOR))) readInline(node, style, embedImage, parts);
+    else {
+      if (parts.length > 0 && parts.at(-1)?.kind !== "break") parts.push({ kind: "break" });
+      parts.push(...readChildren(node, styleOf(node, style), embedImage), { kind: "break" });
+    }
   }
   return parts;
 }

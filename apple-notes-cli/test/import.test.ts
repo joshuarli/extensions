@@ -2,8 +2,8 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { fakeTansu } from "../../extension-tansu/test/fake-tansu.ts";
 import { importNotes, selectNotes } from "../src/import.ts";
-import { NotesError, type NoteContent, type NoteRef } from "../src/notes-app.ts";
-import { PictureError } from "../src/webp.ts";
+import { NotesError, type NoteContent, type NoteRef } from "../src/macos/notes-app.ts";
+import { PictureError } from "../src/macos/webp.ts";
 
 const created = new Date(2019, 2, 2, 23, 30).getTime(),
   edited = new Date(2020, 11, 1, 8).getTime();

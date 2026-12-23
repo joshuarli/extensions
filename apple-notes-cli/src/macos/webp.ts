@@ -27,29 +27,33 @@ function run([input, output, edge]) {
 export class PictureError extends Schema.TaggedError<PictureError>()("PictureError", { message: Schema.String }) {}
 
 export const checkCwebp: Effect.Effect<void, PictureError> = Effect.tryPromise({
-  try: () => run("cwebp", ["-version"]),
+  try: (signal) => run("cwebp", ["-version"], { signal }),
   catch: () => new PictureError({ message: "This import needs cwebp. Install it with: brew install webp" }),
 });
 
 /** Converts a picture that Notes put into the text as a data address. */
 export function dataUrlToWebp(address: string): Effect.Effect<Blob, PictureError> {
-  return Effect.tryPromise({
-    try: async (signal) => {
-      const [, type, data] = /^data:(image\/[\w.+-]+);base64,(.+)$/su.exec(address) ?? [];
-      if (!type || !data) throw new Error("The picture is not in the note.");
-      const original = Buffer.from(data, "base64");
-      if (type === "image/webp") return new Blob([original], { type });
-      const directory = await mkdtemp(join(tmpdir(), "apple-notes-"));
-      try {
-        const [input, png, webp] = ["original", "upright.png", "picture.webp"].map((name) => join(directory, name)) as [string, string, string];
-        await writeFile(input, original);
-        await run("osascript", ["-l", "JavaScript", "-e", REDRAW_SCRIPT, input, png, MAX_EDGE_PIXELS], { signal });
-        await run("cwebp", ["-quiet", "-q", WEBP_QUALITY, png, "-o", webp], { signal });
-        return new Blob([await readFile(webp)], { type: "image/webp" });
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    },
-    catch: () => new PictureError({ message: "A picture could not be converted." }),
-  });
+  const [, type, data] = /^data:(image\/[\w.+-]+);base64,(.+)$/su.exec(address) ?? [];
+  if (!type || !data) return Effect.fail(unconverted());
+  const original = Buffer.from(data, "base64");
+  if (type === "image/webp") return Effect.succeed(new Blob([original], { type }));
+  return Effect.acquireUseRelease(
+    Effect.tryPromise({ try: () => mkdtemp(join(tmpdir(), "apple-notes-")), catch: unconverted }),
+    (directory) => Effect.tryPromise({ try: (signal) => convert(original, directory, signal), catch: unconverted }),
+    (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
+  );
+}
+
+async function convert(original: Buffer, directory: string, signal: AbortSignal): Promise<Blob> {
+  const input = join(directory, "original"),
+    png = join(directory, "upright.png"),
+    webp = join(directory, "picture.webp");
+  await writeFile(input, original, { signal });
+  await run("osascript", ["-l", "JavaScript", "-e", REDRAW_SCRIPT, input, png, MAX_EDGE_PIXELS], { signal });
+  await run("cwebp", ["-quiet", "-q", WEBP_QUALITY, png, "-o", webp], { signal });
+  return new Blob([await readFile(webp)], { type: "image/webp" });
+}
+
+function unconverted(): PictureError {
+  return new PictureError({ message: "A picture could not be converted." });
 }

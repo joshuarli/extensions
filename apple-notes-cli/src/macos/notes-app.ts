@@ -88,8 +88,12 @@ function runScript<T>(schema: Schema.Decoder<T>, script: string, ...args: string
 }
 
 function explain(cause: unknown): string {
-  const detail = cause instanceof Error && "stderr" in cause ? String(cause.stderr).trim() : String(cause);
-  return detail.includes("-1743")
+  return explainOutput(cause instanceof Error && "stderr" in cause ? String(cause.stderr).trim() : String(cause));
+}
+
+/** osascript reports the Apple event error number only at the end of its message. */
+export function explainOutput(detail: string): string {
+  return /\(-1743\)$/u.test(detail)
     ? "macOS does not let this terminal read Notes. Allow it in System Settings, Privacy & Security, Automation."
     : `Notes did not answer as expected. ${detail.slice(0, 300)}`;
 }
