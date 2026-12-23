@@ -20,7 +20,7 @@ Pictures are converted to WebP and copied into the vault, up to 200 per page and
 
 With the same setting on, the extension also imports links to pages you do not have open, such as links saved by an agent or shared from a phone. While it is off, those links wait on the server.
 
-Anyone who holds a token with the `save` scope can add a link, so the extension reads the page signed out, over HTTPS only, and refuses addresses on a private network. A page that needs a login, or that builds its text with JavaScript, cannot be read this way: open it and save it instead.
+Anyone who holds a token with the `save` scope can add a link, so the extension reads the page signed out, over HTTPS only, and refuses addresses on a private network. The browser follows redirects itself, so a public site can send one request to a private address, as any web page can; the extension discards that answer. A page that needs a login, or that builds its text with JavaScript, cannot be read this way: open it and save it instead.
 
 ## Save a video
 

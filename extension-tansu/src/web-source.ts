@@ -91,7 +91,7 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string): string {
 function publicFetch(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
   return async (input, init) => {
     requirePublic(input instanceof Request ? input.url : String(input));
-    const response = await fetch(input, { ...init, credentials: "omit" });
+    const response = await fetch(input, { ...init, credentials: "omit", cache: "no-store" });
     if (response.url) requirePublic(response.url);
     return response;
   };

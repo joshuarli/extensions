@@ -14,12 +14,12 @@ const text = "Salt the fish and leave it on a rack in the fridge until the skin 
 <img src="https://192.168.1.1/admin.png" alt="Router"><img src="/rack.png" alt="Rack"></article>`;
 
 function webPage(answer: (url: string) => Response) {
-  const requests: { url: string; credentials: RequestCredentials | undefined }[] = [],
+  const requests: { url: string; credentials: RequestCredentials | undefined; cache: RequestCache | undefined }[] = [],
     client = createTansuClient({ origin: "https://notes.example.com", token: "tansu_a" }, async () =>
       Response.json({ mutationId: "m", name: "n", markdown: "![[z-images/rack.webp]]" }, { status: 201 })),
     source = createWebSource(client, {
       fetch: async (input, init) => {
-        requests.push({ url: String(input), credentials: init?.credentials });
+        requests.push({ url: String(input), credentials: init?.credentials, cache: init?.cache });
         return answer(String(input));
       },
       toWebp: async (image) => image,
@@ -39,8 +39,8 @@ test("a linked page becomes a note, read over HTTPS without cookies or private a
   expect(item.markdown).toContain("![[z-images/rack.webp]]");
   expect(item.markdown).toContain("https://192.168.1.1/admin.png");
   expect(requests).toEqual([
-    { url: "https://blog.example.com/fish#top", credentials: "omit" },
-    { url: "https://blog.example.com/rack.png", credentials: "omit" },
+    { url: "https://blog.example.com/fish#top", credentials: "omit", cache: "no-store" },
+    { url: "https://blog.example.com/rack.png", credentials: "omit", cache: "no-store" },
   ]);
 });
 
@@ -64,6 +64,7 @@ test("only failures that may pass are tried again", async () => {
   });
   expect(await failure(() => html("%PDF", "application/pdf"))).toMatchObject({ retryable: false });
   expect(await failure(() => html("<title>App</title><div id=root></div>"))).toMatchObject({ retryable: false });
+  expect(await failure(() => html("x".repeat(9 * 1024 * 1024)))).toMatchObject({ retryable: false, message: "The answer is too large." });
   expect(await failure(() => {
     throw new TypeError("Failed to fetch");
   })).toMatchObject({ retryable: true });
