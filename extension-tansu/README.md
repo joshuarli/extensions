@@ -14,7 +14,13 @@ The address must use HTTPS, except for a server on `127.0.0.1` or `localhost`. *
 
 Open the page and select **Save to Tansu** in the popup, or press Ctrl+Shift+S (Command+Shift+S on a Mac). The toolbar badge shows ✓ when the note is saved and ! when it is not. The note holds the title, a link, the author, the date and the article text as the page showed it to you, so pages behind a login work. Menus and other clutter are left out. The page's address identifies the note, so saving the page again updates the note unless you edited it.
 
-Pictures are converted to WebP and copied into the vault, up to 200 per page and 10 MiB each. A picture that cannot be copied stays a link to the site. Many pages load pictures from another address that does not allow copying. To copy those too, turn on **Copy pictures from every site** in the settings. Chrome then asks for access to all sites, which stays until you turn the setting off; **Disconnect** does not remove it.
+Pictures are converted to WebP and copied into the vault, up to 200 per page and 10 MiB each. A picture that cannot be copied stays a link to the site. Many pages load pictures from another address that does not allow copying. To copy those too, turn on **Read linked pages and copy pictures from every site** in the settings. Chrome then asks for access to all sites, which stays until you turn the setting off; **Disconnect** does not remove it.
+
+## Import a link to a page
+
+With the same setting on, the extension also imports links to pages you do not have open, such as links saved by an agent or shared from a phone. While it is off, those links wait on the server.
+
+Anyone who holds a token with the `save` scope can add a link, so the extension reads the page signed out, over HTTPS only, and refuses addresses on a private network. A page that needs a login, or that builds its text with JavaScript, cannot be read this way: open it and save it instead.
 
 ## Save a video
 
@@ -33,7 +39,7 @@ Turning an import off keeps its notes and forgets its position. Turning it on ag
 
 ## How a video import runs
 
-The server keeps the list of saved links. Once a minute, and right after a save, the extension claims the links whose hosts it can read, fetches each one, and sends the finished note back. Links saved elsewhere, for example by an agent, are imported the same way while the browser is open.
+The server keeps the list of saved links. Once a minute, and right after a save, the extension claims the links it can read, fetches each one, and sends the finished note back. Links saved elsewhere, for example by an agent, are imported the same way while the browser is open.
 
 - A claim is a lease. If the browser closes during an import, the server offers the link again when the lease expires.
 - A failure that may pass, such as a rejected request, is retried by the server's schedule. A link that is not a video fails at once.

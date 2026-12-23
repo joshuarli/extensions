@@ -2,7 +2,9 @@ import { Effect } from "effect";
 import { errorMessage, requiredElement, setStatus } from "../../lib/extension-ui.ts";
 import { type ClientScope, createTansuClient, type SourceStatus } from "./client.ts";
 import {
+  everySite,
   forgetTansuConnection,
+  hasEverySiteAccess,
   parseConnection,
   permissionPattern,
   readEnabledSources,
@@ -12,8 +14,7 @@ import {
   type TansuConnection,
 } from "./settings.ts";
 
-const everySite = { origins: ["https://*/*"] },
-  optionsContext = "Tansu options",
+const optionsContext = "Tansu options",
   requiredScopes: readonly ClientScope[] = ["save", "import"];
 
 export function mountTansuOptions(root: ParentNode): void {
@@ -21,7 +22,7 @@ export function mountTansuOptions(root: ParentNode): void {
     token = requiredElement<HTMLInputElement>(root, "[data-tansu-token]", optionsContext),
     connect = requiredElement<HTMLButtonElement>(root, "[data-tansu-connect]", optionsContext),
     disconnect = requiredElement<HTMLButtonElement>(root, "[data-tansu-disconnect]", optionsContext),
-    images = requiredElement<HTMLInputElement>(root, "[data-tansu-images]", optionsContext),
+    everySiteAccess = requiredElement<HTMLInputElement>(root, "[data-tansu-every-site]", optionsContext),
     status = requiredElement<HTMLElement>(root, "[data-tansu-status]", optionsContext),
     sources = [...root.querySelectorAll<HTMLInputElement>("[data-tansu-source]")];
 
@@ -29,7 +30,7 @@ export function mountTansuOptions(root: ParentNode): void {
   connect.addEventListener("click", () => void connectServer().catch(showError));
   disconnect.addEventListener("click", () => void disconnectServer().catch(showError));
 
-  images.addEventListener("change", () => void changeImageAccess().catch(showError));
+  everySiteAccess.addEventListener("change", () => void changeSiteAccess().catch(showError));
   for (const source of sources) {
     source.addEventListener("change", () => void changeSource(source).catch(showError));
   }
@@ -39,7 +40,7 @@ export function mountTansuOptions(root: ParentNode): void {
   }
 
   async function showSaved(): Promise<void> {
-    images.checked = await chrome.permissions.contains(everySite);
+    everySiteAccess.checked = await hasEverySiteAccess();
     const enabled = await readEnabledSources(),
       connection = await readTansuConnection();
     for (const source of sources) source.checked = enabled.includes(source.value);
@@ -101,9 +102,9 @@ export function mountTansuOptions(root: ParentNode): void {
     setStatus(status, `Connected to ${client.vaultName} as ${client.name}.`);
   }
 
-  async function changeImageAccess(): Promise<void> {
+  async function changeSiteAccess(): Promise<void> {
     try {
-      if (images.checked) await chrome.permissions.request(everySite);
+      if (everySiteAccess.checked) await chrome.permissions.request(everySite);
       else {
         await chrome.permissions.remove(everySite);
         const connection = await readTansuConnection();
@@ -112,7 +113,7 @@ export function mountTansuOptions(root: ParentNode): void {
         }
       }
     } finally {
-      images.checked = await chrome.permissions.contains(everySite);
+      everySiteAccess.checked = await hasEverySiteAccess();
     }
   }
 

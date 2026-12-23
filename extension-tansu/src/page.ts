@@ -2,9 +2,9 @@ import { Effect, Schema } from "effect";
 import init, { parse_page } from "../vendor/defuddle-wasm/defuddle_wasm.js";
 import { type IngestItem, type TansuClient, TansuError } from "./client.ts";
 import { escapeText } from "./markdown.ts";
-import { copyPageImages, toWebp } from "./page-images.ts";
+import { copyPageImages, type ImageDependencies, toWebp } from "./page-images.ts";
 
-const MAX_PAGE_CHARACTERS = 8 * 1024 * 1024;
+export const MAX_PAGE_CHARACTERS = 8 * 1024 * 1024;
 
 const SnapshotSchema = Schema.Struct({ html: Schema.String, title: Schema.String, url: Schema.String }),
   ArticleSchema = Schema.fromJsonString(
@@ -26,16 +26,24 @@ export class PageError extends Schema.TaggedError<PageError>()("PageError", {
 
 export const savePage = Effect.fnUntraced(function* (client: TansuClient, tabId: number) {
   const snapshot = yield* readTab(tabId),
-    article = yield* readArticle(snapshot),
-    markdown = yield* copyPageImages(client, article.content_markdown ?? "", snapshot.url, {
-      fetch: globalThis.fetch.bind(globalThis),
-      toWebp,
-    }),
-    outcome = yield* client.saveItem(pageItem({ ...article, content_markdown: markdown }, snapshot, Date.now()));
+    item = yield* readPage(client, snapshot, Date.now(), { fetch: globalThis.fetch.bind(globalThis), toWebp }),
+    outcome = yield* client.saveItem(item);
   if (outcome.kind === "rejected") return yield* Effect.fail(new TansuError({ message: outcome.message }));
   if (outcome.kind === "deleted") {
     return yield* Effect.fail(new TansuError({ message: "You deleted this page's note, so it was not saved again." }));
   }
+});
+
+/** Uploads the page's pictures and returns the note that shows them. */
+export const readPage = Effect.fnUntraced(function* (
+  client: TansuClient,
+  snapshot: PageSnapshot,
+  capturedAtMs: number,
+  dependencies: ImageDependencies,
+) {
+  const article = yield* readArticle(snapshot),
+    markdown = yield* copyPageImages(client, article.content_markdown ?? "", snapshot.url, dependencies);
+  return pageItem({ ...article, content_markdown: markdown }, snapshot, capturedAtMs);
 });
 
 function readTab(tabId: number) {

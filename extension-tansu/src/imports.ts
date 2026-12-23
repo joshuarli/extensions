@@ -3,6 +3,9 @@ import { ignoreLostLease, type ImportClaim, type IngestItem, type TansuClient, t
 
 const MAX_IMPORTS_PER_RUN = 25;
 
+/** The server reads this host as every host. */
+export const ANY_HOST = "*";
+
 export class SourceError extends Schema.TaggedError<SourceError>()("SourceError", {
   message: Schema.String,
   retryable: Schema.Boolean,
@@ -47,7 +50,7 @@ function readClaim(
     return Effect.fail(new SourceError({ message: "The saved link is not a web address.", retryable: false }));
   }
   const url = new URL(claim.url),
-    source = sources.find(({ hosts }) => hosts.includes(url.hostname));
+    source = sources.find(({ hosts }) => hosts.includes(url.hostname) || hosts.includes(ANY_HOST));
   return source
     ? source.read(url)
     : Effect.fail(new SourceError({ message: `No importer reads ${url.hostname}.`, retryable: false }));
