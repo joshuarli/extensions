@@ -50,6 +50,10 @@ export async function forgetTansuConnection(): Promise<void> {
   await chrome.storage.local.remove(storageKey);
 }
 
+export const everySite = { origins: ["https://*/*"] };
+
+export const hasEverySiteAccess = (): Promise<boolean> => chrome.permissions.contains(everySite);
+
 export async function readEnabledSources(): Promise<readonly string[]> {
   const stored: unknown = (await chrome.storage.local.get(sourcesKey))[sourcesKey];
   return stored === undefined ? [] : Schema.decodeUnknownSync(SourceNamesSchema)(stored);

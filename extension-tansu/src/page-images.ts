@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { TansuClient } from "./client.ts";
 import { findImages, resolveImageUrl } from "./image-scanner.ts";
+import { readBody } from "./read-body.ts";
 
 const MAX_IMAGES = 200,
   MAX_IMAGE_BYTES = 10 * 1024 * 1024,
@@ -87,27 +88,11 @@ function fetchImage(url: string, { fetch, toWebp }: ImageDependencies) {
         await response.body?.cancel();
         throw new Error("The address did not answer with an image.");
       }
-      const image = new Blob(await readCapped(response), { type });
+      const image = new Blob([await readBody(response, MAX_IMAGE_BYTES)], { type });
       return type === "image/webp" ? image : await toWebp(image);
     },
     catch: (cause) => new ImageError({ message: cause instanceof Error ? cause.message : String(cause) }),
   });
-}
-
-async function readCapped(response: Response): Promise<Uint8Array<ArrayBuffer>[]> {
-  const chunks: Uint8Array<ArrayBuffer>[] = [],
-    reader = response.body?.getReader();
-  if (!reader) throw new Error("The image is empty.");
-  for (let size = 0; ; ) {
-    const { done, value } = await reader.read();
-    if (done) return chunks;
-    size += value.byteLength;
-    if (size > MAX_IMAGE_BYTES) {
-      await reader.cancel();
-      throw new Error("The image is too large.");
-    }
-    chunks.push(value);
-  }
 }
 
 export async function toWebp(image: Blob): Promise<Blob> {

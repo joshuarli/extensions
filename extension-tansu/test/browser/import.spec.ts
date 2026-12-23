@@ -1,13 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { type BrowserContext, chromium, expect, type Page, test } from "playwright/test";
 import { addedChapters, recordedAnswer, recordedVideo } from "../fixture.ts";
 
-const extensionPath = resolve("dist/extension-suite"),
+const builtExtension = resolve("dist/extension-suite"),
   watchUrl = `https://www.youtube.com/watch?v=${recordedVideo.videoId}`,
   pictureBase64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -101,7 +101,7 @@ async function startSite() {
   return { url: `http://127.0.0.1:${address.port}/fish`, picture, stop: () => server.close() };
 }
 
-async function launchSuite(root: string): Promise<{ context: BrowserContext; options: Page }> {
+async function launchSuite(root: string, extensionPath = builtExtension): Promise<{ context: BrowserContext; options: Page }> {
   const context = await chromium.launchPersistentContext(join(root, "profile"), {
       channel: "chromium",
       headless: true,
@@ -289,6 +289,44 @@ test("the installed suite imports X bookmarks and ChatGPT conversations once the
       return [await status("x-bookmarks").textContent(), await status("chatgpt").textContent()];
     }, { timeout: 30_000 }).toEqual([expect.stringContaining("Up to date"), expect.stringContaining("Up to date")]);
     expect(uncovered).toEqual([]);
+  } finally {
+    await context?.close();
+    await tansu?.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a saved link to a page that is not open becomes a note once every site is allowed", async () => {
+  test.setTimeout(180_000);
+  const root = await mkdtemp(resolve(".work/tmp/tansu-links-")),
+    extension = join(root, "extension"),
+    manifestPath = join(extension, "manifest.json"),
+    address = "https://blog.example/fish",
+    text = "Salt the fish and leave it on a rack in the fridge until the skin is dry to the touch. ".repeat(8);
+  let context: BrowserContext | undefined, tansu: Awaited<ReturnType<typeof startTansu>> | undefined;
+  try {
+    // Playwright cannot answer Chrome's permission prompt, so this copy starts with the permission granted.
+    await cp(builtExtension, extension, { recursive: true });
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest.host_permissions.push(...manifest.optional_host_permissions);
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    tansu = await startTansu(root);
+    const { origin, imports, extensionToken, agentToken } = tansu,
+      suite = await launchSuite(root, extension);
+    context = suite.context;
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/u, (route) =>
+      route.request().url() === address
+        ? route.fulfill({ contentType: "text/html", body: `<!doctype html><title>Drying fish</title><article><p>${text}</p></article>` })
+        : route.abort());
+    await connect(suite.options, origin, extensionToken);
+    await expect(suite.options.locator("[data-tansu-status]")).toHaveText("Connected to Notes as extension.");
+    const link = await callTool(origin, agentToken, "save_link", { url: address }),
+      importId = /"importId":"([^"]+)"/u.exec(link)?.[1];
+    await expect.poll(() => callTool(origin, agentToken, "get_import", { importId }), {
+      timeout: 100_000,
+      intervals: [1000],
+    }).toContain('"kind":"created"');
+    expect(await readFile(join(imports, "Drying fish.md"), "utf8")).toContain(`[Read on blog.example](<${address}>)`);
   } finally {
     await context?.close();
     await tansu?.stop();

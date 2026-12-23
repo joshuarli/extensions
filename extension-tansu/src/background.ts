@@ -6,8 +6,9 @@ import { createTansuClient, type TansuClient } from "./client.ts";
 import { runPendingImports } from "./imports.ts";
 import { toWebp } from "./page-images.ts";
 import { savePage } from "./page.ts";
-import { readEnabledSources, readTansuConnection } from "./settings.ts";
+import { hasEverySiteAccess, readEnabledSources, readTansuConnection } from "./settings.ts";
 import { runDueSources } from "./sources.ts";
+import { createWebSource } from "./web-source.ts";
 import { createXBookmarksSource } from "./x-bookmarks-source.ts";
 import { createYouTubeSource, youtubeVideoId } from "./youtube-source.ts";
 
@@ -33,7 +34,11 @@ export function createTansuBackground(): TansuBackground {
       createXBookmarksSource({ session: readXSession, readCredentials, fetch, toWebp, now: Date.now, pageGapMs: REQUEST_GAP_MS }),
       createChatgptSource({ fetch, now: Date.now, requestGapMs: REQUEST_GAP_MS }),
     ],
-    importLinks = oneAtATime("link", (client) => runPendingImports(client, linkSources)),
+    importLinks = oneAtATime("link", (client) =>
+      Effect.promise(hasEverySiteAccess).pipe(
+        Effect.flatMap((allowed) =>
+          runPendingImports(client, allowed ? [...linkSources, createWebSource(client, { fetch, toWebp, now: Date.now })] : linkSources)),
+      )),
     importSources = oneAtATime("scheduled", (client) =>
       Effect.promise(readEnabledSources).pipe(
         Effect.flatMap((enabled) => runDueSources(client, scheduledSources.filter(({ name }) => enabled.includes(name)))),
