@@ -342,18 +342,16 @@ function splitAffirmativeTurns(turns: SpeakerTurn[]): void {
 }
 
 export function extractChapters(data: unknown): Chapter[] {
-  const chapters: Chapter[] = [],
-    seen = new Set<string>(),
+  const chapters = new Map<string, Chapter>(),
     add = (title: string | undefined, start: number | null): void => {
       if (!title || typeof start !== "number" || !Number.isFinite(start)) {
         return;
       }
-      const key = `${start}\u0000${title}`;
-      if (seen.has(key)) {
-        return;
+      // YouTube sends a chapter twice: in milliseconds, and as a label cut to whole seconds.
+      const key = `${Math.floor(start)}\u0000${title}`;
+      if (start > (chapters.get(key)?.start ?? -1)) {
+        chapters.set(key, { start, title });
       }
-      seen.add(key);
-      chapters.push({ start, title });
     },
     visit = (value: unknown): void => {
       if (!value || typeof value !== "object") {
@@ -397,7 +395,7 @@ export function extractChapters(data: unknown): Chapter[] {
       }
     };
   visit(data);
-  return chapters.toSorted((a, b) => a.start - b.start);
+  return [...chapters.values()].toSorted((a, b) => a.start - b.start);
 }
 
 function parseTimestampValue(value: string): number | null {
