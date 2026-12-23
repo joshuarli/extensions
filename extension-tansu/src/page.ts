@@ -24,8 +24,6 @@ export class PageError extends Schema.TaggedError<PageError>()("PageError", {
   message: Schema.String,
 }) {}
 
-let parser: Promise<unknown> | undefined;
-
 export const savePage = Effect.fnUntraced(function* (client: TansuClient, tabId: number) {
   const snapshot = yield* readTab(tabId),
     article = yield* readArticle(snapshot),
@@ -57,8 +55,7 @@ function readArticle(snapshot: PageSnapshot) {
   return Effect.tryPromise({
     try: async () => {
       if (snapshot.html.length > MAX_PAGE_CHARACTERS) throw new Error("The page is too large to save.");
-      parser ??= init();
-      await parser;
+      await init();
       return Schema.decodeUnknownSync(ArticleSchema)(parse_page(snapshot.html, snapshot.url, ""));
     },
     catch: (cause) => new PageError({ message: cause instanceof Error ? cause.message : String(cause) }),

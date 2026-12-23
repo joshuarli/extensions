@@ -72,7 +72,9 @@ export function mountTansuOptions(root: ParentNode): void {
       else {
         await chrome.permissions.remove(everySite);
         const connection = await readTansuConnection();
-        if (connection) await requestServerAccess(connection);
+        if (connection && !(await requestServerAccess(connection))) {
+          throw new Error("Chrome also removed access to the server. Connect again.");
+        }
       }
     } finally {
       images.checked = await chrome.permissions.contains(everySite);

@@ -4,6 +4,7 @@ import { findImages, resolveImageUrl } from "./image-scanner.ts";
 
 const MAX_IMAGES = 200,
   MAX_IMAGE_BYTES = 10 * 1024 * 1024,
+  MAX_IMAGE_PIXELS = 64_000_000,
   CONCURRENCY = 4,
   FETCH_TIMEOUT_MS = 30_000,
   WEBP_QUALITY = 0.85;
@@ -112,6 +113,7 @@ async function readCapped(response: Response): Promise<Uint8Array<ArrayBuffer>[]
 export async function toWebp(image: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(image);
   try {
+    if (bitmap.width * bitmap.height > MAX_IMAGE_PIXELS) throw new Error("The image is too large.");
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
     const webp = await canvas.convertToBlob({ type: "image/webp", quality: WEBP_QUALITY });

@@ -14,7 +14,7 @@ The address must use HTTPS, except for a server on `127.0.0.1` or `localhost`. *
 
 Open the page and select **Save to Tansu** in the popup, or press Ctrl+Shift+S (Command+Shift+S on a Mac). The toolbar badge shows ✓ when the note is saved and ! when it is not. The note holds the title, a link, the author, the date and the article text as the page showed it to you, so pages behind a login work. Menus and other clutter are left out. The page's address identifies the note, so saving the page again updates the note unless you edited it.
 
-Pictures are converted to WebP and copied into the vault, up to 200 per page and 10 MiB each. A picture that cannot be copied stays a link to the site. Many pages load pictures from another address that does not allow copying. To copy those too, turn on **Copy pictures from every site** in the settings. Chrome then asks for access to all sites.
+Pictures are converted to WebP and copied into the vault, up to 200 per page and 10 MiB each. A picture that cannot be copied stays a link to the site. Many pages load pictures from another address that does not allow copying. To copy those too, turn on **Copy pictures from every site** in the settings. Chrome then asks for access to all sites, which stays until you turn the setting off; **Disconnect** does not remove it.
 
 ## Save a video
 
