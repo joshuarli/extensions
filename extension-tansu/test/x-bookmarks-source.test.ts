@@ -101,6 +101,14 @@ test("an interrupted first pass continues where it stopped, even over pages it a
   expect([...tansu.items.keys()]).toEqual(["2", "1"]);
 });
 
+test("three empty pages in a row are a failure, not the end of the bookmarks", async () => {
+  servePages({ b: { ids: [], next: "c" }, c: { ids: [], next: "d" }, d: { ids: [], next: "e" } });
+  const tansu = fakeTansu("x-bookmarks", cursor("b", false));
+  await run(tansu);
+  expect(failure(tansu)).toMatchObject({ error: "X returned 3 empty pages in a row." });
+  expect(tansu.cursor()).toBe(cursor("b", false));
+});
+
 test("a position X no longer accepts starts a full pass from the newest bookmark", async () => {
   const asked = servePages({ old: Response.json({ errors: [{ message: "bad cursor" }] }), "": { ids: [2], next: "b" }, b: { ids: [1] } }),
     tansu = fakeTansu("x-bookmarks", cursor("old", true));
@@ -132,8 +140,13 @@ test("each failure names one thing to do and keeps the position", async () => {
 test("a bookmark becomes a note with its text, links, pictures and quoted post", async () => {
   serveX(() => timeline([
     post("9", {
-      full_text: "Salt &amp; wait\n# not a heading\n1. neither https://t.co/link https://t.co/pic",
-      entities: { urls: [{ url: "https://t.co/link", expanded_url: "https://example.com/a_b", display_url: "example.com/a_b" }] },
+      full_text: "Salt &amp; wait\n# not a heading\n1. neither https://t.co/link https://t.co/script https://t.co/pic",
+      entities: {
+        urls: [
+          { url: "https://t.co/link", expanded_url: "https://example.com/a_b", display_url: "example.com/a_b" },
+          { url: "https://t.co/script", expanded_url: "javascript:alert(1)", display_url: "safe.example" },
+        ],
+      },
       extended_entities: {
         media: [
           { type: "photo", media_url_https: "https://pbs.twimg.com/media/a.jpg", ext_alt_text: "A [fish]" },
@@ -163,7 +176,7 @@ test("a bookmark becomes a note with its text, links, pictures and quoted post",
     markdown: [
       "# A Cook: Salt & wait # not a heading 1. neither",
       "[Post on X](<https://x.com/cook/status/9>) · A Cook (@cook) · 2018-10-10",
-      "Salt & wait\n\\# not a heading\n1\\. neither [example.com/a\\_b](<https://example.com/a_b>)",
+      "Salt & wait\n\\# not a heading\n1\\. neither [example.com/a\\_b](<https://example.com/a_b>) safe.example",
       "![[z-images/copied.webp]]",
       "![](<https://pbs.twimg.com/media/b.jpg>)",
       "[Watch the video](<https://video.twimg.com/b.mp4>)",

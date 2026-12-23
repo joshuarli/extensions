@@ -10,7 +10,11 @@ export function escapeLines(text: string): string {
 }
 
 export function markdownLink(text: string, url: string): string {
-  return URL.canParse(url) ? `[${escapeText(text)}](<${new URL(url).href}>)` : escapeText(text);
+  return isWebAddress(url) ? `[${escapeText(text)}](<${new URL(url).href}>)` : escapeText(text);
+}
+
+export function isWebAddress(url: string): boolean {
+  return URL.canParse(url) && ["http:", "https:"].includes(new URL(url).protocol);
 }
 
 /** A title that stays under the server's limit of 500 bytes. */

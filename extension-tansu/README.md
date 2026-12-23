@@ -46,7 +46,7 @@ To add a source that is read from a link, implement `ImportSource` from [src/imp
 
 The server keeps the schedule and the position of each source, so any browser that is connected to the vault can continue the work. Once a minute the extension claims a source that is due, saves the items of one page, and then moves the position. A browser that closes in between causes a page to be read again, and the server recognizes the items it already has.
 
-Requests to one site are at least 2.5 seconds apart. The server receives the finished notes and the position, which contains the account's id. It never receives cookies or access tokens from X or ChatGPT.
+The extension pauses for 2.5 seconds before each further page of bookmarks and before each conversation. The server receives the finished notes and the position, which contains the account's id. It never receives cookies or access tokens from X or ChatGPT.
 
 To add a source, implement `ScheduledSource` from [src/sources.ts](src/sources.ts), list it in [src/background.ts](src/background.ts), and add its checkbox to the suite's settings page. A `PullError` must name one action for the reader.
 

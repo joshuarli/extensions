@@ -103,12 +103,12 @@ export function graphqlRequest(
   credentials: Credentials,
   operation: Operation,
   variables: Record<string, unknown>,
-  signal: AbortSignal,
+  signal: AbortSignal | null,
   session: XSessionProvider,
 ): Effect.Effect<unknown, RequestFailure> {
   return Effect.tryPromise({
-    try: async (): Promise<unknown> => {
-      if (signal.aborted) throw new RequestFailure("stopped", "Stopped by user.");
+    try: async (interrupted): Promise<unknown> => {
+      if (signal?.aborted) throw new RequestFailure("stopped", "Stopped by user.");
       const current = await session();
       if (!current.userId || current.userId !== userId) {
         throw new RequestFailure("auth", "X account changed or session expired. No data was saved.");
@@ -144,7 +144,7 @@ export function graphqlRequest(
         method,
         credentials: "include",
         headers,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        signal: AbortSignal.any([interrupted, ...(signal ? [signal] : []), AbortSignal.timeout(30_000)]),
       };
       if (method === "POST") {
         headers["Content-Type"] = "application/json";
@@ -154,7 +154,7 @@ export function graphqlRequest(
       try {
         response = await fetch(url, init);
       } catch (cause) {
-        if (signal.aborted) throw new RequestFailure("stopped", "Stopped by user.");
+        if (signal?.aborted) throw new RequestFailure("stopped", "Stopped by user.");
         throw new RequestFailure("network", "X request failed: " + String(cause));
       }
 

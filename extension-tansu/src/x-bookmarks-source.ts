@@ -4,7 +4,7 @@ import type { Credentials } from "../../x-archive-core/src/capture.ts";
 import { type Bookmark, parseTimeline } from "../../x-archive-core/src/parser.ts";
 import type { XSessionProvider } from "../../x-archive-core/src/session.ts";
 import type { IngestItem } from "./client.ts";
-import { escapeLines, escapeText, markdownLink, shortTitle } from "./markdown.ts";
+import { escapeLines, escapeText, isWebAddress, markdownLink, shortTitle } from "./markdown.ts";
 import { copyPageImages, type ImageDependencies } from "./page-images.ts";
 import { PullError, type ScheduledSource } from "./sources.ts";
 
@@ -151,12 +151,13 @@ const readPage = Effect.fnUntraced(function* (
   for (let empty = 1; ; empty++) {
     if (at !== null) yield* Effect.sleep(pageGapMs);
     const variables = at === null ? { count: PAGE_SIZE } : { count: PAGE_SIZE, cursor: at },
-      data = yield* graphqlRequest(account, credentials, "Bookmarks", variables, new AbortController().signal, session),
+      data = yield* graphqlRequest(account, credentials, "Bookmarks", variables, null, session),
       page = parseTimeline(data, new Date(now()).toISOString());
     if (!page.valid) return yield* Effect.fail(new RequestFailure("response", page.detail ?? "unknown format"));
     const next = page.terminated || page.nextCursor === at ? null : page.nextCursor;
     if (page.bookmarks.length > 0) return { bookmarks: page.bookmarks, next };
-    if (next === null || empty === MAX_EMPTY_PAGES) return { bookmarks: [], next: null };
+    if (next === null) return { bookmarks: [], next };
+    if (empty === MAX_EMPTY_PAGES) return yield* Effect.fail(new RequestFailure("network", `X returned ${MAX_EMPTY_PAGES} empty pages in a row.`));
     at = next;
   }
 });
@@ -249,7 +250,7 @@ function cardBlock({ card, entities }: Post): string {
 }
 
 function mediaBlock({ type, url, alt_text, variants }: Post["media"][number]): string {
-  if (!url || !URL.canParse(url)) return "";
+  if (!url || !isWebAddress(url)) return "";
   const picture = `![${escapeText(alt_text ?? "")}](<${new URL(url).href}>)`,
     video = variants?.find((variant) => variant.url)?.url;
   return type === "photo" || !video ? picture : `${picture}\n\n${markdownLink("Watch the video", video)}`;
