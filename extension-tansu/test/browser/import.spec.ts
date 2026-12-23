@@ -4,11 +4,50 @@ import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { type BrowserContext, chromium, expect, test } from "playwright/test";
+import { type BrowserContext, chromium, expect, type Page, test } from "playwright/test";
 import { addedChapters, recordedAnswer, recordedVideo } from "../fixture.ts";
 
 const extensionPath = resolve("dist/extension-suite"),
-  watchUrl = `https://www.youtube.com/watch?v=${recordedVideo.videoId}`;
+  watchUrl = `https://www.youtube.com/watch?v=${recordedVideo.videoId}`,
+  pictureBase64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  bookmarksAnswer = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [{
+              entryId: "tweet-9",
+              sortIndex: "1",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "9",
+                      core: { user_results: { result: { rest_id: "7", core: { screen_name: "cook", name: "A Cook" } } } },
+                      legacy: {
+                        created_at: "Wed Oct 10 20:19:24 +0000 2018",
+                        full_text: "Salt and wait",
+                        extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/fish.png" }] },
+                      },
+                    },
+                  },
+                },
+              },
+            }],
+          }],
+        },
+      },
+    },
+  },
+  conversationAnswer = {
+    current_node: "answer",
+    mapping: {
+      question: { parent: null, message: { author: { role: "user" }, content: { content_type: "text", parts: ["How long?"] } } },
+      answer: { parent: "question", message: { author: { role: "assistant" }, content: { content_type: "text", parts: ["Two hours."] } } },
+    },
+  };
 
 async function freePort(): Promise<number> {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -47,10 +86,7 @@ async function startTansu(root: string) {
 
 /** One page with a picture of its own and a picture from a site that does not share it. */
 async function startSite() {
-  const picture = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      "base64",
-    ),
+  const picture = Buffer.from(pictureBase64, "base64"),
     text = "Salt the fish and leave it on a rack in the fridge until the skin is dry to the touch. ".repeat(8),
     html = `<!doctype html><title>Drying fish</title><article><h1>Drying fish</h1><p>${text}</p>
 <img src="/own.png" alt="A rack" width="600" height="400"><p>${text}</p>
@@ -63,6 +99,24 @@ async function startSite() {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No site address");
   return { url: `http://127.0.0.1:${address.port}/fish`, picture, stop: () => server.close() };
+}
+
+async function launchSuite(root: string): Promise<{ context: BrowserContext; options: Page }> {
+  const context = await chromium.launchPersistentContext(join(root, "profile"), {
+      channel: "chromium",
+      headless: true,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+    }),
+    worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker"),
+    options = await context.newPage();
+  await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
+  return { context, options };
+}
+
+async function connect(options: Page, origin: string, token: string): Promise<void> {
+  await options.locator("[data-tansu-server]").fill(origin);
+  await options.locator("[data-tansu-token]").fill(token);
+  await options.locator("[data-tansu-connect]").click();
 }
 
 async function callTool(origin: string, token: string, name: string, args: object): Promise<string> {
@@ -83,11 +137,9 @@ test("the installed suite saves a video and a page as one note each", async () =
     tansu = await startTansu(root);
     const { origin, imports, extensionToken, agentToken } = tansu,
       savedNotes = () => readdir(imports).catch(() => []);
-    context = await chromium.launchPersistentContext(join(root, "profile"), {
-      channel: "chromium",
-      headless: true,
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
-    });
+    const suite = await launchSuite(root),
+      { options } = suite;
+    context = suite.context;
     const uncovered: string[] = [];
     let captionReads = 0;
     await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/u, (route) => {
@@ -108,18 +160,11 @@ test("the installed suite saves a video and a page as one note each", async () =
       if (new URL(url).pathname === "/api/timedtext") captionReads += 1;
       return route.fulfill(answer);
     });
-    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker"),
-      video = await context.newPage();
-    await video.goto(watchUrl);
-    const options = await context.newPage();
-    await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
+    await (await context.newPage()).goto(watchUrl);
 
-    await options.locator("[data-tansu-server]").fill(origin);
-    await options.locator("[data-tansu-token]").fill("tansu_wrong");
-    await options.locator("[data-tansu-connect]").click();
+    await connect(options, origin, "tansu_wrong");
     await expect(options.locator("[data-tansu-status]")).toHaveClass(/error/u);
-    await options.locator("[data-tansu-token]").fill(extensionToken);
-    await options.locator("[data-tansu-connect]").click();
+    await connect(options, origin, extensionToken);
     await expect(options.locator("[data-tansu-status]")).toHaveText("Connected to Notes as extension.");
 
     const save = (address = watchUrl) => options.evaluate(async (url) => {
@@ -165,6 +210,88 @@ test("the installed suite saves a video and a page as one note each", async () =
     await context?.close();
     await tansu?.stop();
     site.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the installed suite imports X bookmarks and ChatGPT conversations once they are turned on", async () => {
+  test.setTimeout(240_000);
+  const root = await mkdtemp(resolve(".work/tmp/tansu-sources-")),
+    uncovered: string[] = [],
+    json = (body: object) => ({ contentType: "application/json", body: JSON.stringify(body) }),
+    picture = Buffer.from(pictureBase64, "base64"),
+    bookmarksPath = "/i/api/graphql/query1/Bookmarks";
+  let context: BrowserContext | undefined, tansu: Awaited<ReturnType<typeof startTansu>> | undefined;
+  try {
+    tansu = await startTansu(root);
+    const { imports, origin, extensionToken } = tansu,
+      savedNotes = () => readdir(imports).then((names) => names.toSorted(), () => []),
+      suite = await launchSuite(root),
+      { options } = suite,
+      status = (name: string) => options.locator(`[data-tansu-source-status="${name}"]`);
+    context = suite.context;
+    await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/u, (route) => {
+      const { hostname, pathname } = new URL(route.request().url());
+      switch (hostname + pathname) {
+        case `x.com${bookmarksPath}`:
+          return route.fulfill(json(bookmarksAnswer));
+        case "pbs.twimg.com/media/fish.png":
+          return route.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: picture });
+        case "chatgpt.com/api/auth/session":
+          return route.fulfill(json({ user: { id: "u1" }, accessToken: "secret" }));
+        case "chatgpt.com/backend-api/conversations":
+          return route.fulfill(json(
+            route.request().url().includes("is_archived")
+              ? { total: 0, items: [] }
+              : { total: 1, items: [{ id: "c1", title: "Salting fish", create_time: 1, update_time: 2, is_archived: false }] },
+          ));
+        case "chatgpt.com/backend-api/conversation/c1":
+          return route.fulfill(json(conversationAnswer));
+        default:
+          uncovered.push(route.request().url());
+          return route.abort();
+      }
+    });
+    await connect(options, origin, extensionToken);
+    await expect(options.locator("[data-tansu-status]")).toHaveText("Connected to Notes as extension.");
+
+    await options.locator('[data-tansu-source][value="x-bookmarks"]').check();
+    await expect.poll(async () => {
+      await options.reload();
+      await expect(options.locator("[data-tansu-status]")).toHaveText("Connected to Notes as extension.");
+      await options.waitForTimeout(500);
+      return status("x-bookmarks").textContent();
+    }, { timeout: 100_000, intervals: [2000] }).toBe("This browser is signed out of X. Sign in to X in this browser.");
+    expect(await savedNotes()).toEqual([]);
+
+    await context.addCookies([
+      { name: "twid", value: "u%3D42", domain: ".x.com", path: "/", secure: true },
+      { name: "ct0", value: "csrf", domain: ".x.com", path: "/", secure: true },
+    ]);
+    // Playwright answers a page's request before chrome.webRequest sees it, so the capture is stored by hand.
+    await options.evaluate(() => chrome.storage.local.set({
+      x_bookmarks_credentials_42: { authorization: "Bearer page", queryIds: { Bookmarks: "query1" }, features: {} },
+    }));
+    await options.locator('[data-tansu-source][value="x-bookmarks"]').uncheck();
+    await expect(status("x-bookmarks")).toHaveText("");
+    await options.locator('[data-tansu-source][value="x-bookmarks"]').check();
+    await options.locator('[data-tansu-source][value="chatgpt"]').check();
+
+    await expect.poll(savedNotes, { timeout: 100_000, intervals: [1000] }).toEqual(["A Cook Salt and wait.md", "Salting fish.md"]);
+    const post = await readFile(join(imports, "A Cook Salt and wait.md"), "utf8"),
+      embed = /!\[\[(z-images\/[^\]]+\.webp)\]\]/u.exec(post)?.[1] ?? "";
+    expect(post).toContain("https://x.com/cook/status/9");
+    expect((await readFile(join(imports, "..", embed))).subarray(8, 12).toString()).toBe("WEBP");
+    expect(await readFile(join(imports, "Salting fish.md"), "utf8")).toContain("## ChatGPT\n\nTwo hours.");
+    await expect.poll(async () => {
+      await options.reload();
+      await options.waitForTimeout(500);
+      return [await status("x-bookmarks").textContent(), await status("chatgpt").textContent()];
+    }, { timeout: 30_000 }).toEqual([expect.stringContaining("Up to date"), expect.stringContaining("Up to date")]);
+    expect(uncovered).toEqual([]);
+  } finally {
+    await context?.close();
+    await tansu?.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

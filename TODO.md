@@ -48,16 +48,6 @@ Next: 50
 - **Fix with:** none
 - **Effort:** M
 
-### EXT-49 · P3 · Source clients need a browser-worker transport for ingestion
-
-- **Area:** X / ChatGPT archive / architecture
-- **Where:** x-client-core/src/client.ts:1; x-client-core/src/recipe.ts; x-archive-core/src/parser.ts; x-archive-core/src/merge.ts; x-archive-core/src/render.ts:1-2; chatgpt-client-core/src/client.ts:1-12; chatgpt-client-core/src/browser.ts:1; chatgpt-archive-core/src/index.ts:41
-- **Problem:** The X and ChatGPT client entry points pull in Playwright/CDP. X parsing and merging are already separate from the Node renderer, and the ChatGPT archive core already accepts an injected transport. The planned Tansu ingestion connectors need worker-compatible session calls and item mapping so the suite can fetch on `chrome.alarms` and upload batches while the server owns the cursor.
-- **Recommendation:** Reuse the existing recipes, parsers and merge logic with a worker-compatible client transport. Add item mapping with provenance and a deduplication key at the ingestion boundary. Verify that the X connector bundles into the suite worker without Playwright or `node:` imports, then apply the same boundary to the ChatGPT connector.
-- **Fix with:** api-surface-and-module-boundaries
-- **Effort:** M
-- **Blocked by:** owner: start Tansu roadmap phase 6 (ingestion)
-
 ### EXT-9 · P4 · Qualify live X and YouTube service boundaries
 
 - **Area:** Service integration

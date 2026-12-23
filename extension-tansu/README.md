@@ -20,6 +20,17 @@ Pictures are converted to WebP and copied into the vault, up to 200 per page and
 
 Open a YouTube video and save it the same way. The note holds the title, a link, the channel, the date and the full transcript. Chapters become headings, and each heading and paragraph links to its time in the video. Nothing is summarized. Saving the same video again does not create a second note.
 
+## Import X bookmarks and ChatGPT conversations
+
+Turn on **Import X bookmarks every hour** or **Import ChatGPT conversations every hour** in the Tansu section of the settings. Both are off until you turn them on, and both use the account that is signed in to this browser. For X, open <https://x.com/i/bookmarks> once so that the suite can see how the page asks for bookmarks.
+
+- Each bookmark becomes one note with its text, links, pictures and quoted post. Later runs fetch only new bookmarks.
+- Each conversation, archived ones included, becomes one note with the messages that ChatGPT shows. A conversation that continues updates its note, unless you edited the note. Files and pictures stay in ChatGPT.
+- The first run reads everything and can take hours. It continues where it stopped after the browser restarts.
+- When a run fails, the line under the setting says why and what to do. The next attempt starts by itself.
+
+Turning an import off keeps its notes and forgets its position. Turning it on again reads the source from the beginning, without creating second notes.
+
 ## How a video import runs
 
 The server keeps the list of saved links. Once a minute, and right after a save, the extension claims the links whose hosts it can read, fetches each one, and sends the finished note back. Links saved elsewhere, for example by an agent, are imported the same way while the browser is open.
@@ -30,6 +41,14 @@ The server keeps the list of saved links. Once a minute, and right after a save,
 - The token is kept in `chrome.storage.local`, which the suite closes to injected scripts.
 
 To add a source that is read from a link, implement `ImportSource` from [src/imports.ts](src/imports.ts) and list it in [src/background.ts](src/background.ts).
+
+## How a scheduled import runs
+
+The server keeps the schedule and the position of each source, so any browser that is connected to the vault can continue the work. Once a minute the extension claims a source that is due, saves the items of one page, and then moves the position. A browser that closes in between causes a page to be read again, and the server recognizes the items it already has.
+
+Requests to one site are at least 2.5 seconds apart. The server receives the finished notes and the position, which contains the account's id. It never receives cookies or access tokens from X or ChatGPT.
+
+To add a source, implement `ScheduledSource` from [src/sources.ts](src/sources.ts), list it in [src/background.ts](src/background.ts), and add its checkbox to the suite's settings page. A `PullError` must name one action for the reader.
 
 ## How a page is saved
 

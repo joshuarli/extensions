@@ -158,7 +158,7 @@ export function graphqlRequest(
         throw new RequestFailure("network", "X request failed: " + String(cause));
       }
 
-      if (process.env["X_ARCHIVE_DEBUG"]) {
+      if (globalThis.process?.env["X_ARCHIVE_DEBUG"]) {
         const names = Object.keys(headers).map((name) => name + "=" + String(headers[name]).length).join(",");
         console.error("x-debug: operation=" + operation + " status=" + response.status + " header-lengths=" + names + " url=" + url);
       }
