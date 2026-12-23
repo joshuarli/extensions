@@ -31,6 +31,7 @@ ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
 | [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and profiles | `$DL_ROOT/x` |
 | [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `$DL_ROOT/x/discovery/<project>` |
 | [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
+| [`dl apple-notes`](apple-notes-cli/README.md) | Copy Apple Notes into Tansu once | Tansu |
 | [`dl youtube`](youtube-transcript-cli/README.md) | Fetch YouTube transcripts or subtitles | stdout |
 
 Set `DL_ROOT` to change the default `~/.local/share/dl`. An explicit `--out`

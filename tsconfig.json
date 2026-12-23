@@ -27,6 +27,8 @@
     "extension-*/src/**/*.ts",
     "extension-*/test/**/*.ts",
     "lib/**/*.ts",
+    "apple-notes-cli/src/**/*.ts",
+    "apple-notes-cli/test/**/*.ts",
     "hackernews-archive-core/src/**/*.ts",
     "hackernews-archive-core/test/**/*.ts",
     "hackernews-archive-cli/src/**/*.ts",
