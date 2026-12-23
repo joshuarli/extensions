@@ -44,6 +44,9 @@ function readClaim(
   sources: readonly ImportSource[],
   claim: ImportClaim,
 ): Effect.Effect<IngestItem, SourceError> {
+  if (!URL.canParse(claim.url)) {
+    return Effect.fail(new SourceError({ message: "The saved link is not a web address.", retryable: false }));
+  }
   const url = new URL(claim.url),
     source = sources.find(({ hosts }) => hosts.includes(url.hostname));
   return source

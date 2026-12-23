@@ -76,7 +76,8 @@ export const manifest = {
   optional_host_permissions: unique(
     featureManifests.flatMap((feature) => [...(feature.optional_host_permissions ?? [])]),
   ),
-  content_security_policy: youtubeTranscriptManifest.content_security_policy,
+  content_security_policy: tansuManifest.content_security_policy,
+  commands: tansuManifest.commands,
   externally_connectable: {
     matches: [...youtubeTranscriptManifest.externally_connectable.matches],
   },

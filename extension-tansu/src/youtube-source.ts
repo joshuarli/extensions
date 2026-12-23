@@ -9,6 +9,7 @@ import { formatTimestamp } from "../../youtube-transcript-core/src/transcript.ts
 import { getVideoId } from "../../youtube-transcript-core/src/url.ts";
 import type { IngestItem } from "./client.ts";
 import { type ImportSource, SourceError } from "./imports.ts";
+import { escapeText } from "./markdown.ts";
 
 const VIDEO_ID = /^[\w-]{11}$/u;
 
@@ -73,11 +74,7 @@ export function youtubeItem(transcript: TimedTranscript, capturedAtMs: number): 
   };
 }
 
-function escapeText(text: string): string {
-  return text.replaceAll(/\s+/gu, " ").trim().replaceAll(/[\\`*_[\]<]/gu, String.raw`\$&`);
-}
-
-/** Leaves cues such as [Music] unescaped, because brackets alone do not make a link. */
+/** Leaves cues such as [Music] unescaped, because brackets make a link only next to another bracket, "(" or ":". */
 function escapeSpoken(text: string): string {
-  return text.replaceAll(/[\\`*_<]|\[(?=\[)|\](?=\()/gu, String.raw`\$&`);
+  return text.replaceAll(/\s+/gu, " ").replaceAll(/[\\`*_<]|\[(?=\[)|\](?=[([:])/gu, String.raw`\$&`);
 }

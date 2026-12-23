@@ -1,4 +1,4 @@
-type ActionFeature = "allow-right-click" | "onefile" | "youtube-transcript" | "hackernews-archive";
+type ActionFeature = "allow-right-click" | "onefile" | "youtube-transcript" | "hackernews-archive" | "tansu";
 
 interface FeatureActionState {
   title?: string;
@@ -22,6 +22,7 @@ export interface ActionStatus {
 const priority: readonly ActionFeature[] = [
     "onefile",
     "hackernews-archive",
+    "tansu",
     "youtube-transcript",
     "allow-right-click",
   ],

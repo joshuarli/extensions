@@ -2,7 +2,10 @@ import { Schema } from "effect";
 
 const storageKey = "tansu/connection",
   TokenSchema = Schema.String.check(Schema.isPattern(/^tansu_[\w-]+$/u)),
-  TansuConnectionSchema = Schema.Struct({ origin: Schema.String, token: TokenSchema });
+  OriginSchema = Schema.String.check(
+    Schema.makeFilter((origin) => URL.canParse(origin) && new URL(origin).origin === origin && isSecure(new URL(origin))),
+  ),
+  TansuConnectionSchema = Schema.Struct({ origin: OriginSchema, token: TokenSchema });
 
 export type TansuConnection = Schema.Schema.Type<typeof TansuConnectionSchema>;
 
@@ -16,7 +19,7 @@ export function parseConnection(server: string, token: string): TansuConnection 
   if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
     throw new Error("Enter only the server's address, without a path or a login.");
   }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url))) {
+  if (!isSecure(url)) {
     throw new Error("The server must use HTTPS unless it runs on this computer.");
   }
   const trimmed = token.trim();
@@ -43,6 +46,10 @@ export async function saveTansuConnection(connection: TansuConnection): Promise<
 
 export async function forgetTansuConnection(): Promise<void> {
   await chrome.storage.local.remove(storageKey);
+}
+
+function isSecure(url: URL): boolean {
+  return url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url));
 }
 
 function isLoopback(url: URL): boolean {

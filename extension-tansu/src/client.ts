@@ -2,10 +2,11 @@ import { Effect, Schema } from "effect";
 import type { TansuConnection } from "./settings.ts";
 
 const REQUEST_TIMEOUT_MS = 30_000,
+  ClientScopeSchema = Schema.Literals(["save", "import", "read"]),
   ClientInfoSchema = Schema.Struct({
     name: Schema.String,
     vaultName: Schema.String,
-    scopes: Schema.Array(Schema.String),
+    scopes: Schema.Array(ClientScopeSchema),
   }),
   ImportClaimSchema = Schema.Struct({
     importId: Schema.String,
@@ -14,6 +15,7 @@ const REQUEST_TIMEOUT_MS = 30_000,
   }),
   ClaimResponseSchema = Schema.Struct({ claim: Schema.NullOr(ImportClaimSchema) }),
   ImportRecordSchema = Schema.Struct({ importId: Schema.String }),
+  ImageSchema = Schema.Struct({ markdown: Schema.String }),
   EmptySchema = Schema.Struct({}),
   IngestOutcomeSchema = Schema.Union([
     Schema.Struct({
@@ -25,7 +27,10 @@ const REQUEST_TIMEOUT_MS = 30_000,
     Schema.Struct({ kind: Schema.Literal("rejected"), message: Schema.String }),
   ]);
 
+const IngestResponseSchema = Schema.Struct({ results: Schema.Tuple([IngestOutcomeSchema]) });
+
 export type ClientInfo = Schema.Schema.Type<typeof ClientInfoSchema>;
+export type ClientScope = Schema.Schema.Type<typeof ClientScopeSchema>;
 export type ImportClaim = Schema.Schema.Type<typeof ImportClaimSchema>;
 export type IngestOutcome = Schema.Schema.Type<typeof IngestOutcomeSchema>;
 
@@ -45,6 +50,8 @@ export class TansuError extends Schema.TaggedError<TansuError>()("TansuError", {
 
 export interface TansuClient {
   readonly info: Effect.Effect<ClientInfo, TansuError>;
+  readonly saveItem: (item: IngestItem) => Effect.Effect<IngestOutcome, TansuError>;
+  readonly uploadImage: (webp: Blob) => Effect.Effect<string, TansuError>;
   readonly saveLink: (url: string) => Effect.Effect<void, TansuError>;
   readonly claim: (hosts: readonly string[]) => Effect.Effect<ImportClaim | null, TansuError>;
   readonly complete: (claim: ImportClaim, item: IngestItem) => Effect.Effect<IngestOutcome, TansuError>;
@@ -66,9 +73,9 @@ export function createTansuClient(
           method: body === undefined ? "GET" : "POST",
           headers: {
             Authorization: `Bearer ${connection.token}`,
-            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+            ...(body === undefined ? {} : { "Content-Type": body instanceof Blob ? body.type : "application/json" }),
           },
-          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }),
           cache: "no-store",
           credentials: "omit",
           redirect: "error",
@@ -88,6 +95,9 @@ export function createTansuClient(
   });
   return {
     info: request(ClientInfoSchema, ""),
+    saveItem: (item) =>
+      request(IngestResponseSchema, "/items", { items: [item] }).pipe(Effect.map(({ results: [outcome] }) => outcome)),
+    uploadImage: (webp) => request(ImageSchema, "/images", webp).pipe(Effect.map(({ markdown }) => markdown)),
     saveLink: (url) => request(ImportRecordSchema, "/imports", { url }).pipe(Effect.asVoid),
     claim: (hosts) =>
       request(ClaimResponseSchema, "/imports/claim", { hosts }).pipe(Effect.map(({ claim }) => claim)),

@@ -61,6 +61,20 @@ async function clearYouTubeTitle(tabId: number): Promise<void> {
   actionStatus.clear("youtube-transcript", tabId);
 }
 
+async function saveToTansu(tab: chrome.tabs.Tab): Promise<void> {
+  const tabId = tab.id;
+  if (tabId === undefined) return;
+  actionStatus.set("tansu", tabId, { title: "Saving to Tansu…", badge: "…" });
+  try {
+    await tansu.saveTab(tab);
+    actionStatus.set("tansu", tabId, { title: "Saved to Tansu", badge: "✓", badgeColor: "#188038" });
+  } catch (error) {
+    const title = error instanceof Error ? error.message : String(error);
+    actionStatus.set("tansu", tabId, { title, badge: "!", badgeColor: "#c5221f" });
+    throw error;
+  }
+}
+
 async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse> {
   switch (request.kind) {
     case "allow-right-click/toggle": {
@@ -92,7 +106,7 @@ async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse>
       return { ok: true };
     }
     case "tansu/save-tab": {
-      await tansu.saveTab(await chrome.tabs.get(request.tabId));
+      await saveToTansu(await chrome.tabs.get(request.tabId));
       return { ok: true };
     }
   }
@@ -164,6 +178,12 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   }
   if (changeInfo.status === "loading") {
     actionStatus.clearTab(tabId);
+  }
+});
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "save-to-tansu" && tab) {
+    void saveToTansu(tab).catch((error: unknown) => console.error("The page was not saved to Tansu:", error));
   }
 });
 

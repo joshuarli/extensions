@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createTansuClient, type IngestItem } from "../src/client.ts";
 import { type ImportSource, runPendingImports, SourceError } from "../src/imports.ts";
-import { parseConnection, permissionPattern } from "../src/settings.ts";
+import { parseConnection, permissionPattern, readTansuConnection } from "../src/settings.ts";
 
 const connection = { origin: "https://notes.example.com", token: "tansu_v_c_secret" },
   item: IngestItem = { source: "youtube", externalId: "a", title: "A", url: null, capturedAtMs: 1, markdown: "# A\n" },
@@ -54,6 +54,30 @@ test("completes readable imports, reports unreadable ones and stops when none ar
   for (const { init } of calls) {
     expect(init).toMatchObject({ credentials: "omit", redirect: "error" });
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer tansu_v_c_secret");
+  }
+});
+
+test("a saved link that is not an address is reported instead of stopping the run", async () => {
+  const { calls, client } = server(["not an address", "https://www.youtube.com/watch"]);
+  await Effect.runPromise(runPendingImports(client, [source]));
+  expect(calls.map(({ path }) => path)).toEqual([
+    "/imports/claim", "/imports/i1/fail", "/imports/claim", "/imports/i2/complete", "/imports/claim",
+  ]);
+  expect(calls[1]?.body).toMatchObject({ retryable: false });
+});
+
+test("a stored server address is checked again before the token can be sent to it", async () => {
+  const stored = { origin: "https://notes.example.com", token: "tansu_a" },
+    get = vi.fn(async () => ({ "tansu/connection": stored }));
+  vi.stubGlobal("chrome", { storage: { local: { get } } });
+  try {
+    expect(await readTansuConnection()).toEqual(stored);
+    for (const origin of ["http://notes.example.com", "https://notes.example.com/path", "notes"]) {
+      get.mockResolvedValueOnce({ "tansu/connection": { ...stored, origin } });
+      await expect(readTansuConnection()).rejects.toThrow();
+    }
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

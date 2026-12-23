@@ -43,7 +43,7 @@ test("words land under the chapter they were spoken in", () => {
       chapters: [{ title: "Wild *vs* farmed", start: 65.4 }, { title: "Empty", start: 200 }],
       segments: [
         { start: 0, text: "[Music] hello" },
-        { start: 64, text: "still the opening" },
+        { start: 64, text: "still the opening\n[ref]: https://example.com\n# [x][ref]" },
         { start: 66, text: ">> a <b> [link](x)" },
       ],
     },
@@ -54,7 +54,7 @@ test("words land under the chapter they were spoken in", () => {
       "# Salmon \\[guide\\]",
       "[Watch on YouTube](https://www.youtube.com/watch?v=abcdefghijk) · A\\_B · 2026-01-02",
       "[0:00](https://www.youtube.com/watch?v=abcdefghijk&t=0s) [Music] hello",
-      "[1:04](https://www.youtube.com/watch?v=abcdefghijk&t=64s) still the opening",
+      "[1:04](https://www.youtube.com/watch?v=abcdefghijk&t=64s) still the opening [ref\\]: https://example.com # [x\\][ref]",
       "## [Wild \\*vs\\* farmed](https://www.youtube.com/watch?v=abcdefghijk&t=65s)",
       "[1:06](https://www.youtube.com/watch?v=abcdefghijk&t=66s) >> a \\<b> [link\\](x)",
       "## [Empty](https://www.youtube.com/watch?v=abcdefghijk&t=200s)",

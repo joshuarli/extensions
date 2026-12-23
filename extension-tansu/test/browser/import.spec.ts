@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { type BrowserContext, chromium, expect, test } from "playwright/test";
@@ -44,6 +45,26 @@ async function startTansu(root: string) {
   };
 }
 
+/** One page with a picture of its own and a picture from a site that does not share it. */
+async function startSite() {
+  const picture = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+    text = "Salt the fish and leave it on a rack in the fridge until the skin is dry to the touch. ".repeat(8),
+    html = `<!doctype html><title>Drying fish</title><article><h1>Drying fish</h1><p>${text}</p>
+<img src="/own.png" alt="A rack" width="600" height="400"><p>${text}</p>
+<img src="https://pictures.example/other.png" alt="A fridge" width="600" height="400"><p>${text}</p></article>`,
+    server = createHttpServer((request, response) => {
+      const own = request.url === "/own.png";
+      response.writeHead(200, { "content-type": own ? "image/png" : "text/html" }).end(own ? picture : html);
+    }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No site address");
+  return { url: `http://127.0.0.1:${address.port}/fish`, picture, stop: () => server.close() };
+}
+
 async function callTool(origin: string, token: string, name: string, args: object): Promise<string> {
   const response = await fetch(`${origin}/api/v2/client/mcp`, {
     method: "POST",
@@ -53,9 +74,10 @@ async function callTool(origin: string, token: string, name: string, args: objec
   return response.text();
 }
 
-test("saving a video in the installed suite creates one note that an agent can find", async () => {
+test("the installed suite saves a video and a page as one note each", async () => {
   test.setTimeout(180_000);
   const root = await mkdtemp(resolve(".work/tmp/tansu-import-"));
+  const site = await startSite();
   let context: BrowserContext | undefined, tansu: Awaited<ReturnType<typeof startTansu>> | undefined;
   try {
     tansu = await startTansu(root);
@@ -71,6 +93,13 @@ test("saving a video in the installed suite creates one note that an agent can f
     await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/u, (route) => {
       const url = route.request().url();
       if (url === watchUrl) return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Video</title>" });
+      if (url === "https://pictures.example/other.png") {
+        return route.fulfill({
+          contentType: "image/png",
+          headers: { "access-control-allow-origin": "https://pictures.example" },
+          body: site.picture,
+        });
+      }
       const answer = recordedAnswer(url);
       if (!answer) {
         uncovered.push(url);
@@ -93,10 +122,10 @@ test("saving a video in the installed suite creates one note that an agent can f
     await options.locator("[data-tansu-connect]").click();
     await expect(options.locator("[data-tansu-status]")).toHaveText("Connected to Notes as extension.");
 
-    const save = () => options.evaluate(async (url) => {
+    const save = (address = watchUrl) => options.evaluate(async (url) => {
       const tab = (await chrome.tabs.query({})).find((item) => item.url === url);
       return chrome.runtime.sendMessage({ kind: "tansu/save-tab", tabId: tab?.id });
-    }, watchUrl);
+    }, address);
     expect(await save()).toEqual({ ok: true });
     await expect.poll(savedNotes, { timeout: 30_000 }).toHaveLength(1);
     const [name = ""] = await savedNotes(),
@@ -110,15 +139,32 @@ test("saving a video in the installed suite creates one note that an agent can f
     await expect.poll(() => callTool(origin, agentToken, "search_notes", { query: title })).toContain(name);
 
     expect(await save()).toEqual({ ok: true });
-    await callTool(origin, agentToken, "save_link", { url: `https://youtu.be/${recordedVideo.videoId}` });
-    await expect.poll(() => captionReads, { timeout: 100_000, intervals: [1000] }).toBe(2);
-    await options.waitForTimeout(1000);
+    const link = await callTool(origin, agentToken, "save_link", { url: `https://youtu.be/${recordedVideo.videoId}` }),
+      importId = /"importId":"([^"]+)"/u.exec(link)?.[1];
+    await expect.poll(() => callTool(origin, agentToken, "get_import", { importId }), {
+      timeout: 100_000,
+      intervals: [1000],
+    }).toContain('"kind":"unchanged"');
+    expect(captionReads).toBe(2);
     expect(await savedNotes()).toEqual([name]);
     expect(await readFile(join(imports, name), "utf8")).toBe(note);
+
+    await (await context.newPage()).goto(site.url);
+    expect(await save(site.url)).toEqual({ ok: true });
+    const page = join(imports, "Drying fish.md"),
+      saved = await readFile(page, "utf8"),
+      embed = /!\[\[(z-images\/[^\]]+\.webp)\]\]/u.exec(saved)?.[1] ?? "";
+    expect(saved).toContain(`](<${site.url}>)`);
+    expect(saved).toContain("](<https://pictures.example/other.png>)");
+    expect((await readFile(join(imports, "..", embed))).subarray(8, 12).toString()).toBe("WEBP");
+    expect(await save(site.url)).toEqual({ ok: true });
+    expect(await readFile(page, "utf8")).toBe(saved);
+    expect(await savedNotes()).toHaveLength(2);
     expect(uncovered).toEqual([]);
   } finally {
     await context?.close();
     await tansu?.stop();
+    site.stop();
     await rm(root, { recursive: true, force: true });
   }
 });
