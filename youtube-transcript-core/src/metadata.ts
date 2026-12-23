@@ -29,3 +29,29 @@ export function buildFrontmatter(metadata: PageMetadata): string {
 export function buildMarkdown(metadata: PageMetadata, transcript: string): string {
   return `${buildFrontmatter(metadata)}\n\n${transcript.trim()}\n`;
 }
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+export function metadataFromPlayer(playerResponse: unknown, source: string, language?: string): PageMetadata {
+  const player = record(playerResponse),
+    details = record(player["videoDetails"]),
+    microformat = record(player["microformat"]),
+    renderer = record(microformat["playerMicroformatRenderer"]);
+  return {
+    title: text(details["title"]),
+    author: text(details["author"]),
+    description: text(details["shortDescription"]),
+    published: text(renderer["publishDate"]),
+    source,
+    site: "YouTube",
+    ...(language ? { language } : {}),
+  };
+}

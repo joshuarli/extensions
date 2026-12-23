@@ -10,6 +10,7 @@ import {
   handleExternalMessage,
   handleInternalMessage,
 } from "../../extension-youtube-transcript/src/background.ts";
+import { createTansuBackground } from "../../extension-tansu/src/background.ts";
 import { isYouTubeTranscriptMessage } from "../../extension-youtube-transcript/src/message-contract.ts";
 import { handleXArchiveRequest, xArchiveRequestFilter } from "../../extension-x-archive/src/background.ts";
 import { createActionStatus } from "./action-status.ts";
@@ -22,6 +23,7 @@ import {
 } from "./message-contract.ts";
 
 const chatgptApi = createChatgptApi();
+const tansu = createTansuBackground();
 
 const actionStatus = createActionStatus(suiteName, {
   setTitle: (tabId, title) => chrome.action.setTitle({ tabId, title }),
@@ -59,6 +61,20 @@ async function clearYouTubeTitle(tabId: number): Promise<void> {
   actionStatus.clear("youtube-transcript", tabId);
 }
 
+async function saveToTansu(tab: chrome.tabs.Tab): Promise<void> {
+  const tabId = tab.id;
+  if (tabId === undefined) return;
+  actionStatus.set("tansu", tabId, { title: "Saving to Tansu…", badge: "…" });
+  try {
+    await tansu.saveTab(tab);
+    actionStatus.set("tansu", tabId, { title: "Saved to Tansu", badge: "✓", badgeColor: "#188038" });
+  } catch (error) {
+    const title = error instanceof Error ? error.message : String(error);
+    actionStatus.set("tansu", tabId, { title, badge: "!", badgeColor: "#c5221f" });
+    throw error;
+  }
+}
+
 async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse> {
   switch (request.kind) {
     case "allow-right-click/toggle": {
@@ -87,6 +103,10 @@ async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse>
     }
     case "chatgpt/open-dashboard": {
       await openChatgptDashboard();
+      return { ok: true };
+    }
+    case "tansu/save-tab": {
+      await saveToTansu(await chrome.tabs.get(request.tabId));
       return { ok: true };
     }
   }
@@ -161,8 +181,18 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   }
 });
 
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "save-to-tansu" && tab) {
+    void saveToTansu(tab).catch((error: unknown) => console.error("The page was not saved to Tansu:", error));
+  }
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => tansu.handleAlarm(alarm));
+
 chrome.webRequest.onSendHeaders.addListener(
   handleXArchiveRequest,
   xArchiveRequestFilter,
   ["requestHeaders", "extraHeaders"],
 );
+
+void tansu.start().catch((error: unknown) => console.error("Tansu imports did not start:", error));

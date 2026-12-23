@@ -6,6 +6,7 @@ export const SuiteRequestSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("onefile/save"), tabId: Schema.Number }),
   Schema.Struct({ kind: Schema.Literal("hackernews/archive"), tabId: Schema.Number, itemId: Schema.Number }),
   Schema.Struct({ kind: Schema.Literal("chatgpt/open-dashboard") }),
+  Schema.Struct({ kind: Schema.Literal("tansu/save-tab"), tabId: Schema.Number }),
 ]);
 
 export type SuiteRequest = Schema.Schema.Type<typeof SuiteRequestSchema>;

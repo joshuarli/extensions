@@ -24,6 +24,7 @@ test("accepts namespaced suite requests", () => {
   ).toEqual({ kind: "chatgpt/open-dashboard" });
   expect(isSuiteRequest({ kind: "allow-right-click/status", tabId: 7 })).toBe(true);
   expect(isSuiteRequest({ kind: "chatgpt/open-dashboard" })).toBe(true);
+  expect(isSuiteRequest({ kind: "tansu/save-tab", tabId: 7 })).toBe(true);
   expect(isSuiteRequest({ kind: "hackernews/archive", tabId: 7, itemId: 9 })).toBe(true);
 });
 
@@ -36,6 +37,7 @@ test("rejects unknown or malformed suite requests", () => {
   expect(isSuiteRequest({ kind: "hackernews/archive", tabId: 7, itemId: "9" })).toBe(false);
   expect(isSuiteRequest({ kind: "hackernews/archive", tabId: 7, itemId: 9, url: "https://example.com" })).toBe(false);
   expect(isSuiteRequest({ kind: "chatgpt/open-dashboard", tabId: 7 })).toBe(false);
+  expect(isSuiteRequest({ kind: "tansu/save-tab" })).toBe(false);
   expect(() =>
     Schema.decodeUnknownSync(SuiteRequestSchema)({ kind: "allow-right-click/toggle" }),
   ).toThrow();

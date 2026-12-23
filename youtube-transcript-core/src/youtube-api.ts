@@ -164,13 +164,13 @@ export function fetchCaptionXmlText(
 
     const client = yield* YouTubeHttpClient;
     return yield* Effect.tryPromise({
-      try: async () => {
+      try: async (signal) => {
         const response = await client.fetch(baseUrl, {
           headers: {
             "User-Agent": "Mozilla/5.0",
             ...(preferredLanguage ? { "Accept-Language": preferredLanguage } : {}),
           },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
         });
         if (!response.ok) {
           throw new CaptionFetchError("YouTube rejected the caption request.");
@@ -197,7 +197,7 @@ export function fetchNextResponse(
   const program = Effect.gen(function* () {
     const client = yield* YouTubeHttpClient;
     return yield* Effect.tryPromise({
-      try: async () => {
+      try: async (signal) => {
         const response = await client.fetch(NEXT_URL, {
           body: JSON.stringify({ context: WEB_CONTEXT, videoId }),
           headers: {
@@ -205,13 +205,16 @@ export function fetchNextResponse(
             ...(preferredLanguage ? { "Accept-Language": preferredLanguage } : {}),
           },
           method: "POST",
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
         });
-        if (!response.ok) return {};
+        if (!response.ok) throw new CaptionFetchError("YouTube rejected the chapter request.");
         const rawData: unknown = await response.json();
         return Schema.decodeUnknownSync(NextResponseSchema)(rawData);
       },
-      catch: () => new CaptionFetchError("Could not load transcript chapters."),
+      catch: (cause) =>
+        cause instanceof CaptionFetchError
+          ? cause
+          : new CaptionFetchError("Could not load transcript chapters."),
     });
   });
 
@@ -238,7 +241,7 @@ function fetchChapters(
   );
 }
 
-function decodePlayerData(input: unknown): PlayerData | undefined {
+export function decodePlayerData(input: unknown): PlayerData | undefined {
   try {
     return Schema.decodeUnknownSync(YouTubePlayerDataSchema)(input);
   } catch {

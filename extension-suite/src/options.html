@@ -30,6 +30,40 @@
       </section>
 
       <section>
+        <h2>Tansu</h2>
+        <label for="tansu-server">Server address</label>
+        <div class="row">
+          <input
+            id="tansu-server"
+            data-tansu-server
+            type="url"
+            placeholder="https://notes.example.com"
+            autocomplete="off"
+          />
+        </div>
+        <label for="tansu-token">Client token</label>
+        <div class="row">
+          <input id="tansu-token" data-tansu-token type="password" autocomplete="off" />
+          <button type="button" data-tansu-connect>Connect</button>
+          <button type="button" data-tansu-disconnect hidden>Disconnect</button>
+        </div>
+        <p class="subtle">
+          Create the token on the server with
+          <code>tansu client add extension --scopes save,import</code>. While this browser is open,
+          links you save to Tansu are imported within a minute.
+        </p>
+        <div data-tansu-status role="status"></div>
+        <label>
+          <input type="checkbox" data-tansu-images />
+          Copy pictures from every site
+        </label>
+        <p class="subtle">
+          Many pages load pictures from another address. With this off, some of those pictures stay
+          links to the site. Chrome asks for access to all sites when you turn it on.
+        </p>
+      </section>
+
+      <section>
         <h2>Allow Right-Click</h2>
         <p>
           Open the toolbar popup on any page to enable or disable right-click, selection, copy,
