@@ -4,6 +4,7 @@ import {
   buildJobs,
   checkList,
   commandOf,
+  conversationIdFromUrl,
   createJournal,
   describeConversation,
   fileStamp,
@@ -224,6 +225,23 @@ describe("imported plans", () => {
   });
 });
 
+describe("conversation URLs", () => {
+  it("reads the conversation id from chat and custom-GPT chat URLs", () => {
+    expect(conversationIdFromUrl("https://chatgpt.com/c/abc-123")).toBe("abc-123");
+    expect(conversationIdFromUrl("https://chatgpt.com/g/g-xyz/c/abc-123")).toBe("abc-123");
+    expect(conversationIdFromUrl("https://chatgpt.com/c/abc-123/")).toBe("abc-123");
+  });
+
+  it("returns null outside a ChatGPT conversation", () => {
+    expect(conversationIdFromUrl("https://chatgpt.com/")).toBeNull();
+    expect(conversationIdFromUrl("https://chatgpt.com/g/g-xyz")).toBeNull();
+    expect(conversationIdFromUrl("https://example.com/c/abc-123")).toBeNull();
+    expect(conversationIdFromUrl("http://chatgpt.com/c/abc-123")).toBeNull();
+    expect(conversationIdFromUrl("not a url")).toBeNull();
+    expect(conversationIdFromUrl("")).toBeNull();
+  });
+});
+
 describe("transcript export", () => {
   it("formats the visible branch as markdown with role headings", () => {
     const text = formatTranscript(parseConversation(branching));
@@ -231,7 +249,7 @@ describe("transcript export", () => {
   });
 
   it("falls back to Untitled and names files from a slug", () => {
-    expect(formatTranscript({ title: "  ", messages: [], search: "" })).toBe("# Untitled\n");
+    expect(formatTranscript({ title: "  ", messages: [] })).toBe("# Untitled\n");
     expect(transcriptFileName("Sourdough starter (week 3)!")).toBe("sourdough-starter-week-3.md");
     expect(transcriptFileName("///")).toBe("chatgpt-transcript.md");
     expect(transcriptFileName("")).toBe("chatgpt-transcript.md");

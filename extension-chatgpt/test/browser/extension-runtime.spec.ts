@@ -513,6 +513,49 @@ test("retry verification survives dashboard reload and sends no second PATCH", a
   });
 });
 
+test("the popup copies the current ChatGPT chat transcript and disables the button elsewhere", async () => {
+  const server = fixture();
+  await withExtension(server, async ({ context, extensionId, openDashboard }) => {
+    const dashboard = await openDashboard();
+    const copyButton = (page: Page) => page.getByRole("button", { name: "Copy current chat transcript" });
+    const openPopup = async (tabUrl: string): Promise<Page> => {
+      const page = await context.newPage();
+      await page.addInitScript((url) => {
+        const chromeApi = (globalThis as unknown as {
+          chrome: {
+            tabs: { query: (query: unknown) => Promise<unknown[]> };
+            storage: { local: { set: (items: Record<string, unknown>) => Promise<void> } };
+          };
+          navigator: Clipboard;
+        }).chrome;
+        chromeApi.tabs.query = async () => [{ id: 99, url }];
+        const clipboard = globalThis.navigator.clipboard;
+        const write = clipboard.writeText.bind(clipboard);
+        clipboard.writeText = async (text: string) => {
+          await write(text);
+          await chromeApi.storage.local.set({ popupCopied: text });
+        };
+      }, tabUrl);
+      await page.goto(`chrome-extension://${extensionId}/popup.html`);
+      return page;
+    };
+
+    const elsewhere = await openPopup("https://example.com/");
+    await expect(copyButton(elsewhere)).toBeDisabled();
+    await elsewhere.close();
+
+    const popup = await openPopup("https://chatgpt.com/c/c1");
+    await expect(copyButton(popup)).toBeEnabled({ timeout: 20_000 });
+    await copyButton(popup).click();
+    await expect.poll(() => popup.isClosed(), { timeout: 10_000 }).toBe(true);
+    await expect.poll(async () => dashboard.evaluate(async () => {
+      const chromeApi = (globalThis as unknown as { chrome: { storage: { local: { get: (key: string) => Promise<Record<string, unknown>> } } } }).chrome;
+      return String((await chromeApi.storage.local.get("popupCopied"))["popupCopied"] ?? "");
+    }), { timeout: 20_000 })
+      .toBe("# Sourdough starter\n\n## You\n\nAbout Sourdough starter\n\n## ChatGPT\n\nNotes on Sourdough starter.\n");
+  });
+});
+
 test("the dashboard does not scan until Load chats is pressed, then copies and saves the focused transcript", async () => {
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {

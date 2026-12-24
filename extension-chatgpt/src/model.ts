@@ -740,7 +740,25 @@ export function validatePlan(
   return { ok: true, marks, protect: { ...plan.protect } };
 }
 
-export function formatTranscript(conversation: Conversation): string {
+export function conversationIdFromUrl(url: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "chatgpt.com") return null;
+  const match = /^\/(?:g\/[^/]+\/)?c\/([^/]+)\/?$/u.exec(parsed.pathname);
+  const id = match?.[1];
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return null;
+  }
+}
+
+export function formatTranscript(conversation: { readonly title: string; readonly messages: readonly Message[] }): string {
   const title = conversation.title.trim() || "Untitled";
   const sections = [`# ${title}`];
   for (const message of conversation.messages) {
