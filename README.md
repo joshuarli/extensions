@@ -54,7 +54,7 @@ Load the generated extension folder as an unpacked extension in a Chromium-based
 2. Choose **Load unpacked** and select `dist/extension-suite` for a production build or `build/extension-suite` for a development build.
 3. After replacing the folder's contents, reload the extension on the extensions page.
 
-The generated folders are not checked into the repository; obtain a built folder from the person who supplied the extension.
+The generated folders are not checked into the repository. Each `vX.Y.Z` tag publishes a release on GitHub Releases with `extension-suite-<tag>.zip` (plus its SHA-256): download and unzip it, then choose **Load unpacked** on the `extension-suite` folder inside. The zip's manifest version and the build commit are stamped from the tag. To restore a previous release, download that release's zip and load its folder instead; the pinned extension ID is unchanged, so storage carries over. Building from source (`pnpm run dist`) still produces `dist/extension-suite` for development.
 
 The unified extension's ID is pinned by a manifest key, so a CLI hot-load from its cache directory gets the same ID on every machine. Storage, IndexedDB archives, and external YouTube API callers from the old standalone extensions do not carry over automatically. Export X bookmarks to JSON before switching, and update external scripts with the new ID (`iollcidiekkhoepdpmghaihbjccfkhla`).
 

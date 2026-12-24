@@ -1,11 +1,11 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import { UsageError } from "../../lib/cli.ts";
 import { browserProfileDir, ensureProfileBrowser } from "../../lib/profile-browser.ts";
 import type { FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
 import { connectLetterboxd } from "../../letterboxd-client-core/src/client.ts";
-import { parseArgs, USAGE, type Options } from "./options.ts";
+import { parseArgs, parseSlugList, USAGE, type Options } from "./options.ts";
 import { archiveDatabasePath, openArchiveStore } from "./sqlite-store.ts";
 
 const WRITE_BATCH_SIZE = 500;
@@ -126,6 +126,10 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
           }
           if (rotate) break;
         }
+      } else if (options.slugsFile !== undefined) {
+        const slugs = parseSlugList(readFileSync(options.slugsFile, "utf8"));
+        process.stderr.write("Fetching " + slugs.length + " film slug(s) from " + options.slugsFile + "\n");
+        await crawl(client.filmsBySlug(slugs));
       } else {
         await crawl(client.filmsForMonth(options.year, options.month));
       }
@@ -148,7 +152,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
           + (error instanceof Error ? error.message : String(error)) + "\n");
       }
     }
-    if (!signal.aborted && !rotate && !options.all) store.recordScan(options.year, options.month, store.filmCount());
+    if (!signal.aborted && !rotate && !options.all && options.slugsFile === undefined) store.recordScan(options.year, options.month, store.filmCount());
     process.stdout.write(`Saved ${added} film metadata record(s); archive has ${store.filmCount()} at ${path}\n`);
     return rotate;
   } finally {

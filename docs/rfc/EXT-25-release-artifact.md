@@ -1,6 +1,6 @@
 # EXT-25: Publish a versioned, restorable extension release
 
-Status: draft
+Status: implemented
 
 ## Summary
 
@@ -26,4 +26,4 @@ Who is authorized to publish a release. Whether the version comes from a git tag
 
 ## Decision
 
-Pending owner. No code changes are authorized by this draft.
+Implemented: a `vX.Y.Z` tag push (anyone with tag-push rights) triggers `.github/workflows/release.yml`. CI stamps the tag (without `v`) and commit into `extension-suite/src/identity.ts` via `scripts/release-version.mjs`, builds the production bundle, and publishes `extension-suite-<tag>.zip` plus its SHA-256 on a GitHub Release; every release stays downloadable, so restoring a previous release is loading its folder. The pinned manifest key keeps the extension ID stable.

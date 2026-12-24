@@ -40,7 +40,7 @@ function ids(fs: { files: Map<string, string> }): string[] {
 }
 
 describe("checkpointed resume", () => {
-  it("stops listing at the first covered page once a scan is complete", async () => {
+  it("enumerates every page before keeping a scan complete", async () => {
     const chats = [
       chat("a", "Alpha", 100, 400),
       chat("b", "Bravo", 200, 300),
@@ -75,11 +75,65 @@ describe("checkpointed resume", () => {
       { options: options() },
       { archive: tracked, fs, reporter: createReporter(), now: () => DAY_TWO },
     );
-    expect(second).toMatchObject({ written: 0, skipped: 1, total: 4, stopped: false });
+    expect(second).toMatchObject({ written: 0, skipped: 4, total: 4, stopped: false });
     expect(ids(fs)).toEqual(["a", "b", "c", "d"]);
-    expect(listedPages).toBe(1);
+    expect(listedPages).toBe(4);
     expect(recordCalls).toBe(0);
     expect(fs.files.get(STATE)).toContain('"complete": true');
+  });
+
+  it("finds new and changed chats beyond the first page instead of stopping early", async () => {
+    const chats = [
+      chat("a", "Alpha", 100, 400),
+      chat("b", "Bravo", 200, 300),
+      chat("c", "Charlie", 300, 200),
+      chat("d", "Delta", 400, 100),
+    ];
+    const fs = createMemoryFs();
+    await runDownload(
+      { options: options() },
+      { archive: createFakeArchive({ pages: { active: chats.map((entry) => [entry]) } }), fs, reporter: createReporter(), now: () => DAY_ONE },
+    );
+    expect(fs.files.get(STATE)).toContain('"complete": true');
+
+    const changedD = chat("d", "Delta renamed", 400, 500);
+    const fresh = chat("e", "Echo", 500, 90);
+    const second = await runDownload(
+      { options: options() },
+      {
+        archive: createFakeArchive({
+          pages: { active: [[chats[0]!], [chats[1]!], [chats[2]!], [changedD], [fresh]] },
+        }),
+        fs,
+        reporter: createReporter(),
+        now: () => DAY_TWO,
+      },
+    );
+    expect(second).toMatchObject({ written: 2, refreshed: 1, total: 5, stopped: false });
+    expect(ids(fs)).toEqual(["a", "b", "c", "d", "d", "e"]);
+    expect(fs.files.get(STATE)).toContain('"complete": true');
+  });
+
+  it("clears a previously complete scan when a later run stops short", async () => {
+    const chats = [
+      chat("a", "Alpha", 100, 400),
+      chat("b", "Bravo", 200, 300),
+    ];
+    const fs = createMemoryFs();
+    const pages = chats.map((entry) => [entry]);
+    await runDownload(
+      { options: options() },
+      { archive: createFakeArchive({ pages: { active: pages } }), fs, reporter: createReporter(), now: () => DAY_ONE },
+    );
+    expect(fs.files.get(STATE)).toContain('"complete": true');
+
+    const extended = [...pages, [chat("c", "Charlie", 300, 200)], [chat("d", "Delta", 400, 100)]];
+    const limited = await runDownload(
+      { options: options({ limit: 1 }) },
+      { archive: createFakeArchive({ pages: { active: extended } }), fs, reporter: createReporter(), now: () => DAY_TWO },
+    );
+    expect(limited.written).toBe(1);
+    expect(fs.files.get(STATE)).toContain('"complete": false');
   });
 
   it("does not treat a limited run as caught up until it has saved every listed chat", async () => {
