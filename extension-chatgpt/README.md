@@ -33,7 +33,7 @@ manifest.fragment.ts     contributes host access and storage permission
 - `queue.ts` — resumable state machine. The queue saves the intent before sending each write and checks uncertain responses with ChatGPT before retrying. Deletes wait for a saved backup, chats that couldn't be backed up are held, and the end of a run re-checks every acknowledged change. If it cannot confirm the results, use **Retry verification** to check them again without sending another change.
 - `storage.ts` — Schema-validated, per-account journal with serialized writes. A journal it can't read switches changes off instead of being replaced.
 - `messages.ts` — Schema-validated message and wire contracts.
-- `list-cache.ts` — account-scoped, versioned snapshot of the chat list painted on reopen while a fresh list streams in.
+- `list-cache.ts` — account-scoped, versioned snapshot of the chat list painted on reopen until **Load chats** scans a fresh list.
 
 Only one dashboard runs at a time: each holds a Web Lock, and a second tab waits for the first to close.
 
@@ -44,6 +44,7 @@ This feature's manifest fragment adds only `storage` and `https://chatgpt.com/*`
 ## Behavior carried over from Triage
 
 - Read a conversation before marking it; keyboard navigation, range selection and protected chats.
+- Loading the chat list is manual: press **Load chats** (or `L`) to scan Active and Archived. Until then the dashboard shows only the saved list, if any. Copy the focused conversation's full transcript to the clipboard or save it as a Markdown file from the preview.
 - Mark delete, archive, unarchive, rename, move into a project, or protect.
 - Projects live in their own filter so a cleanup cannot empty a project by accident.
 - Rate-limit pacing, one-change-at-a-time writes, token refresh, and a backup that must be saved before any deletion starts. The backup is a JSON file with each chat's full record (all branches and metadata). It is written through a file handle and read back to check its hash. Ordinary backup keeps chats with attachments, media, tool output or unfamiliar content whose recovery it cannot establish. The review has a separate opt-in for incomplete backups.
