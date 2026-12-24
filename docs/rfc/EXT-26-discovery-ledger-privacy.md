@@ -1,6 +1,6 @@
 # EXT-26: Keep real X discovery finds out of the public repository
 
-Status: accepted 2026-12-22 (coordinator) — code side implemented; history purge still pending
+Status: accepted 2026-12-22 (coordinator) — code side implemented; history purge declined 2026-12-24
 
 ## Summary
 
@@ -26,4 +26,4 @@ Whether to rewrite git history, given existing clones. Which accounts and posts 
 
 ## Decision
 
-Accepted 2026-12-22 by the coordinator: the ledger defaults to the local discovery state directory (`$DL_ROOT/x/discovery/<project>/finds.jsonl`, override with `--ledger`), the checked-in ledger is replaced by synthetic fixtures (`finds.synthetic.jsonl`), and real `docs/x-discover/*/finds.jsonl` paths are gitignored. Git history still contains the original real entries; purging history remains a separate decision because it affects existing clones.
+Accepted 2026-12-22 by the coordinator: the ledger defaults to the local discovery state directory (`$DL_ROOT/x/discovery/<project>/finds.jsonl`, override with `--ledger`), the checked-in ledger is replaced by synthetic fixtures (`finds.synthetic.jsonl`), and real `docs/x-discover/*/finds.jsonl` paths are gitignored. Git history still contains the original real entries. On 2026-12-24 the owner queue was zeroed with the purge declined: the entries have been public since they landed, so a rewrite cannot unpublish clones, and rewriting `main` would orphan the long-lived `campaign/research-cloud` branch. Revisit only if a clone/audit makes removal worthwhile.
