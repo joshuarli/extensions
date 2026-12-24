@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
 import { downloadRoot } from "../../lib/download-root.ts";
+import { isFilmSlug } from "../../letterboxd-client-core/src/operations.ts";
 
 export { UsageError };
 
@@ -12,6 +13,7 @@ const OPTIONS = [
   { name: "rate", value: "N", description: "max requests per second (default unlimited)" },
   { name: "concurrency", value: "N", description: "films fetched at once (default 4)" },
   { name: "cdp-url", value: "URL", description: "attach to this CDP endpoint (or LETTERBOXD_CDP_URL) instead of the dedicated browser" },
+  { name: "slugs-file", value: "FILE", description: "fetch exactly these film slugs (one per line) instead of crawling by year" },
 ] as const;
 
 const FLAGS = [
@@ -52,17 +54,36 @@ Chrome with a dedicated profile in ~/.local/state/dl/browser-profiles/letterboxd
 (or $XDG_STATE_HOME/dl/...) and reuses that browser on later runs; your
 everyday browser profile is not touched. If Letterboxd requires sign-in or
 presents a Cloudflare challenge, the run stops with that reason; solve the
-challenge in the dedicated browser window and retry.
+challenge in the dedicated browser window and retry. With --slugs-file FILE, the
+CLI fetches exactly the films listed there (one slug per line, blank lines and
+# comments ignored) and skips slugs already in the archive, instead of crawling
+a release year; use it to fill films the release index never lists.
 
 SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Pending
 metadata is flushed and re-running resumes. A second stop signal forces exit by
 the original signal.
 `;
 
+export function parseSlugList(text: string): string[] {
+  const slugs: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split("\n")) {
+    const slug = raw.trim();
+    if (slug === "" || slug.startsWith("#")) continue;
+    if (!isFilmSlug(slug)) throw new UsageError('Invalid film slug "' + slug + '" in slug list.\n\n' + USAGE);
+    const key = slug.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    slugs.push(slug);
+  }
+  return slugs;
+}
+
 export interface Options {
   readonly year: number;
   readonly month: number;
   readonly all: boolean;
+  readonly slugsFile: string | undefined;
   readonly outRoot: string;
   readonly pauseMs: number;
   readonly concurrency: number;
@@ -103,6 +124,10 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   if (parsed.positional.length > 0) throw new UsageError("Unexpected argument: " + parsed.positional[0] + "\n\n" + USAGE);
   const all = parsed.flags.has("all");
   if (all && (parsed.values.has("year") || parsed.values.has("month"))) throw new UsageError("--all cannot be combined with --year or --month.\n\n" + USAGE);
+  const slugsFile = parsed.values.get("slugs-file");
+  if (slugsFile !== undefined && (all || parsed.values.has("year") || parsed.values.has("month"))) {
+    throw new UsageError("--slugs-file cannot be combined with --all, --year or --month.\n\n" + USAGE);
+  }
   const year = numberOption(parsed.values.get("year"), "year", 2025);
   const month = numberOption(parsed.values.get("month"), "month", 1);
   const pauseMs = numberOption(parsed.values.get("pause-ms"), "pause-ms", 250);
@@ -119,6 +144,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
       year,
       month,
       all,
+      slugsFile,
       outRoot: parsed.values.get("out") ?? join(downloadRoot(), "letterboxd"),
       pauseMs,
       concurrency,

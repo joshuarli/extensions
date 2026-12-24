@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright";
 import { Schema } from "effect";
 import { FilmMetadataSchema, type FilmMetadata } from "../../letterboxd-archive-core/src/model.ts";
-import { filmsByEarliestReleaseIndexUrl, filmsByEarliestReleaseUrl } from "./operations.ts";
+import { filmUrlForSlug, filmsByEarliestReleaseIndexUrl, filmsByEarliestReleaseUrl } from "./operations.ts";
 import { assertCompleteReleaseIndexPage, parseFilmPage, parseFullReviewText, parseReleaseIndexPage } from "./parse.ts";
 
 export interface LetterboxdClientOptions {
@@ -47,6 +47,7 @@ export interface ScanResumePosition {
 export interface LetterboxdClient {
   filmsForMonth(year: number, month: number): AsyncGenerator<FilmMetadata>;
   filmsForYear(year: number, resume?: ScanResumePosition): AsyncGenerator<FilmMetadata>;
+  filmsBySlug(slugs: readonly string[]): AsyncGenerator<FilmMetadata>;
   close(): Promise<void>;
 }
 
@@ -402,6 +403,19 @@ export async function connectLetterboxd(options: LetterboxdClientOptions): Promi
     },
     async *filmsForYear(year, resume) {
       yield* scanYear(year, null, null, resume ?? null);
+    },
+    async *filmsBySlug(slugs) {
+      for (const slug of slugs) {
+        assertRunning(signal);
+        const href = filmUrlForSlug(slug);
+        if (options.knownReleaseDate?.(href) != null) {
+          options.onStatus?.("Skipping already archived " + href);
+          continue;
+        }
+        options.onStatus?.("Reading " + href);
+        yield await readFilm(page, href, signal, options.onStatus, bucket);
+        await pause(delayMs, signal);
+      }
     },
     async close() {
       try {
