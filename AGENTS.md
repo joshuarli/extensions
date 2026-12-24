@@ -12,6 +12,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Install dependencies: `pnpm install`
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
+- Install into a running browser: `make install` builds `dist` and loads/reloads the suite over CDP at `http://127.0.0.1:9222` (`DL_CDP_URL` overrides); with no CDP browser it prints the manual Load unpacked steps
 - Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `pnpm dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, `pnpm run test:browser:right-click`, or `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu`
 
