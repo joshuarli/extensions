@@ -7,11 +7,13 @@ import {
   buildJobs,
   commandOf,
   fileStamp,
+  formatTranscript,
   isRunActive,
   isUntitled,
   recoverInterrupted,
   runControls,
   sha256Hex,
+  transcriptFileName,
   validatePlan,
   whyNot,
   type Action,
@@ -110,7 +112,8 @@ const streamed = new Map<string, Chat>();
 const paintedScopes = new Set<"active" | "archived">();
 let streamRequestId: string | null = null;
 let cachedSnapshot: CachedList | null = null;
-let syncing = false;
+let scanning = false;
+let scanned = false;
 let projects: Project[] = [];
 let scope: "active" | "archived" = "active";
 let filter: "all" | "unorganized" | "projects" | "marked" = "all";
@@ -241,7 +244,8 @@ function buildLayout(): void {
                 h("span", { class: "kbd", text: "X" }), " select · ",
                 h("span", { class: "kbd", text: "D A U R M P C" }), " mark · ",
                 h("span", { class: "kbd", text: "/" }), " search · ",
-                h("span", { class: "kbd", text: "Q" }), " review & run, or pause",
+                h("span", { class: "kbd", text: "Q" }), " review & run, or pause · ",
+                h("span", { class: "kbd", text: "L" }), " load chats",
               ),
             ),
           ),
@@ -523,10 +527,22 @@ function renderToolbar(): void {
   const controls = runner ? runControls(run) : "idle";
   const total = queueCount();
   ui.counts.textContent = `${total} queued · ${selected.size} selected`;
-  ui.status.textContent = blocked || statusText(run) || progress || (syncing && cachedSnapshot ? "Showing saved chats · syncing…" : "") || activity[0] || inventoryNote || (compatOk ? "Ready" : "");
+  ui.status.textContent =
+    blocked ||
+    statusText(run) ||
+    progress ||
+    (scanning && cachedSnapshot ? "Showing saved chats · syncing…" : "") ||
+    (!scanned && journal
+      ? cachedSnapshot
+        ? "Showing saved chats · press Load chats to refresh"
+        : "Press Load chats to scan your conversations"
+      : "") ||
+    activity[0] ||
+    inventoryNote ||
+    (compatOk ? "Ready" : "");
   const canRun = Boolean(journal && runner && compatOk && total > 0);
   const verifyOnly = run?.phase === "verify";
-  const key = `${controls}|${canRun}|${journal ? 1 : 0}|${runner?.canDismiss() ? 1 : 0}|${verifyOnly}`;
+  const key = `${controls}|${canRun}|${journal ? 1 : 0}|${runner?.canDismiss() ? 1 : 0}|${verifyOnly}|${scanning}|${scanned}`;
   if (key === toolbarKey) return;
   toolbarKey = key;
   const buttons: HTMLElement[] = [];
@@ -540,13 +556,28 @@ function renderToolbar(): void {
       buttons.push(h("button", { class: "danger", onclick: () => void stopRun(), text: "Stop" }));
       break;
     case "paused":
+      if (scanning) {
+        buttons.push(h("button", { disabled: true, text: "Loading chats…" }));
+      } else {
+        buttons.push(h("button", { onclick: () => void scanChats(), text: scanned ? "Refresh chats" : "Load chats" }));
+      }
       buttons.push(h("button", { class: "primary", onclick: () => void resumeRun(), text: verifyOnly ? "Retry verification" : "Resume" }));
       buttons.push(h("button", { class: "danger", onclick: () => void stopRun(), text: "Stop" }));
       if (runner?.canDismiss()) buttons.push(h("button", { class: "link", onclick: () => void dismissRun(), text: "Dismiss" }));
       break;
     case "idle":
     case "finished":
-      buttons.push(h("button", { class: "primary", disabled: !canRun, onclick: openReview, text: "Run queue" }));
+      if (scanning) {
+        buttons.push(h("button", { disabled: true, text: "Loading chats…" }));
+      } else {
+        buttons.push(h("button", {
+          class: scanned ? "" : "primary",
+          disabled: !journal,
+          onclick: () => void scanChats(),
+          text: scanned ? "Refresh chats" : "Load chats",
+        }));
+      }
+      buttons.push(h("button", { class: scanned ? "primary" : "", disabled: !canRun, onclick: openReview, text: "Run queue" }));
       buttons.push(h("button", { disabled: !journal, onclick: importPlan, text: "Import plan" }));
       buttons.push(h("button", { disabled: !journal, onclick: exportPlan, text: "Export plan" }));
       if (controls === "finished") {
@@ -681,7 +712,15 @@ function renderList(): void {
   if (!same) {
     shownIds = ids;
     if (!rows.length) {
-      emptyList.textContent = journal ? (search ? "No conversations match this search." : "No conversations here.") : "";
+      emptyList.textContent = !journal
+        ? ""
+        : search
+          ? "No conversations match this search."
+          : scanning
+            ? "Loading chats…"
+            : !scanned
+              ? "No chats loaded yet. Press Load chats to scan your conversations."
+              : "No conversations here.";
       ui.list.replaceChildren(emptyList);
     } else {
       ui.list.replaceChildren(...rows.map((chat) => rowView(chat.id).el));
@@ -720,9 +759,14 @@ function renderPreview(): void {
     ui.preview.replaceChildren(h("div", { class: "note", text: "Loading conversation…" }));
     return;
   }
+  const copyButton = h("button", { text: "Copy transcript" }) as HTMLButtonElement;
+  copyButton.addEventListener("click", () => void copyTranscript(copyButton));
+  const saveButton = h("button", { text: "Save transcript" }) as HTMLButtonElement;
+  saveButton.addEventListener("click", () => void saveTranscript(saveButton));
   ui.preview.replaceChildren(
     h("h2", { text: conversation.title || "Untitled" }),
     h("div", { class: "meta", text: `${conversation.messages.length} messages` }),
+    h("div", { class: "tools preview-tools" }, copyButton, saveButton),
     ...conversation.messages.map((message) => h("div", { class: `msg ${message.role}` },
       h("div", { class: "body", "aria-label": message.role === "user" ? "You" : "ChatGPT", text: message.text }),
     )),
@@ -1172,6 +1216,62 @@ function confirmDownloadedBackup(name: string, text: string, sha256: string): vo
   ]);
 }
 
+async function focusedConversation(): Promise<Conversation> {
+  const id = focusId;
+  if (!id) throw new TriageError("compat", "Select a conversation first.");
+  const cached = previewCache.get(id);
+  if (cached) return cached;
+  const conversation = decodeConversation(await send({ op: "conversation", accountId: signedIn(), id }));
+  previewCache.set(id, conversation);
+  previewErrors.delete(id);
+  return conversation;
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    try {
+      if (!document.execCommand("copy")) throw new TriageError("compat", "The clipboard didn't accept the transcript.");
+    } finally {
+      area.remove();
+    }
+  }
+}
+
+async function copyTranscript(button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  try {
+    const conversation = await focusedConversation();
+    await copyText(formatTranscript(conversation));
+    toast(`Copied “${conversation.title || "Untitled"}” (${conversation.messages.length} messages) to the clipboard.`);
+  } catch (error) {
+    toast(`Couldn't copy the transcript: ${failureOf(error).message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveTranscript(button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  try {
+    const conversation = await focusedConversation();
+    download(transcriptFileName(conversation.title), formatTranscript(conversation), "text/markdown;charset=utf-8");
+    toast(`Saved the transcript of “${conversation.title || "Untitled"}” (${conversation.messages.length} messages).`);
+  } catch (error) {
+    toast(`Couldn't save the transcript: ${failureOf(error).message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function download(filename: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const anchor = document.createElement("a");
@@ -1298,6 +1398,9 @@ function onKey(event: KeyboardEvent): void {
     const controls = runControls(journal?.run ?? null);
     if (controls === "working") void runner?.pause("Paused by you.");
     else if (controls === "idle" || controls === "finished") openReview();
+  } else if (key === "l") {
+    event.preventDefault();
+    void scanChats();
   } else if (key in KEY_ACTIONS) {
     event.preventDefault();
     const action = KEY_ACTIONS[key];
@@ -1308,11 +1411,9 @@ function onKey(event: KeyboardEvent): void {
 
 // ---------- boot ----------
 
-let booting = true;
-
 chrome.runtime.onMessage.addListener((message) => {
   const page = decodeListPage(message);
-  if (page && booting && page.requestId === streamRequestId) {
+  if (page && scanning && page.requestId === streamRequestId) {
     let added = false;
     for (const chat of page.chats) {
       if (streamed.has(chat.id)) continue;
@@ -1327,7 +1428,7 @@ chrome.runtime.onMessage.addListener((message) => {
     return false;
   }
   const update = decodeListProgress(message);
-  if (!update || !booting) return false;
+  if (!update || !scanning) return false;
   progress = update.waiting
     ? "Waiting for ChatGPT…"
     : `Loading ${update.found}${update.total !== null ? ` of ${update.total}` : ""} ${update.scope} chats…`;
@@ -1353,13 +1454,34 @@ async function boot(): Promise<void> {
     const cached = await listCache.load(session.accountId);
     if (cached) {
       cachedSnapshot = cached;
-      syncing = true;
       progress = "";
       projects = cached.projects.map((project) => ({ ...project }));
       for (const chat of cached.chats) streamed.set(chat.id, { ...chat });
       paintChats(streamed.values());
     }
+  } catch (error) {
+    const failure = failureOf(error);
+    compatOk = false;
+    blocked = cachedSnapshot ? `Showing saved chats; couldn't refresh: ${failure.message}` : failure.message;
+    toast(blocked);
+  } finally {
+    progress = "";
+    streamRequestId = null;
+    invalidateAll();
+  }
+}
 
+async function scanChats(): Promise<void> {
+  if (scanning || !journal || !runner || !accountId) return;
+  const controls = runControls(journal.run);
+  if (controls === "working" || controls === "save-backup") return;
+  scanning = true;
+  blocked = "";
+  progress = cachedSnapshot ? "" : "Connecting to ChatGPT…";
+  streamed.clear();
+  paintedScopes.clear();
+  invalidateAll();
+  try {
     const freshProjects = await send({ op: "projects", accountId: signedIn() }).then(
       (value) => decodeValue(ProjectListSchema, value).map((project) => ({ ...project })),
       () => {
@@ -1375,6 +1497,7 @@ async function boot(): Promise<void> {
       return { chats: [], complete: false, total: null };
     });
     chats.splice(0, chats.length, ...active.chats, ...archived.chats.filter((chat) => !active.chats.some((other) => other.id === chat.id)));
+    inventoryNote = "";
     if (!active.complete || !archived.complete) {
       inventoryNote = `ChatGPT returned ${chats.length} chats${active.total != null ? ` of ${active.total} active` : ""}; only loaded chats can be changed.`;
     }
@@ -1391,18 +1514,17 @@ async function boot(): Promise<void> {
       await listCache.save(snapshot).catch(() => undefined);
     }
     cachedSnapshot = null;
-    syncing = false;
     compatOk = true;
-    focusId = visibleChats()[0]?.id ?? null;
+    scanned = true;
+    if (!focusId || !chats.some((chat) => chat.id === focusId)) focusId = visibleChats()[0]?.id ?? null;
     if (focusId) schedulePreview(focusId);
   } catch (error) {
     const failure = failureOf(error);
     compatOk = false;
-    syncing = false;
     blocked = cachedSnapshot ? `Showing saved chats; couldn't refresh: ${failure.message}` : failure.message;
     toast(blocked);
   } finally {
-    booting = false;
+    scanning = false;
     progress = "";
     streamRequestId = null;
     invalidateAll();

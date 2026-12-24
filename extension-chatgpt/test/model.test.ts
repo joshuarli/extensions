@@ -7,6 +7,7 @@ import {
   createJournal,
   describeConversation,
   fileStamp,
+  formatTranscript,
   isUntitled,
   normalizeListItem,
   parseConversation,
@@ -15,6 +16,7 @@ import {
   probeFromDetail,
   requestBodyFor,
   runControls,
+  transcriptFileName,
   validatePlan,
   whyNot,
   type Chat,
@@ -219,6 +221,20 @@ describe("imported plans", () => {
       expect(check.problems.join("\n")).toContain("stale");
       expect(check.problems.join("\n")).toContain("doesn't exist");
     }
+  });
+});
+
+describe("transcript export", () => {
+  it("formats the visible branch as markdown with role headings", () => {
+    const text = formatTranscript(parseConversation(branching));
+    expect(text).toBe("# Monty Hall\n\n## You\n\nExplain it\n\n## You\n\n[image]\nWhy?\n\n## ChatGPT\n\nTwo thirds\n");
+  });
+
+  it("falls back to Untitled and names files from a slug", () => {
+    expect(formatTranscript({ title: "  ", messages: [], search: "" })).toBe("# Untitled\n");
+    expect(transcriptFileName("Sourdough starter (week 3)!")).toBe("sourdough-starter-week-3.md");
+    expect(transcriptFileName("///")).toBe("chatgpt-transcript.md");
+    expect(transcriptFileName("")).toBe("chatgpt-transcript.md");
   });
 });
 

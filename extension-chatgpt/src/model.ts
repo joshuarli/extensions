@@ -740,6 +740,26 @@ export function validatePlan(
   return { ok: true, marks, protect: { ...plan.protect } };
 }
 
+export function formatTranscript(conversation: Conversation): string {
+  const title = conversation.title.trim() || "Untitled";
+  const sections = [`# ${title}`];
+  for (const message of conversation.messages) {
+    const heading = message.role === "user" ? "You" : "ChatGPT";
+    sections.push(message.text.trim() ? `## ${heading}\n\n${message.text.trim()}` : `## ${heading}`);
+  }
+  return `${sections.join("\n\n")}\n`;
+}
+
+export function transcriptFileName(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+  return `${slug || "chatgpt-transcript"}.md`;
+}
+
 export function fileStamp(atMs: number): string {
   const date = new Date(atMs);
   const two = (value: number) => String(value).padStart(2, "0");

@@ -1,5 +1,5 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "playwright/test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chatgptDashboardPath } from "../../src/background.ts";
 import { FakeChatgpt } from "./fake-chatgpt.ts";
@@ -25,6 +25,7 @@ async function withExtension(server: FakeChatgpt, body: (harness: Harness) => Pr
     context = await chromium.launchPersistentContext(profile, {
       channel: "chromium",
       headless: true,
+      permissions: ["clipboard-read", "clipboard-write"],
       args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
     });
     // A file picker that records what the dashboard writes, standing in for the native dialog.
@@ -83,6 +84,11 @@ async function savedFiles(page: Page): Promise<Saved[]> {
   return page.evaluate(() => (window as unknown as { __saved: Saved[] }).__saved);
 }
 
+async function scan(page: Page, timeout = 20_000): Promise<void> {
+  await page.getByRole("button", { name: /^(Load|Refresh) chats$/ }).click();
+  await expect(page.locator(".status")).toContainText("Ready", { timeout });
+}
+
 async function reviewAndRun(page: Page, expectRows: string[]): Promise<void> {
   await page.keyboard.press("q");
   const dialog = page.getByRole("dialog", { name: "Review and run" });
@@ -114,6 +120,7 @@ test("rows stream in while loading and a saved copy appears immediately on reope
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
     const gate = server.holdListPage(100);
+    await page.getByRole("button", { name: "Load chats" }).click();
     await expect(page.locator(".row")).toHaveCount(100, { timeout: 20_000 });
     await gate.entered;
     await expect(page.locator(".status")).toContainText("Loading 100 of", { timeout: 20_000 });
@@ -126,8 +133,10 @@ test("rows stream in while loading and a saved copy appears immediately on reope
     const reopenGate = server.holdListPage(0);
     await page.reload();
     await expect(page.locator(".row")).toHaveCount(activeCount, { timeout: 20_000 });
-    await expect(page.locator(".status")).toContainText("Showing saved chats · syncing…", { timeout: 20_000 });
+    await expect(page.locator(".status")).toContainText("Showing saved chats · press Load chats to refresh", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Load chats" }).click();
     await reopenGate.entered;
+    await expect(page.locator(".status")).toContainText("Showing saved chats · syncing…", { timeout: 20_000 });
     reopenGate.release();
     await expect(page.locator(".status")).toContainText("Ready", { timeout: 20_000 });
   });
@@ -141,6 +150,7 @@ test("rows link to their chat and show Projects; previews hide withheld tool out
   ]);
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(3, { timeout: 20_000 });
 
     const sourdough = row(page, "Sourdough starter");
@@ -163,6 +173,7 @@ test("deletes only after a verified backup is saved, and only the reviewed chang
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     await row(page, "Sourdough starter").click();
     await page.keyboard.press("d");
@@ -199,6 +210,7 @@ test("a backup that was cancelled or lost to a reload never lets deletion throug
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     await row(page, "Trip to Lisbon").click();
     await page.keyboard.press("d");
@@ -231,6 +243,7 @@ test("an uncertain or rate-limited write is reconciled instead of repeated", asy
   server.rateLimitPatches = 1;
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     await row(page, "Sourdough starter").click();
     await page.keyboard.press("a");
@@ -248,6 +261,7 @@ test("a lost background connection mid-run switches changes off until a delibera
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     for (const title of ["Sourdough starter", "Kubernetes basics", "Trip to Lisbon"]) {
       await row(page, title).click();
@@ -271,6 +285,7 @@ test("only one dashboard runs at a time; a second takes over when the first clos
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const first = await openDashboard();
+    await scan(first);
     await expect(first.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     const second = await openDashboard();
     await expect(second.getByText("open in another tab")).toBeVisible();
@@ -284,6 +299,7 @@ test("typing, selecting and filtering keep focus, the preview and the selection 
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
 
     await page.keyboard.press("/");
@@ -314,6 +330,7 @@ test("an imported plan that names an unknown or renamed chat is rejected whole",
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     const plan = {
       version: 2,
@@ -342,6 +359,7 @@ test("a 3,200-chat account loads completely and stays responsive", async () => {
   const active = [...server.chats.values()].filter((chat) => !chat.archived).length;
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page, 150_000);
     await expect(page.locator(".row")).toHaveCount(active, { timeout: 150_000 });
     await expect(page.locator(".status")).not.toContainText("only loaded chats");
     await page.locator(".row").first().click();
@@ -383,6 +401,7 @@ test("pause, edit and resume keeps replacement titles and Projects for a fresh r
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     await row(page, "Sourdough starter").click();
     await page.keyboard.press("a");
@@ -415,6 +434,7 @@ test("closing the dashboard lease during account validation prevents the next PA
   const server = fixture();
   await withExtension(server, async ({ context, openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     for (const title of ["Sourdough starter", "Kubernetes basics"]) {
       await row(page, title).click();
@@ -438,6 +458,8 @@ test("closing the dashboard lease during account validation prevents the next PA
       });
       validation.release();
       await (await rejected).finished();
+      await reopened.getByRole("button", { name: "Load chats" }).click();
+      await expect(reopened.locator(".row")).toHaveCount(3, { timeout: 20_000 });
       await row(reopened, "Kubernetes basics").click();
       await expect(reopened.locator("#preview")).toContainText("About Kubernetes basics");
       expect(server.patches.map((patch) => patch.id)).toEqual(["c1"]);
@@ -454,6 +476,7 @@ test("switching the session behind an open dashboard pauses an armed run", async
   const server = fixture();
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     for (const title of ["Sourdough starter", "Kubernetes basics"]) {
       await row(page, title).click();
@@ -473,6 +496,7 @@ test("retry verification survives dashboard reload and sends no second PATCH", a
   server.failListAfterPatch = true;
   await withExtension(server, async ({ openDashboard }) => {
     const page = await openDashboard();
+    await scan(page);
     await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
     await queueRename(page, "Kubernetes basics", "Replacement title");
     await reviewAndRun(page, ["1 Kubernetes basics Renamed to “Replacement title”"]);
@@ -486,5 +510,34 @@ test("retry verification survives dashboard reload and sends no second PATCH", a
     await expect(page.locator(".status")).toContainText("done", { timeout: 20_000 });
     await expect(page.locator(".queued-body .verified")).toContainText("Replacement title");
     expect(server.patches).toHaveLength(1);
+  });
+});
+
+test("the dashboard does not scan until Load chats is pressed, then copies and saves the focused transcript", async () => {
+  const server = fixture();
+  await withExtension(server, async ({ openDashboard }) => {
+    const page = await openDashboard();
+    await expect(page.locator(".row")).toHaveCount(0);
+    await expect(page.locator(".status")).toContainText("Press Load chats to scan your conversations", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Load chats" }).click();
+    await expect(page.locator(".row")).toHaveCount(4, { timeout: 20_000 });
+    await expect(page.locator(".status")).toContainText("Ready", { timeout: 20_000 });
+
+    await row(page, "Sourdough starter").click();
+    const preview = page.locator("#preview");
+    await expect(preview).toContainText("Notes on Sourdough starter.", { timeout: 10_000 });
+
+    await page.getByRole("button", { name: "Copy transcript" }).click();
+    await expect(page.locator(".footer")).toContainText("Copied “Sourdough starter” (2 messages) to the clipboard.", { timeout: 10_000 });
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toBe("# Sourdough starter\n\n## You\n\nAbout Sourdough starter\n\n## ChatGPT\n\nNotes on Sourdough starter.\n");
+
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save transcript" }).click();
+    const saved = await downloading;
+    expect(saved.suggestedFilename()).toBe("sourdough-starter.md");
+    const savedPath = await saved.path();
+    expect(savedPath).toBeTruthy();
+    expect(await readFile(savedPath as string, "utf8")).toBe(clipboard);
   });
 });
