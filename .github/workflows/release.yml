@@ -1,0 +1,61 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions: {}
+
+concurrency:
+  group: "release-${{ github.ref_name }}"
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+jobs:
+  release:
+    name: Publish extension release
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Stamp the release tag and commit into the suite identity
+        run: node scripts/release-version.mjs "${GITHUB_REF_NAME#v}" "$GITHUB_SHA"
+      - name: Build the production bundle
+        run: make dist
+      - name: Package the extension folder
+        run: |
+          name="extension-suite-${GITHUB_REF_NAME}"
+          (cd dist && zip -qr "../${name}.zip" extension-suite)
+          sha256sum "${name}.zip" > "${name}.zip.sha256"
+      - name: Upload the release bundle as a workflow artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: extension-suite-${{ github.ref_name }}
+          path: |
+            extension-suite-${{ github.ref_name }}.zip
+            extension-suite-${{ github.ref_name }}.zip.sha256
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "dl $GITHUB_REF_NAME" \
+            --generate-notes \
+            "extension-suite-${GITHUB_REF_NAME}.zip" \
+            "extension-suite-${GITHUB_REF_NAME}.zip.sha256"
