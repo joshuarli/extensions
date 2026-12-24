@@ -5,7 +5,10 @@ Pass appended Onefile bytes and a trusted local Defuddle executor to
 projection and referenced sidecars. The adapter checks each sidecar against the
 captured entry bytes before passing it to the derivative. The returned archive
 and capture metadata retain the requested and saved URLs, timestamp, and
-unresolved resources. Treat the preserved archive as active evidence bytes.
+unresolved resources. The evidence adapter accepts HTTP(S) provenance without
+userinfo or recognized credential parameters. It preserves ordinary query
+fields and drops fragments. Raw ingestion and the original archive retain the
+original metadata. Treat the preserved archive as active evidence bytes.
 Only the derivative is intended for inert Markdown consumption.
 
 Offline ingestion caps the original input and aggregate declared ZIP data at

@@ -130,6 +130,20 @@ locator replays have been verified.
 
 ## A6/R8 local measurements
 
+`node research-eval/measure-packet.mjs` measures the public read path without
+extractor tooling. The script wraps all five Fenpack texts in Onefile archives
+and seeds their known canonical text through the store. It checks the original
+bytes, rebuilds the index via both transports, and verifies an exact locator
+through each. It times 21 successful one-passage queries per route, alternating
+which route goes first in each pair and checking every result against the same
+positive control. CLI samples include a new Node process. MCP query samples
+reuse one initialized connection. Setup measures the first CLI schema result
+and the first MCP initialize-and-list sequence, then nine repeats with fresh
+processes and nine list calls over one open MCP connection. No cache is flushed.
+Percentiles use nearest rank. Packet size is the total logical file length,
+including SQLite. Response size is UTF-8 result JSON before transport framing.
+The workload can run in a network namespace with only loopback enabled.
+
 Production base `4a8a1d10843f23009ad8db339ae4d38102c0b302`, with the
 `research-eval/` replay from `76e3247f672c583caa63052b29c0ce996f7bb6dc`.
 The recorded run used measurement code at

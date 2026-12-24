@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { link, mkdir, open, opendir, realpath, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Schema } from "effect";
+import { provenanceUrl } from "../../../lib/research-provenance.ts";
 import { PacketDirectorySchema, STRICT_FIELDS } from "../contract.ts";
 import { openPacket, PACKET_LAYOUT } from "../packet.ts";
 
@@ -165,6 +166,7 @@ export async function publish(path: string, bytes: Buffer, maximum: number): Pro
 /** The caller supplies an existing, trusted packet directory. This module owns only its source records and blobs. */
 export async function archiveSourceRevision(packetRoot: string, input: ArchiveSource): Promise<SourceRevision> {
   const url = sourceUrl(input.sourceUrl);
+  if (provenanceUrl(input.sourceUrl) === undefined) throw new Error("Expected an HTTP(S) source URL without credentials");
   if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > maxSourceBytes) {
     throw new Error("Source bytes exceed archive byte limit or are not bytes");
   }

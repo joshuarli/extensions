@@ -479,11 +479,18 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
         const locator = { directory: original, derivativeId: derivative.derivativeId, startByte: 0, endByte: derivative.byteLength };
         return citation(Schema.decodeUnknownSync(Passage)(await tools.mcp("read", locator)), relation);
       };
+      const supportCitation = await readCitation(supports, "supports");
       const first = {
         directory: original, id: firstId, text: "The initial claim is contested.", eventDate: "2024-02-29",
-        references: [await readCitation(supports, "supports"), await readCitation(opposes, "opposes")],
+        references: [supportCitation, await readCitation(opposes, "opposes")],
       };
       expect(await tools.mcp("claim", first)).toMatchObject({ supportingGroups: 1, opposingGroups: 1 });
+      const stale = { ...first, id: "stale", references: [{ ...supportCitation, sha256: "0".repeat(64) }] };
+      const beforeStale = await canonicalSnapshot(original);
+      const staleResult = await tools.cli("claim", stale, 1);
+      expect(staleResult).toMatchObject({ code: "evidence-invalid" });
+      expect(await tools.mcp("claim", stale, true)).toEqual(staleResult);
+      expect(await canonicalSnapshot(original)).toEqual(beforeStale);
       const before = await viewContents(original);
       const returned = Schema.decodeUnknownSync(Report)(await tools.cli("export", { directory: original, id: firstId }));
       expect(await tools.mcp("export", { directory: original, id: firstId, writeViews: false })).toEqual(returned);
@@ -554,9 +561,23 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
       expect(await readFile(notes, "utf8")).toEqual(annotated.timeline);
       expect(await readFile(join(original, "timeline-legacy.md"), "utf8")).toEqual(returned.timeline);
 
+      const indexed = await tools.cli("reindex", { directory: original });
+      const query = { directory: original, text: "supports", limit: 2 };
+      const beforeMove = object(await tools.cli("query", query));
+      expect(beforeMove).toMatchObject({ kind: "complete", passages: expect.arrayContaining([
+        expect.objectContaining({ derivativeId: supports.derivativeId }),
+      ]) });
+      expect(await tools.mcp("query", query)).toEqual(beforeMove);
+      const verification = await tools.cli("verify", { directory: original, id: firstId });
       await rename(original, moved);
       await tools.restart();
       expect(await tools.mcp("status", { directory: moved })).toEqual(packet);
+      await unlink(join(moved, "index.sqlite"));
+      expect(await tools.mcp("query", { ...query, directory: moved })).toEqual({ kind: "index-missing" });
+      expect(await tools.mcp("reindex", { directory: moved })).toEqual(indexed);
+      expect(await tools.cli("query", { ...query, directory: moved })).toEqual(beforeMove);
+      expect(await tools.mcp("query", { ...query, directory: moved })).toEqual(beforeMove);
+      expect(await tools.mcp("verify", { directory: moved, id: firstId })).toEqual(verification);
       expect(await tools.cliFlags("export", ["--directory", moved, "--write-views"])).toEqual(refreshed);
       expect(await viewContents(moved)).toEqual(refreshed);
       expect(await canonicalSnapshot(moved)).toEqual(canonical);
@@ -580,6 +601,10 @@ it("refreshes packet views over CLI and MCP, then preserves them if a later clai
 
       // The original claim can still render. A full refresh must check the later claim too.
       await writeFile(join(moved, PACKET_LAYOUT.sources, "blobs", extra.sha256), "tampered");
+      const locator = { directory: moved, derivativeId: extra.derivativeId, startByte: 0, endByte: extra.byteLength };
+      const corruptRead = await tools.cli("read", locator, 1);
+      expect(corruptRead).toMatchObject({ code: "evidence-invalid" });
+      expect(await tools.mcp("read", locator, true)).toEqual(corruptRead);
       const corrupted = await canonicalSnapshot(moved);
       expect(await tools.mcp("export", { directory: moved, id: firstId })).toEqual(returned);
       const failure = await tools.mcp("export", { directory: moved, writeViews: true }, true);

@@ -68,6 +68,31 @@ test("blocks missing, malformed, oversized and inline inputs before running Defu
   }
 });
 
+test("rejects credential-shaped requested and saved provenance before extraction", async () => {
+  const original = buildPolyglot(capture).fileBytes;
+  const execute: ExecuteDefuddle = () => assert.fail("Invalid provenance reached the executor");
+  for (const url of ["https://user:fixture-marker@example.test/article", capture.sourceUrl + "?%61pi_key=fixture-marker"]) {
+    const saved = buildPolyglot({ ...capture, sourceUrl: url }).fileBytes;
+    for (const result of [
+      await extractOnefileEvidence(original, { requestedUrl: url, execute }),
+      await extractOnefileEvidence(saved, { execute }),
+    ]) {
+      assert.deepEqual(result, { ok: false, kind: "invalid-provenance", message: "Onefile URL provenance is invalid" });
+    }
+  }
+
+  const requestedUrl = "https://example.test/request?view=full";
+  const finalUrl = capture.sourceUrl + "?edition=2";
+  const saved = buildPolyglot({ ...capture, sourceUrl: finalUrl + "#section" }).fileBytes;
+  const result = await extractOnefileEvidence(saved, {
+    requestedUrl: requestedUrl + "#section",
+    execute: async () => ({ title: "Field notes", text: "Readable text.", media: [] }),
+  });
+  assert(result.ok);
+  assert.deepEqual(result.value.derivative.provenance, { requestedUrl, finalUrl, capturedAtMs: capture.capturedAtMs });
+  assert.deepEqual(result.value.archive.archiveBytes, saved);
+});
+
 test("checks entry and media counts before copying entries or calling Defuddle", async (context) => {
   const entries = buildPolyglot({ ...capture, resources: Array.from({ length: 1024 }, (_, index) => ({
     name: "resources/" + index + ".css", mime: "text/css", data: Buffer.from("p {}"),

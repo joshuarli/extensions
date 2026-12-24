@@ -1,7 +1,8 @@
 import { Schema } from "effect";
 import { OnefileToolPinError, withPinnedCliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
 import { DEFUDDLE_EXTRACTOR, extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
-import { provenanceUrl, candidateUrl } from "../../research-search/src/url.ts";
+import { provenanceUrl } from "../../lib/research-provenance.ts";
+import { candidateUrl } from "../../research-search/src/url.ts";
 import { hostImportSchema, importHostSearch, type SearchResult } from "../../research-search/src/search.ts";
 import { CaptureReceipt, writeCaptureReceipt } from "./content-copy.ts";
 import { OfflineError, invalidInput, readRecord, sha256, writeRecord } from "./offline-records.ts";
@@ -24,7 +25,6 @@ export async function ingestOffline(directory: string, archive: string, requeste
     const extracted = await extractOnefileEvidence(bytes ?? undefined, {
       ...(requestedUrl === undefined ? {} : { requestedUrl }),
       execute,
-      normalizeUrl: provenanceUrl,
     }).catch((error: unknown) => {
       if (error instanceof OnefileToolPinError) throw error;
       throw new OfflineError({ kind: "execution", code: "artifact-invalid",
