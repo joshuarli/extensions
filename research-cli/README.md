@@ -24,11 +24,11 @@ Launch MCP with `node /absolute/path/to/extensions/research-mcp/src/stdio.ts` di
 
 ## Offline evidence workflow
 
-Use the qualified Linux Defuddle and Pandoc executables in the
-[Onefile evidence replay](../research-acquire/README.md). Configure their
-absolute paths (`RESEARCH_DEFUDDLE`, `RESEARCH_PANDOC`) and corresponding
-operator-approved lowercase SHA-256 digests (`RESEARCH_DEFUDDLE_SHA256`,
-`RESEARCH_PANDOC_SHA256`) in the CLI and MCP server environment.
+Use the qualified Linux Defuddle executable from the
+[Onefile evidence replay](../research-acquire/README.md). Set
+`RESEARCH_DEFUDDLE` to its absolute path and `RESEARCH_DEFUDDLE_SHA256` to
+its operator-approved lowercase SHA-256 digest in the CLI and MCP server
+environment.
 An absent or mismatched pin makes Onefile ingestion unavailable.
 The environment is the authority for these pins. Use this workflow with
 trusted local archives.

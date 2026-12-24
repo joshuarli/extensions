@@ -1,0 +1,29 @@
+# Offline archive field notes
+
+## Provenance
+
+Requested URL: Unknown
+Saved URL: https&#58;&#47;&#47;archive&#46;example&#46;test&#47;guides&#47;article
+Captured at: 2026-04-12T16:00:00.000Z
+
+## Extracted text
+
+This deliberately small article checks that archived artwork is available offline&#46; Each figure uses the relative resource references written by Onefile after capture&#46; The two archive entries retain the exact same original PNG bytes even though the capture referenced two different source URLs&#46;
+
+&#91;First capture&#93;
+
+Separate captions and paragraphs keep the variants in the extracted content&#46; The second figure also appears as the higher density source in the saved markup&#46;
+
+&#91;Variant capture&#93;
+
+The final figure is intentionally missing and should never point to a remote request when this Markdown is displayed&#46;
+
+## Selected media
+
+Deferred media: resources&#47;0&#46;png (PNG decoder unavailable).
+
+Deferred media: resources&#47;0&#46;png (PNG decoder unavailable).
+
+## Unresolved at capture
+
+1 resource(s) remain unresolved in the source archive.

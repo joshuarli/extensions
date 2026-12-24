@@ -8,16 +8,14 @@ Its smoke test checks corpus hashes, byte ranges and oracle consistency only:
 node --test research-eval/fixtures/smoke.test.mjs
 ```
 
-Use Node 24, the repository's frozen pnpm install, and the qualified local
-Defuddle and Pandoc executables from the
+Use the repository's pinned Node build, frozen pnpm install, and the qualified
+local Defuddle executable from the
 [Onefile evidence replay](../research-acquire/README.md):
 
 ```sh
 export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
-export RESEARCH_PANDOC=/absolute/path/to/pandoc
 export RESEARCH_DEFUDDLE_SHA256="YOUR_APPROVED_DEFUDDLE_SHA256"
-export RESEARCH_PANDOC_SHA256="YOUR_APPROVED_PANDOC_SHA256"
-# For the required identity control, also set the alternate pair below.
+# For the required identity control, also set the alternate build below.
 node research-eval/journey.mjs
 ```
 
@@ -56,9 +54,9 @@ claims, eight rendered citations, and four source-asserted publication
 days. A separate same-revision control covers two derivative identities.
 The traced run recorded four initial Defuddle invocations plus one dedup
 replay, one expansion invocation after the packet move, and two producer
-invocations before the separate identity move. It recorded sixteen Pandoc
-invocations and zero IPv4/IPv6 syscalls. These counts cover the fixed fixture
-and its controls. Live bzip and larger corpora have separate qualification.
+invocations before the separate identity move. It recorded zero IPv4/IPv6
+syscalls. These counts cover the fixed fixture and its controls. Live bzip and
+larger corpora have separate qualification.
 
 ## Offline acceptance rubric
 
@@ -108,16 +106,14 @@ packet. To run the control alone:
 node research-eval/journey.mjs --same-revision
 ```
 
-The control first uses the primary `RESEARCH_DEFUDDLE` and `RESEARCH_PANDOC`
-pair. Supply a second attributable pair as
-`R7_ALTERNATE_DEFUDDLE` and `R7_ALTERNATE_PANDOC` with both paths absolute.
-Set `R7_ALTERNATE_DEFUDDLE_SHA256` and `R7_ALTERNATE_PANDOC_SHA256` to the
-independently approved digests for that pair; the harness does not approve
-executables by hashing them. These pins are passed only to that producer.
+The control first uses the primary `RESEARCH_DEFUDDLE` build. Set
+`R7_ALTERNATE_DEFUDDLE` to a second attributable build's absolute path and
+`R7_ALTERNATE_DEFUDDLE_SHA256` to its independently approved digest. These
+pins are passed only to that producer.
 Set `R7_ALTERNATE_PROVENANCE` to the documented source revision or release
-and build information for that pair. One executable may be shared. The driver
-hashes the actual images independently and compares their combined digest
-with the producer fingerprint returned by each public ingestion call.
+and build information for that binary. The driver hashes the executable
+images independently and compares each digest with the extractor version
+returned by the corresponding public ingestion call.
 
 Both producers receive the same local Onefile bytes and the same requested
 and saved URL. The claim keeps both distinct derivative byte-range locators
@@ -131,15 +127,6 @@ Exit 0 from `--same-revision` qualifies this identity control only. Missing
 alternate artifacts or identical executable images leave it unqualified.
 Equivalent prose is valid when the distinct derivative identities and both
 locator replays have been verified.
-
-The current Cloud lane has the qualified Defuddle source tree at
-`9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and Pandoc 3.1.11.1. The cached
-pre-sidecar Defuddle build at `20c925702085702fc21a143831e49b08b2933d22`
-was used as a text-only historical diagnostic. Both builds returned the same
-extracted-text SHA-256
-`489df7e02e43994fffe57d9afb06aa293b850c76c0c4cc0e1bd16c509f22b4d8`
-and distinct derivative IDs. Both IDs survived a move and resolved as one
-supporting group. This text-only result qualifies identity and locator replay.
 
 ## A6/R8 local measurements
 
@@ -167,14 +154,13 @@ Onefile archive in the pinned Defuddle checkout. Its SHA-256 is
 The local Defuddle binary was built from the source tree at
 `9c2bfcd63c99773afa6aa25a595cabf4c854bd80` and hashed
 `3b23e8b1aadc1af3f15668956ad33c4d2378d24cbd2a582ad3f83187689c4244`.
-Pandoc 3.1.11.1 hashed
-`0336f5db0c5db91d3b7e29e3adc226bebd76d074bf28a907e50fc148bded3e8b`.
+The measurements below record that historical stack.
+
+To replay the workload with the current extractor:
 
 ```sh
 export RESEARCH_DEFUDDLE=/absolute/path/to/defuddle
-export RESEARCH_PANDOC=/absolute/path/to/pandoc
 export RESEARCH_DEFUDDLE_SHA256="YOUR_APPROVED_DEFUDDLE_SHA256"
-export RESEARCH_PANDOC_SHA256="YOUR_APPROVED_PANDOC_SHA256"
 export R8_ONEFILE_FIXTURE=/absolute/path/to/onefile-images.u.zip.html
 node research-eval/journey.mjs --measure
 ```
@@ -236,7 +222,7 @@ separate evidence of the full-corpus work.
 Packet additions are logical file bytes added by ingest before reindex,
 including source and capture records. The resumed packet held 49,346 bytes,
 of which 40,960 were the shared disposable index. Both ingests used local
-archive inputs and include the actual Defuddle and Pandoc subprocess work.
+archive inputs and include the historical extractor's subprocess work.
 The fixtures and process lifetime differ between ingest rows.
 
 For an independent process and file-access trace, reduce sampling and keep
