@@ -14,7 +14,7 @@ The root package owns dependencies and scripts for the unified extension. Node.j
 - `pnpm run assets:check` fails when the embedded runtime snapshot in `lib/generated/assets.ts` differs from a production build.
 - `pnpm run dev` watches extension source files and rebuilds the suite.
 - `pnpm run icons` rasterizes each `src/icons/icon.svg` into 16, 32, 48, and 128 pixel PNGs. Edit the SVG and rerun it after changing an icon.
-- On macOS, `make install` builds production bundles and opens Helium's extensions page.
+- `make install` builds production bundles, then loads (or reloads, if already loaded from `dist/extension-suite`) the suite into the browser answering on CDP at `http://127.0.0.1:9222` via `Extensions.loadUnpacked` — no manual extensions-page clicks. Override the endpoint with `DL_CDP_URL`. When no browser answers there, it prints the manual Load unpacked steps instead.
 
 Vite writes development and production bundles to separate generated trees. Load `build/extension-suite` or `dist/extension-suite` as an unpacked extension.
 

@@ -48,7 +48,7 @@ set `DL_ROOT`. X's state under `~/.local/state/x-archive` stays put.
 
 ## Install
 
-Load the generated extension folder as an unpacked extension in a Chromium-based browser:
+With a Chromium-based browser running with remote debugging on port 9222, `make install` builds the production bundle and loads (or reloads) it in that browser over CDP — no manual steps. Otherwise, load the generated extension folder as an unpacked extension in a Chromium-based browser:
 
 1. Open chrome://extensions and enable Developer mode.
 2. Choose **Load unpacked** and select `dist/extension-suite` for a production build or `build/extension-suite` for a development build.
