@@ -60,6 +60,11 @@ crashes and after its memory-bounding rotation exits, and
 or crash loops — stopping the crawl itself in the crash-loop case so a
 deterministic failure cannot hammer Letterboxd — while rotating a consistent
 sqlite backup every two hours.
+Films the earliest-release index never lists can be backfilled by slug:
+write one slug per line to a text file and run
+`pnpm dl letterboxd films --slugs-file slugs.txt`. Slugs already in the
+archive are skipped, so re-running the same file only fetches what is missing.
+
 Watch the archive grow with `sqlite3 letterboxd.sqlite 'select count(*) from films'`.
 A full crawl is multi-day at the default concurrency of 4; `--concurrency`
 and `--pause-ms` tune parallelism, and `--rate` bounds the sustained request
