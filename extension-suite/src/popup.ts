@@ -4,6 +4,14 @@ import {
   requiredElement,
   setStatus,
 } from "../../lib/extension-ui.ts";
+import {
+  ConversationSchema,
+  SessionSchema,
+  decodeApiResponse,
+  decodeValue,
+  type ApiRequest,
+} from "../../extension-chatgpt/src/messages.ts";
+import { conversationIdFromUrl, formatTranscript } from "../../extension-chatgpt/src/model.ts";
 import { mountYouTubeTranscriptPopup } from "../../extension-youtube-transcript/src/popup.ts";
 import { readTansuConnection } from "../../extension-tansu/src/settings.ts";
 import { threadId } from "../../hackernews-archive-core/src/thread.ts";
@@ -21,6 +29,7 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }),
   hnSection = requiredElement<HTMLElement>(document, "[data-hn-section]", popupContext),
   hnSave = requiredElement<HTMLButtonElement>(document, "[data-hn-save]", popupContext),
   chatgptDashboard = requiredElement<HTMLButtonElement>(document, "[data-chatgpt-dashboard]", popupContext),
+  chatgptCopy = requiredElement<HTMLButtonElement>(document, "[data-chatgpt-copy-transcript]", popupContext),
   openOptions = requiredElement<HTMLAnchorElement>(document, "[data-open-options]", popupContext),
   tansuSection = requiredElement<HTMLElement>(document, "[data-tansu-section]", popupContext),
   tansuSave = requiredElement<HTMLButtonElement>(document, "[data-tansu-save]", popupContext),
@@ -48,6 +57,13 @@ if (tabId === undefined) {
       setStatus(statusElement, "Archiving the Hacker News discussion…");
       runSuiteAction(hnSave, { kind: "hackernews/archive", tabId, itemId: hnItemId });
     });
+  }
+
+  const chatgptConversationId = conversationIdFromUrl(tab?.url ?? "");
+  if (chatgptConversationId !== null) {
+    wireChatgptCopy(chatgptConversationId);
+  } else {
+    chatgptCopy.title = "Open a ChatGPT conversation to copy its transcript";
   }
 
   if (isYouTubeUrl(tab?.url ?? "")) {
@@ -92,6 +108,59 @@ function wireChatgpt(): void {
   chatgptDashboard.addEventListener("click", () => {
     runSuiteAction(chatgptDashboard, { kind: "chatgpt/open-dashboard" });
   });
+}
+
+function wireChatgptCopy(conversationId: string): void {
+  chatgptCopy.disabled = false;
+  chatgptCopy.addEventListener("click", () => {
+    chatgptCopy.disabled = true;
+    setStatus(statusElement, "Copying the conversation transcript…");
+    void copyCurrentTranscript(conversationId)
+      .then(() => window.close())
+      .catch((cause: unknown) => {
+        setStatus(statusElement, errorMessage(cause), true);
+        chatgptCopy.disabled = false;
+      });
+  });
+}
+
+type ChatgptApiBody = ApiRequest extends infer R ? (R extends ApiRequest ? Omit<R, "kind" | "requestId"> : never) : never;
+
+async function sendChatgptApi(body: ChatgptApiBody): Promise<unknown> {
+  const request = { kind: "chatgpt/api", requestId: crypto.randomUUID(), ...body } as ApiRequest;
+  const decoded = decodeApiResponse(await chrome.runtime.sendMessage(request));
+  if (!decoded) throw new Error("The background service returned an unexpected response.");
+  if (!decoded.ok) throw new Error(decoded.error?.message ?? "The ChatGPT request failed.");
+  return decoded.value;
+}
+
+async function copyCurrentTranscript(conversationId: string): Promise<void> {
+  const session = decodeValue(SessionSchema, await sendChatgptApi({ op: "session" }));
+  const conversation = decodeValue(
+    ConversationSchema,
+    await sendChatgptApi({ op: "conversation", accountId: session.accountId, id: conversationId }),
+  );
+  await copyText(formatTranscript(conversation));
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.focus();
+    area.select();
+    try {
+      if (!document.execCommand("copy")) throw new Error("Couldn't copy the transcript to the clipboard.");
+    } finally {
+      area.remove();
+    }
+  }
 }
 
 function runSuiteAction(button: HTMLButtonElement, request: unknown): void {

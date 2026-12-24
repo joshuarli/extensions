@@ -12,7 +12,7 @@ This is not a separately installable extension. It is composed into `extension-s
 1. Run `pnpm run build` (development) or `pnpm run dist` (production).
 2. Open `chrome://extensions`, enable Developer mode, and choose **Load unpacked**.
 3. Select `build/extension-suite` or `dist/extension-suite`.
-4. Sign in at [chatgpt.com](https://chatgpt.com) once. Open the toolbar popup and choose **Open organizer** under **ChatGPT Organizer**. No ChatGPT tab needs to stay open.
+4. Sign in at [chatgpt.com](https://chatgpt.com) once. Open the toolbar popup and choose **Open organizer** under **ChatGPT Organizer**. No ChatGPT tab needs to stay open. From a conversation tab (`chatgpt.com/c/…`), the popup's **Copy current chat transcript** button under the same heading copies that chat's full transcript to the clipboard.
 
 ## Architecture
 
