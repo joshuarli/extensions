@@ -89,7 +89,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   async function listScope(scope: "active" | "archived"): Promise<ListResult> {
     let pages = 0;
     let listed = 0;
-    let covered = false;
+    let aborted = false;
     const chats = await archive.list(scope, (page, total) => {
       pages++;
       listed += page.length;
@@ -99,13 +99,10 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
         total,
         note: page.at(-1)?.title,
       });
-      if (state.scopes[scope].complete && page.every((chat) => isCovered(chat, saved.get(chat.id), archive))) {
-        covered = true;
-        return true;
-      }
-      return signal?.aborted === true;
+      aborted = signal?.aborted === true;
+      return aborted;
     });
-    return { chats, pages, enumerated: !covered };
+    return { chats, pages, enumerated: !aborted };
   }
 
   let active: ListResult = { chats: [], pages: 0, enumerated: false };
@@ -206,7 +203,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     const previous = scopes[scope];
     const covered = result.chats.every((chat) => isCovered(chat, saved.get(chat.id), archive));
     scopes[scope] = {
-      complete: previous.complete || (result.enumerated && covered && !stopped),
+      complete: result.enumerated && covered && !stopped,
       scanned: previous.scanned + result.pages,
     };
   }
