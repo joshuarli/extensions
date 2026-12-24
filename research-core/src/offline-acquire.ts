@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { OnefileToolPinError, withPinnedCliExecutor } from "../../research-acquire/src/defuddle-cli.ts";
-import { extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
+import { DEFUDDLE_EXTRACTOR, extractOnefileEvidence, MAX_DEFUDDLE_ARCHIVE_BYTES } from "../../research-acquire/src/onefile-evidence.ts";
 import { provenanceUrl, candidateUrl } from "../../research-search/src/url.ts";
 import { hostImportSchema, importHostSearch, type SearchResult } from "../../research-search/src/search.ts";
 import { CaptureReceipt, writeCaptureReceipt } from "./content-copy.ts";
@@ -15,8 +15,7 @@ export async function ingestOffline(directory: string, archive: string, requeste
   }
   await sourceDirectory(directory);
   const { extracted, version } = await withPinnedCliExecutor({
-    defuddle: { path: process.env["RESEARCH_DEFUDDLE"] ?? "", sha256: process.env["RESEARCH_DEFUDDLE_SHA256"] ?? "" },
-    pandoc: { path: process.env["RESEARCH_PANDOC"] ?? "", sha256: process.env["RESEARCH_PANDOC_SHA256"] ?? "" },
+    path: process.env["RESEARCH_DEFUDDLE"] ?? "", sha256: process.env["RESEARCH_DEFUDDLE_SHA256"] ?? "",
   }, async (execute, version) => {
     const bytes = await readBounded(archive, MAX_DEFUDDLE_ARCHIVE_BYTES).catch(() => {
       throw new OfflineError({ kind: "execution", code: "artifact-invalid",
@@ -49,7 +48,7 @@ export async function ingestOffline(directory: string, archive: string, requeste
   });
   const derivative = await archiveSourceDerivative(directory, {
     revisionId: revision.revisionId, rawSha256: revision.sha256, expectedSha256: sha256(canonicalText),
-    bytes: canonicalText, extractor: { name: "defuddle-pandoc", version },
+    bytes: canonicalText, extractor: { name: DEFUDDLE_EXTRACTOR, version },
   });
   const capture = {
     version: 1 as const, ...inert.provenance, completeness: "unknown" as const,
