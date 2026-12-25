@@ -20,7 +20,7 @@ import { Effect } from "effect";
 import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
 import { extractLookupUserId } from "../../x-archive-core/src/collector.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
-import { PROFILE_OPERATIONS, parseProfileScreenName, type Credentials } from "../../x-archive-core/src/capture.ts";
+import { PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS, parseProfileScreenName, type Credentials } from "../../x-archive-core/src/capture.ts";
 import { FsBookmarksStore, FsLikesStore } from "./fs-store.ts";
 import { SqliteProfileStore, profileDbPath } from "./profile-db.ts";
 import type { Backend } from "./backend.ts";
@@ -358,7 +358,7 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
   const session = await readBrowserSession(options.cdpUrl, options.backend);
   status.say("session", "Reading captured X credentials…");
   const credentials = await readCapturedCredentials(session, options.cdpUrl, options.backend, {
-    required: [["UserByScreenName"], PROFILE_OPERATIONS],
+    required: [["UserByScreenName"], PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS],
     screenName,
     onStatus: (text) => status.say("session", text),
     signal: options.signal,

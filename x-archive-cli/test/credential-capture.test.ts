@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKMARK_OPERATIONS, LIKES_OPERATIONS, type Credentials } from "../../x-archive-core/src/capture.ts";
+import { BOOKMARK_OPERATIONS, LIKES_OPERATIONS, PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS, type Credentials } from "../../x-archive-core/src/capture.ts";
 import {
   capturePages,
   credentialCapturePlan,
@@ -33,6 +33,13 @@ describe("capturePages", () => {
   it("opens the target profile for lookup and timeline operations", () => {
     const required: RequiredCaptures = [["UserByScreenName"], ["UserTweets", "UserOriginalsTimeline"]];
     expect(capturePages(required, "cleanjpg")).toEqual(["https://x.com/cleanjpg"]);
+  });
+
+  it("opens the replies tab when replies are required, so an archive cannot silently omit them", () => {
+    const required: RequiredCaptures = [["UserByScreenName"], PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS];
+    expect(capturePages(required, "cleanjpg")).toEqual(["https://x.com/cleanjpg", "https://x.com/cleanjpg/with_replies"]);
+    expect(missingCaptures(credentials({ UserByScreenName: "u", UserOriginalsTimeline: "o" }), required))
+      .toEqual(["UserRepliesTimeline / UserTweetsAndReplies"]);
   });
 
   it("opens the home feed for timeline discovery", () => {

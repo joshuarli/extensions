@@ -159,6 +159,7 @@ export function capturePages(required: RequiredCaptures, screenName: string | un
     const profile = screenName ? parseProfileScreenName("https://x.com/" + screenName) : null;
     if (!profile) throw new Error("Cannot capture profile credentials without a valid @handle.");
     pages.push("https://x.com/" + profile);
+    if (operations.includes("UserRepliesTimeline")) pages.push("https://x.com/" + profile + "/with_replies");
   }
   return pages;
 }
