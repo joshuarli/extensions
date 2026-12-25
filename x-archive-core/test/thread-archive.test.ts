@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { parseStatusTweetId } from "../src/status-url.ts";
 import { postsFromConversation } from "../src/thread-posts.ts";
 import { renderThreadMarkdown } from "../src/thread-markdown.ts";
-import { renderThreadArchive } from "../src/thread-render.ts";
 import { buildThreadOnefilePayload } from "../src/thread-onefile.ts";
 import { extractConversationTweets } from "../src/conversation.ts";
+import type { RawBookmark } from "../src/parser.ts";
 import { assembleCapture } from "../../onefile-cli/src/save.ts";
 import { ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
 
@@ -15,6 +15,24 @@ const fixtureHtml = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "../../x-archive-cli/test/fixtures/conversation-page.html"),
   "utf8",
 );
+
+function post(id: string, fields: Partial<RawBookmark>): RawBookmark {
+  return {
+    tweet_id: id,
+    sort_index: null,
+    status: "available",
+    full_text: `Post ${id}`,
+    created_at: "2026-11-17T12:00:00.000Z",
+    author: { user_id: "1", screen_name: "alice", name: "Alice" },
+    folder_ids: [],
+    observed_at: "2026-11-17T13:00:00.000Z",
+    ...fields,
+  };
+}
+
+function threadHtml(posts: readonly RawBookmark[]): string {
+  return buildThreadOnefilePayload(posts, "https://x.com/alice/status/1", 0).pageHtml;
+}
 
 describe("parseStatusTweetId", () => {
   it("reads status ids from X permalink shapes", () => {
@@ -37,14 +55,75 @@ describe("thread archive rendering", () => {
     const markdown = renderThreadMarkdown(posts);
     expect(markdown).toContain("invent the examples");
     expect(markdown).toContain("Reply");
-    const archive = renderThreadArchive(
+    const { pageHtml } = buildThreadOnefilePayload(
       posts,
       "https://x.com/example_author/status/9000000000000000010",
-      observedAt,
+      Date.parse(observedAt),
     );
-    expect(archive.html).toContain('id="x-thread-markdown"');
-    expect(archive.html).toContain("<article class=\"thread\">");
-    expect(archive.markdown).toContain("invent the examples");
+    expect(pageHtml.match(/<article /gu)).toHaveLength(3);
+    expect(pageHtml).toContain('<div class="text">Patriot</div>');
+    expect(pageHtml).toContain('<div class="text">i have a very large amount');
+    expect(pageHtml).toContain('<script id="x-thread-markdown" type="text/plain"># Example Author: invent the examples');
+  });
+
+  it("links entities, keeps meaningful mentions and drops links that repeat the card", () => {
+    const html = threadHtml([post("1", {
+      full_text: "@bob is right &amp; so is @carol <b> https://t.co/doc https://t.co/card",
+      entities: {
+        urls: [
+          { url: "https://t.co/doc", expanded_url: "https://example.com/doc?a=1&b=2", display_url: "example.com/doc" },
+          { url: "https://t.co/card", expanded_url: "https://www.example.com/card", display_url: "example.com/card" },
+        ],
+        mentions: [{ screen_name: "bob" }],
+      },
+      card: { title: "Card title", url: "https://t.co/card", description: "About it" },
+    })]);
+    expect(html).toContain(
+      '<div class="text"><a class="mention" href="https://x.com/bob" rel="noreferrer">@bob</a> is right &amp; so is @carol &lt;b&gt; '
+      + '<a href="https://example.com/doc?a=1&amp;b=2" rel="noreferrer">example.com/doc</a></div>',
+    );
+    expect(html).toContain('<a class="card" href="https://www.example.com/card" rel="noreferrer"><strong>Card title</strong>');
+  });
+
+  it("never emits a link with a non-HTTP scheme or lets post text close the Markdown script", () => {
+    const html = threadHtml([post("1", {
+      full_text: "https://t.co/bad </script><script>alert(1)</script>",
+      entities: { urls: [{ url: "https://t.co/bad", expanded_url: "javascript:alert(1)", display_url: "bad" }] },
+    })]);
+    expect(html).not.toContain('href="javascript:');
+    expect(html.match(/<\/script>/gu)).toHaveLength(1);
+  });
+
+  it("groups consecutive posts by one author and names the parent of an out-of-order reply", () => {
+    const bob = { user_id: "2", screen_name: "bob", name: "Bob" };
+    const html = threadHtml([
+      post("1", {}),
+      post("2", { in_reply_to_tweet_id: "1" }),
+      post("3", { in_reply_to_tweet_id: "2", author: bob }),
+      post("4", { in_reply_to_tweet_id: "1", author: bob }),
+    ]);
+    const articles = html.split("<article ").slice(1);
+    expect(articles.map((article) => article.includes('class="name"'))).toEqual([true, false, true, true]);
+    expect(articles[3]).toContain('<a class="context" href="#post-1">Replying to @alice</a>');
+    expect(articles[2]).not.toContain("Replying to");
+  });
+
+  it("bundles each picture once, including avatars and quoted media", () => {
+    const author = {
+      user_id: "1", screen_name: "alice", name: "Alice",
+      profile_image_url: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
+    };
+    const quoted = post("9", { media: [{ type: "photo", url: "https://pbs.twimg.com/media/q.jpg" }] });
+    const payload = buildThreadOnefilePayload([
+      post("1", { author, quoted_tweet: quoted }),
+      post("2", { author, created_at: "2026-11-18T12:00:00.000Z" }),
+    ], "https://x.com/alice/status/1", 0);
+    expect(payload.resources.map((resource) => resource.url)).toEqual([
+      "https://pbs.twimg.com/profile_images/1/a_400x400.jpg",
+      "https://pbs.twimg.com/media/q.jpg",
+    ]);
+    expect(payload.pageHtml.match(/src="onefile-resource-0"/gu)).toHaveLength(2);
+    expect(payload.pageHtml).toContain('src="onefile-resource-1"');
   });
 
   it("assembles a standard onefile polyglot archive", async () => {

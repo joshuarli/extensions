@@ -1,13 +1,13 @@
 import type { RawBookmark } from "./parser.ts";
 
-type Post = RawBookmark & { full_text: string };
+export type Post = RawBookmark & { full_text: string };
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
@@ -23,19 +23,19 @@ function markdownLink(label: string, href: string): string {
   return `[${escapeText(label)}](<${href}>)`;
 }
 
-function decodeEntities(value: string): string {
+export function decodeEntities(value: string): string {
   return value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
 const LINK_PLACE = "\u{F0000}";
 
-function postUrl(post: Post): string {
+export function postUrl(post: Post): string {
   const author = record(post.author);
   const handle = text(author["screen_name"]) || "i/web";
   return `https://x.com/${handle}/status/${post.tweet_id}`;
 }
 
-function authorName(post: Post): string {
+export function authorName(post: Post): string {
   const author = record(post.author);
   return text(author["name"]).trim() || text(author["screen_name"]) || "Unknown author";
 }
@@ -53,7 +53,7 @@ function facts(label: string, post: Post): string {
   ].filter((part) => part.length > 0).join(" · ");
 }
 
-function parseCreatedMs(raw: unknown): number {
+export function parseCreatedMs(raw: unknown): number {
   if (typeof raw !== "string" || !raw) return 0;
   const ms = Date.parse(raw);
   return Number.isFinite(ms) ? ms : 0;
@@ -149,15 +149,22 @@ function shortTitle(text: string): string {
   return `${normalized.slice(0, 117)}…`;
 }
 
+export function availablePosts(posts: readonly RawBookmark[]): Post[] {
+  return posts.filter((post): post is Post => post.status === "available" && typeof post.full_text === "string");
+}
+
+export function threadTitle(post: Post): string {
+  const words = decodeEntities(post.full_text).replaceAll(/https:\/\/t\.co\/\w+/gu, " ").trim();
+  return shortTitle(words ? `${authorName(post)}: ${words}` : `${authorName(post)} on X`);
+}
+
 export function renderThreadMarkdown(
   posts: readonly RawBookmark[],
   replacements: ReadonlyMap<string, string> = new Map(),
 ): string {
-  const available = posts.filter((post): post is Post => post.status === "available" && typeof post.full_text === "string");
+  const available = availablePosts(posts);
   if (available.length === 0) return "# X thread\n\nNo posts were captured.\n";
-  const focal = available[0]!;
-  const titleWords = decodeEntities(focal.full_text).replaceAll(/https:\/\/t\.co\/\w+/gu, " ").trim();
-  const title = shortTitle(titleWords ? `${authorName(focal)}: ${titleWords}` : `${authorName(focal)} on X`);
+  const title = threadTitle(available[0]!);
   const blocks = available.flatMap((post, index) => {
     const heading = index === 0 ? `# ${escapeText(title)}` : `## ${facts("Reply", post)}`;
     return [heading, ...postBlocks(post, replacements), quotedBlock(post.quoted_tweet, replacements)].filter(

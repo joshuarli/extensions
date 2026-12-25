@@ -9,21 +9,18 @@ export function buildThreadOnefilePayload(
   capturedAtMs: number,
 ): CapturePayload {
   const capturedAtIso = new Date(capturedAtMs).toISOString();
-  const urlToIndex = new Map<string, number>();
-  const { html, imageUrls } = buildThreadPageHtml(posts, sourceUrl, capturedAtIso, (url) => {
-    let index = urlToIndex.get(url);
-    if (index === undefined) {
-      index = urlToIndex.size;
-      urlToIndex.set(url, index);
-    }
+  const indexByUrl = new Map<string, number>();
+  const pageHtml = buildThreadPageHtml(posts, sourceUrl, capturedAtIso, (url) => {
+    const index = indexByUrl.get(url) ?? indexByUrl.size;
+    indexByUrl.set(url, index);
     return `${resourceTokenPrefix}${index}`;
   });
   return {
     pageUrl: sourceUrl,
     title: threadArchiveTitle(posts),
     capturedAtMs,
-    pageHtml: html,
-    resources: imageUrls.map((url) => ({ url, kind: "image" as const })),
+    pageHtml,
+    resources: [...indexByUrl.keys()].map((url) => ({ url, kind: "image" as const })),
     unresolved: [],
   };
 }
