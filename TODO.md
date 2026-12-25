@@ -1,16 +1,6 @@
 Prefix: EXT
 Next: 64
 
-### EXT-51 · P1 · dl ig --saved without a username archives nothing and reports success, and a bare dl ig update stops at the first saved or tagged collection
-
-- **Area:** Instagram archive / targets
-- **Where:** instagram-archive-cli/src/main.ts:22-27,107-140; instagram-archive-cli/src/store.ts:31-37; instagram-archive-cli/src/scan.ts:46-69; instagram-client-core/src/client.ts:267-270; instagram-archive-cli/README.md:41-43
-- **Problem:** targetsFor returns the placeholder "account" for --saved with no target, and collectionKey treats it as a username. The client then opens /account/saved/all-posts/, a stranger's page, instead of the signed-in account's Saved tab. An empty page counts as success, so the scan records 0 posts, sets complete and exits 0. Separately, get and update with no target take every key from the database but apply the profile kind to all of them, so account-saved or alice-tagged throws "Collection kind mismatch" and the remaining collections are never updated. Both were reproduced with the real scanTarget and an in-memory ArchiveDb: the Saved lookup received username "account", and a bare update threw for account-saved and bob-tagged. The CLI tests always pass an explicit target.
-- **Recommendation:** Return typed targets (key, kind, username or null) from targetsFor. Use null for the signed-in account's Saved tab and the stored kind for collections read from the database. Fail a saved scan that finds no posts and no Saved page marker instead of marking it complete.
-- **Acceptance:** Tests show that --saved with no target asks the client for username null, that a bare update over a profile, a saved and a tagged collection processes all three, and that an unrecognized empty Saved page exits non-zero.
-- **Fix with:** make-invalid-states-unrepresentable
-- **Effort:** S
-
 ### EXT-52 · P2 · X thread archive can save a different or partial thread without saying so
 
 - **Area:** X thread archive / capture

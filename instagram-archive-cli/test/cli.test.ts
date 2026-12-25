@@ -8,7 +8,8 @@ import { inspectArchive } from "../src/info.ts";
 import { assertRunnable, parkJob, readJob } from "../src/job.ts";
 import { scanTarget } from "../src/scan.ts";
 import { ArchiveDb } from "../src/archive-db.ts";
-import { collectionDir, collectionKey } from "../src/store.ts";
+import { collectionDir, collectionTarget } from "../src/store.ts";
+import { targetsFor } from "../src/targets.ts";
 import { emptyCollection, encodeCollection, type CollectionKind, type Post } from "../../instagram-archive-core/src/index.ts";
 import type { InstagramClient } from "../../instagram-client-core/src/index.ts";
 import { InstagramRequestFailure, MediaTooLarge } from "../../instagram-client-core/src/index.ts";
@@ -120,9 +121,9 @@ describe("parseArgs", () => {
   });
 
   it("derives a distinct tagged collection key", () => {
-    expect(collectionKey("@alice", "tagged")).toEqual({ key: "alice-tagged", kind: "tagged", username: "alice" });
-    expect(collectionKey("@alice", "profile")).toEqual({ key: "alice", kind: "profile", username: "alice" });
-    expect(collectionKey("@alice", "saved")).toEqual({ key: "alice-saved", kind: "saved", username: "alice" });
+    expect(collectionTarget("@alice", "tagged")).toEqual({ key: "alice-tagged", kind: "tagged", username: "alice" });
+    expect(collectionTarget("@alice", "profile")).toEqual({ key: "alice", kind: "profile", username: "alice" });
+    expect(collectionTarget("@alice", "saved")).toEqual({ key: "alice-saved", kind: "saved", username: "alice" });
   });
 
   it("pauses 1500 ms by default, accepts 0, and rejects the retired --jobs", () => {
@@ -200,11 +201,59 @@ describe("legacy import", () => {
 });
 
 describe("scanTarget", () => {
+  it("asks for the signed-in account's Saved tab when --saved has no target", async () => {
+    const db = openDb();
+    const requested: (string | null | undefined)[] = [];
+    const client = fakeClient([]);
+    client.savedShortcodes = async (_signal, username) => { requested.push(username); return ["abc"]; };
+    const deps = { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} };
+    for (const options of [{ collection: "saved" as const, targets: [] }, { collection: "profile" as const, targets: [] }]) {
+      for (const target of targetsFor(options, db)) await scanTarget({ target, limit: null }, deps, () => {});
+    }
+    expect(requested).toEqual([null, null]);
+    expect(db.postShortcodes("account-saved")).toEqual(["abc"]);
+  });
+
+  it("rescans stored profile, saved and tagged collections under their own kind", async () => {
+    const db = openDb();
+    for (const [kind, key] of [["profile", "alice"], ["saved", "carol-saved"], ["tagged", "bob-tagged"], ["profile", "dave-saved"]] as const) {
+      db.commitScan(emptyCollection(kind, key), [], "2026-11-25T00:00:00Z");
+    }
+    const requested: string[] = [];
+    const client = fakeClient([]);
+    client.savedShortcodes = async (_signal, username) => { requested.push("saved " + username); return []; };
+    client.openProfile = async (username) => { requested.push("profile " + username); return { username, query: { docId: "1", variables: {} } }; };
+    client.openTaggedProfile = async (username) => { requested.push("tagged " + username); return { username, query: { docId: "2", variables: {} } }; };
+    for (const target of targetsFor({ collection: "profile", targets: [] }, db)) {
+      await scanTarget(
+        { target, limit: null },
+        { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
+        () => {},
+      );
+    }
+    expect(requested).toEqual(["profile alice", "tagged bob", "saved carol", "profile dave-saved"]);
+    expect(db.listCollections().map((key) => db.collection(key)?.complete)).toEqual([true, true, true, true]);
+  });
+
+  it("leaves a saved collection unrecorded when the Saved tab is not recognized", async () => {
+    const db = openDb();
+    const parked: string[] = [];
+    const client = fakeClient([]);
+    client.savedShortcodes = async () => { throw new InstagramRequestFailure("unrecognized", "not saved", "saved"); };
+    await expect(scanTarget(
+      { target: collectionTarget(null, "saved"), limit: null },
+      { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
+      (failure, key) => { parked.push(failure.kind + ":" + key); },
+    )).rejects.toThrow("not saved");
+    expect(parked).toEqual(["unrecognized:account-saved"]);
+    expect(db.collection("account-saved")).toBeUndefined();
+  });
+
   it("records posts, checkpoints the cursor, and survives a resume", async () => {
     const db = openDb();
     const client = fakeClient([[POST], [POST, { code: "def", video_versions: [{ url: "https://cdn/v.mp4", width: 1, height: 1 }] }]]);
     const first = await scanTarget(
-      { target: "@alice", kind: "profile", limit: null },
+      { target: collectionTarget("@alice", "profile"), limit: null },
       { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -214,7 +263,7 @@ describe("scanTarget", () => {
     expect(db.collection("alice")?.complete).toBe(true);
 
     const second = await scanTarget(
-      { target: "@alice", kind: "profile", limit: null },
+      { target: collectionTarget("@alice", "profile"), limit: null },
       { client: fakeClient([[POST]]), db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -226,7 +275,7 @@ describe("scanTarget", () => {
     const db = openDb();
     const taggedPost = { code: "t1", user: { username: "bob" }, media_type: 2, product_type: "clips", image_versions2: { candidates: [{ url: "https://cdn/t.jpg", width: 4, height: 4 }] } };
     const summary = await scanTarget(
-      { target: "@alice", kind: "tagged", limit: null },
+      { target: collectionTarget("@alice", "tagged"), limit: null },
       { client: fakeClient([[taggedPost]]), db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       () => {},
     );
@@ -241,7 +290,7 @@ describe("scanTarget", () => {
     const later = { ...POST, code: "def" };
     const client = fakeClient([[POST], [later, { ...POST, code: "ghi" }]]);
     const deps = { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} };
-    await scanTarget({ target: "alice", kind: "profile", limit: 2 }, deps, () => {});
+    await scanTarget({ target: collectionTarget("alice", "profile"), limit: 2 }, deps, () => {});
     expect(db.collection("alice")).toMatchObject({ cursor: "cursor-1", complete: false });
     expect(db.postShortcodes("alice").sort()).toEqual(["abc", "def"]);
 
@@ -254,7 +303,7 @@ describe("scanTarget", () => {
         return page(session, cursor);
       },
     };
-    await scanTarget({ target: "alice", kind: "profile", limit: null }, { ...deps, client: resumeClient }, () => {});
+    await scanTarget({ target: collectionTarget("alice", "profile"), limit: null }, { ...deps, client: resumeClient }, () => {});
     expect(db.postShortcodes("alice").sort()).toEqual(["abc", "def", "ghi"]);
     expect(db.collection("alice")).toMatchObject({ cursor: null, complete: true });
   });
@@ -267,7 +316,7 @@ describe("scanTarget", () => {
     };
     const parked: string[] = [];
     await expect(scanTarget(
-      { target: "@alice", kind: "profile", limit: null },
+      { target: collectionTarget("@alice", "profile"), limit: null },
       { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => {} },
       (failure, key) => { parked.push(failure.kind + ":" + key); },
     )).rejects.toMatchObject({ kind: "rate_limit" });
@@ -288,7 +337,7 @@ describe("pacing", () => {
       return profilePage(...args);
     };
     await scanTarget(
-      { target: "@alice", kind: "profile", limit: null },
+      { target: collectionTarget("@alice", "profile"), limit: null },
       { client, db, reporter: reporter(), now: () => 0, signal: new AbortController().signal, pause: async () => { events.push("pause"); } },
       () => {},
     );

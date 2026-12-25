@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { connectInstagram, MediaTooLarge, type InstagramClientDeps } from "../src/client.ts";
+import { assertSavedPage, connectInstagram, MediaTooLarge, type InstagramClientDeps } from "../src/client.ts";
 import { queryBody, type ProfileSession } from "../src/capture.ts";
 import { InstagramRequestFailure, parksJob } from "../src/failures.ts";
 
@@ -324,6 +324,33 @@ describe("connectInstagram", () => {
     controller.abort();
     const client = await connectInstagram({ cdpUrl: "http://unused", dependencies: harness(), signal: controller.signal });
     await expect(client.profilePage(PROFILE, null)).rejects.toMatchObject({ kind: "stopped" });
+  });
+});
+
+describe("assertSavedPage", () => {
+  const saved = "https://www.instagram.com/alice/saved/all-posts/";
+
+  it("accepts posts on the Saved tab and an empty Saved tab", () => {
+    expect(() => assertSavedPage(saved, "", 3)).not.toThrow();
+    expect(() => assertSavedPage(saved, "Saved\nOnly you can see what you've saved", 0)).not.toThrow();
+  });
+
+  it("parks when Instagram shows another profile page or an unrecognized empty page", () => {
+    const cases = [
+      ["https://www.instagram.com/alice/", "Saved", 12],
+      ["https://www.instagram.com/alice/", "Saved", 0],
+      [saved, "Sorry, this page isn't available.", 0],
+    ] as const;
+    for (const [url, text, found] of cases) {
+      let failure: unknown;
+      try {
+        assertSavedPage(url, text, found);
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(InstagramRequestFailure);
+      expect(parksJob(failure as InstagramRequestFailure)).toBe(true);
+    }
   });
 });
 

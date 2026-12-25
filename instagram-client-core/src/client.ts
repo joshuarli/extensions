@@ -164,6 +164,15 @@ function abortable<T>(operation: Promise<T>, requestSignal: AbortSignal): Promis
   });
 }
 
+export function assertSavedPage(url: string, text: string, found: number): void {
+  if (!/\/saved\//u.test(new URL(url).pathname + "/")) {
+    throw new InstagramRequestFailure("unrecognized", "Instagram opened another page instead of the Saved tab.", "saved");
+  }
+  if (found === 0 && !/\bsaved\b/iu.test(text)) {
+    throw new InstagramRequestFailure("unrecognized", "Instagram showed no posts and no recognizable Saved tab.", "saved");
+  }
+}
+
 function errorMessage(value: unknown): string {
   if (typeof value !== "object" || value === null || !("message" in value)) return "";
   const message = (value as { message?: unknown }).message;
@@ -290,6 +299,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
         await onPage((page) => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).then(() => undefined), requestSignal);
         await deps.sleep(500, requestSignal);
       }
+      assertSavedPage(requirePage().page.url(), await deps.pageText(requestSignal), seen.size);
       return [...seen];
     }),
     postPage: options.dependencies?.postPage ?? (async (shortcode, requestSignal = signal) => {
