@@ -1,4 +1,4 @@
-type ActionFeature = "allow-right-click" | "onefile" | "youtube-transcript" | "hackernews-archive" | "x-thread-archive" | "tansu";
+type ActionFeature = "allow-right-click" | "onefile" | "youtube-transcript" | "hackernews-archive" | "x-thread-archive" | "x-profile-archive" | "tansu";
 
 interface FeatureActionState {
   title?: string;
@@ -23,6 +23,7 @@ const priority: readonly ActionFeature[] = [
     "onefile",
     "hackernews-archive",
     "x-thread-archive",
+    "x-profile-archive",
     "tansu",
     "youtube-transcript",
     "allow-right-click",

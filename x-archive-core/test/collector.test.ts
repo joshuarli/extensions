@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectTimeline, delay, profileTimelineVariables, requestWithRetry } from "../src/collector.ts";
+import type { ProfileScanState } from "../src/storage.ts";
+import { collectProfile, collectTimeline, delay, profileTimelineVariables, requestWithRetry } from "../src/collector.ts";
 
 describe("profile timeline variables", () => {
   it("sends withVoice/withCommunity and fieldToggles defaults for the renamed operations", () => {
@@ -69,6 +70,58 @@ describe("collectTimeline", () => {
       (globalThis as Record<string, unknown>)["fetch"] = originalFetch;
       vi.useRealTimers();
     }
+  });
+});
+
+describe("collectProfile", () => {
+  const lookup = { data: { user: { result: {
+    rest_id: "7",
+    core: { screen_name: "alice", name: "Alice" },
+    avatar: { image_url: "https://pbs.twimg.com/profile_images/1/a_normal.jpg" },
+    profile_bio: { description: "Bio" },
+    relationship_counts: { followers: 12 },
+    tweet_counts: { tweets: 3400 },
+  } } } };
+  const emptyTimeline = { data: { user: { result: { __typename: "User", timeline: { timeline: { instructions: [] } } } } } };
+
+  async function collectWith(respond: (operation: string) => unknown): Promise<ProfileScanState> {
+    const originalFetch = globalThis.fetch;
+    (globalThis as Record<string, unknown>)["fetch"] = async (input: string | URL | Request) =>
+      new Response(JSON.stringify(respond(new URL(String(input)).pathname.split("/").at(-1) ?? "")), { status: 200 });
+    try {
+      return await collectProfile({
+        userId: "123",
+        store: { savePage: async () => {}, loadState: async () => null, saveState: async () => {} },
+        deps: {
+          credentials: async () => ({
+            authorization: "Bearer token",
+            queryIds: { UserByScreenName: "a", UserOriginalsTimeline: "b", UserRepliesTimeline: "c" },
+            features: {},
+          }),
+          session: async () => ({ userId: "123", csrfToken: "csrf" }),
+          currentUserId: async () => "123",
+          readProfileTarget: async () => ({ targetUserId: "7", screenName: "alice", operation: "UserOriginalsTimeline" as const, capturedAt: "" }),
+          writeProfileTarget: async () => {},
+        },
+        signal: new AbortController().signal,
+        report: () => {},
+      });
+    } finally {
+      (globalThis as Record<string, unknown>)["fetch"] = originalFetch;
+    }
+  }
+
+  it("records who the profile belongs to, which X no longer sends with the timeline", async () => {
+    const state = await collectWith((operation) => operation === "UserByScreenName" ? lookup : emptyTimeline);
+    expect(state).toMatchObject({ posts: "complete", reason: "complete", profile: {
+      user_id: "7", screen_name: "alice", name: "Alice", description: "Bio", followers_count: 12, posts_count: 3400,
+      profile_image_url: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
+    } });
+  });
+
+  it("still collects the posts when X does not describe the profile", async () => {
+    const state = await collectWith((operation) => operation === "UserByScreenName" ? { data: {} } : emptyTimeline);
+    expect(state).toMatchObject({ posts: "complete", profile: { user_id: "7", screen_name: null } });
   });
 });
 

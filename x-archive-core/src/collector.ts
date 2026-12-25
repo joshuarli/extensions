@@ -6,7 +6,7 @@ import {
   type Operation,
   type ProfileOperation,
 } from "./capture.ts";
-import { parseTimeline, parseFolders, parseProfileTimeline, type Bookmark, type Folder, type ProfileInfo, type RawBookmark } from "./parser.ts";
+import { parseTimeline, parseFolders, parseProfileLookup, parseProfileTimeline, type Bookmark, type Folder, type ProfileInfo, type RawBookmark } from "./parser.ts";
 import type {
   ScanState,
   LikesScanState,
@@ -469,6 +469,7 @@ export async function collectProfile(
   const { signal, userId, report } = options;
   const requestedScreenName = requested?.screenName?.replace(/^@/u, "");
   let target = await options.deps.readProfileTarget(userId);
+  let lookup: unknown = null;
   if (requestedScreenName) {
     if (target?.screenName !== requestedScreenName || !target.targetUserId) {
       if (!/^[A-Za-z0-9_]{1,15}$/u.test(requestedScreenName)) {
@@ -481,7 +482,7 @@ export async function collectProfile(
           + requestedScreenName + " once in this browser, then try again.");
       }
       report("Resolving @" + requestedScreenName + " to an X user id.");
-      const lookup = await requestWithRetry(
+      lookup = await requestWithRetry(
         options.deps,
         userId,
         "UserByScreenName",
@@ -523,6 +524,17 @@ export async function collectProfile(
     : credentials.queryIds["UserTweetsAndReplies"]
       ? ["UserTweetsAndReplies"]
       : credentials.queryIds["UserTweets"] ? ["UserTweets"] : [];
+  if (lookup === null && target.screenName && credentials.queryIds["UserByScreenName"]) {
+    try {
+      lookup = await requestWithRetry(
+        options.deps, userId, "UserByScreenName", { screen_name: target.screenName }, signal, report,
+      );
+    } catch (error) {
+      stopped(signal);
+      report("X did not return the profile's name and bio: " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+  const lookedUpProfile = parseProfileLookup(lookup);
   const saved = await options.store.loadState(targetUserId);
   const completedOperations = new Set(saved?.completed_operations ?? []);
   const started = new Date().toISOString();
@@ -541,7 +553,7 @@ export async function collectProfile(
     posts: "partial",
     reason: "in_progress",
     ...(operations.length ? { operation: operations[0] } : {}),
-    profile: baseProfile,
+    profile: lookedUpProfile ?? saved?.profile ?? baseProfile,
     cursors: saved?.cursors,
     completed_operations: [...completedOperations],
   };
@@ -606,7 +618,7 @@ export async function collectProfile(
       if (result.stoppedEarly) stoppedOperations += 1;
       if (result.profile) mergedProfile = mergedProfile ?? result.profile;
     }
-    if (mergedProfile) state.profile = { ...baseProfile, ...mergedProfile };
+    if (mergedProfile && !lookedUpProfile) state.profile = mergedProfile;
     const learnedScreenName = state.profile?.screen_name ?? target.screenName;
     if (learnedScreenName && target.screenName !== learnedScreenName) {
       target = { ...target, screenName: learnedScreenName, targetUserId };

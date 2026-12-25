@@ -24,7 +24,7 @@ const TWEET_DETAIL_VARIABLES = {
   withVoice: true,
 } as const;
 
-async function readXSession() {
+export async function readXSession() {
   const [userId, csrf] = await Promise.all([
     currentUserId(),
     chrome.cookies.get({ url: "https://x.com/", name: "ct0" }),

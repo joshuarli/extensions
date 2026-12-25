@@ -48,6 +48,13 @@ describe("x arguments", () => {
     expect(() => parseArgs(["download", "self", "--export-only", "--collect-only"])).toThrow("mutually exclusive");
   });
 
+  it("accepts --single-file for profile exports only", () => {
+    expect(parseArgs(["download", "alice", "--single-file"])).toMatchObject({ args: { options: { singleFile: true } } });
+    expect(parseArgs(["download", "alice"])).toMatchObject({ args: { options: { singleFile: false } } });
+    expect(() => parseArgs(["download", "alice", "self", "--single-file"])).toThrow("--single-file works only");
+    expect(() => parseArgs(["download", "alice", "--single-file", "--collect-only"])).toThrow("--single-file works only");
+  });
+
   it("defaults the downloads root and the media size limit", () => {
     expect(parseArgs(["download", "self"])).toMatchObject({ args: { options: {
       outRoot: downloadsRoot(),

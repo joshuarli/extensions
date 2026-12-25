@@ -1,9 +1,9 @@
-export async function notifyXThreadArchive(
+export async function notifyDownload(
   title: string,
   message: string,
 ): Promise<void> {
   try {
-    await chrome.notifications.create(`x-thread-${Date.now()}`, {
+    await chrome.notifications.create(`x-archive-${Date.now()}`, {
       type: "basic",
       iconUrl: chrome.runtime.getURL("icons/128.png"),
       title,

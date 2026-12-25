@@ -71,6 +71,8 @@ type MediaItem = {
   type: string | null;
   url: string | null;
   alt_text: string | null;
+  width?: number;
+  height?: number;
   thumbnail_url?: string | null;
   duration_ms?: number | null;
   variants?: Array<{ bitrate: number; content_type: "video/mp4"; url: string | null }>;
@@ -82,10 +84,13 @@ function mediaItems(raw: unknown): MediaItem[] {
     const base = string(get(value, "media_url_https"));
     const formatMatch = base?.match(/\.([A-Za-z0-9]{2,5})(?:$|\?)/u);
     const format = (formatMatch?.[1]?.toLowerCase() === "jpeg" ? "jpg" : formatMatch?.[1]?.toLowerCase()) ?? "jpg";
+    const width = number(get(value, "original_info", "width"));
+    const height = number(get(value, "original_info", "height"));
     return {
       type,
       url: type === "photo" && base ? base + "?format=" + format + "&name=orig" : base,
       alt_text: string(get(value, "ext_alt_text")),
+      ...(width > 0 && height > 0 ? { width, height } : {}),
       ...(type === "video" || type === "animated_gif" ? {
         thumbnail_url: base,
         duration_ms: number(get(value, "video_info", "duration_millis")) || null,
@@ -375,6 +380,7 @@ export interface ProfileInfo {
   profile_image_url: string | null;
   description: string | null;
   followers_count: number;
+  posts_count?: number | undefined;
   verified: boolean;
 }
 
@@ -386,15 +392,23 @@ function parseProfileInfo(source: unknown): ProfileInfo | null {
   if (!object(source)) return null;
   const core = get(source, "core");
   const legacy = get(source, "legacy");
+  const screenName = string(get(core, "screen_name")) ?? string(get(legacy, "screen_name"));
+  if (!screenName) return null;
+  const postsCount = number(get(source, "tweet_counts", "tweets")) || number(get(legacy, "statuses_count"));
   return {
     user_id: string(get(source, "rest_id")) ?? string(get(legacy, "id_str")),
-    screen_name: string(get(core, "screen_name")) ?? string(get(legacy, "screen_name")),
+    screen_name: screenName,
     name: string(get(core, "name")) ?? string(get(legacy, "name")),
     profile_image_url: string(get(source, "avatar", "image_url")) ?? string(get(legacy, "profile_image_url_https")),
-    description: string(get(legacy, "description")),
-    followers_count: number(get(legacy, "followers_count")),
+    description: string(get(source, "profile_bio", "description")) ?? string(get(legacy, "description")),
+    followers_count: number(get(source, "relationship_counts", "followers")) || number(get(legacy, "followers_count")),
+    ...(postsCount > 0 ? { posts_count: postsCount } : {}),
     verified: get(source, "is_blue_verified") === true || get(legacy, "verified") === true,
   };
+}
+
+export function parseProfileLookup(data: unknown): ProfileInfo | null {
+  return parseProfileInfo(get(data, "data", "user", "result"));
 }
 
 export function parseProfileTimeline(data: unknown, observedAt: string, authorUserId?: string): ParsedProfilePage {

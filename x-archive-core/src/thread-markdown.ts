@@ -32,7 +32,7 @@ const LINK_PLACE = "\u{F0000}";
 export function postUrl(post: Post): string {
   const author = record(post.author);
   const handle = text(author["screen_name"]) || "i/web";
-  return `https://x.com/${handle}/status/${post.tweet_id}`;
+  return `https://x.com/${handle}/status/${post.repost_of ?? post.tweet_id}`;
 }
 
 export function authorName(post: Post): string {

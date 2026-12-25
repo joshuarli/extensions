@@ -2,6 +2,11 @@ import { createAllowRightClickBackground } from "../../extension-allow-right-cli
 import { createChatgptApi, isApiRequest } from "../../extension-chatgpt/src/background-api.ts";
 import { isChatgptMessage, openChatgptDashboard } from "../../extension-chatgpt/src/background.ts";
 import { saveHackerNewsThread } from "../../extension-hackernews-archive/src/background.ts";
+import {
+  readXProfileProgress,
+  saveXProfile,
+  stopXProfile,
+} from "../../extension-x-archive/src/profile-archive.ts";
 import { saveXThread } from "../../extension-x-archive/src/thread-archive.ts";
 import { createOnefileBackground } from "../../extension-onefile/src/background.ts";
 import {
@@ -116,6 +121,23 @@ async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse>
     }
     case "x-thread/progress": {
       return { progress: readXThreadProgress(request.tabId) };
+    }
+    case "x-profile/archive": {
+      void saveXProfile(
+        request.tabId,
+        request.screenName,
+        (tabId, state) => actionStatus.set("x-profile-archive", tabId, state),
+      ).catch((error: unknown) => {
+        console.error("X profile download failed:", error);
+      });
+      return { ok: true };
+    }
+    case "x-profile/progress": {
+      return { progress: readXProfileProgress(request.screenName) };
+    }
+    case "x-profile/stop": {
+      stopXProfile(request.screenName);
+      return { ok: true };
     }
     case "chatgpt/open-dashboard": {
       await openChatgptDashboard();

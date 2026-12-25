@@ -19,6 +19,7 @@ import { buildDebugReport } from "../../x-archive-core/src/debug.ts";
 import { Effect } from "effect";
 import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
 import { extractLookupUserId } from "../../x-archive-core/src/collector.ts";
+import { rederiveBookmark } from "../../x-archive-core/src/raw.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
 import { PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS, parseProfileScreenName, type Credentials } from "../../x-archive-core/src/capture.ts";
 import { FsBookmarksStore, FsLikesStore } from "./fs-store.ts";
@@ -33,6 +34,7 @@ import {
 } from "./deps.ts";
 import { downloadPostsMedia, filterCompletedMedia, formatSize } from "./media.ts";
 import { downloadSocialLists, ownScreenName } from "./social.ts";
+import { writeProfilePage } from "./profile-page.ts";
 import { writeJsonFile } from "./state.ts";
 import { syncContextThreads } from "./context.ts";
 import { openConversationFetcher, type ConversationFetcherSession } from "./conversation-browser.ts";
@@ -46,6 +48,7 @@ export interface RunOptions {
   action: "download" | "collect" | "export";
   outRoot: string;
   render: boolean;
+  singleFile: boolean;
   backend: Backend;
   cdpUrl: string;
   noContext?: boolean;
@@ -71,6 +74,7 @@ export interface RunSummary {
   mediaFailed: number;
   mediaSkipped: number;
   archiveHtml: string | null;
+  singleFile?: string;
   failures: string[];
   collectionReason: string;
   contextPosts: number;
@@ -460,6 +464,24 @@ export async function downloadProfile(handle: string, options: RunOptions): Prom
     archiveMeta: archive.export_metadata,
     collectionReason: String(((archive.export_metadata as Record<string, unknown>)["collection"] as Record<string, unknown> | undefined)?.["reason"] ?? "unknown"),
   });
+  if (options.singleFile) {
+    const filename = profileDir + ".html";
+    status.say("rendering", "Writing " + filename + " with its pictures…");
+    try {
+      const page = await writeProfilePage({
+        profile: { ...archive.profile, screen_name: archive.profile.screen_name ?? screenName },
+        posts: raw.map(rederiveBookmark),
+        context: rawContext.map(rederiveBookmark),
+        capturedAtIso: new Date().toISOString(),
+        stoppedEarly: state?.posts === "partial",
+      }, { folder: outDir, filename, offline: options.offline === true, signal: options.signal });
+      summary.singleFile = filename;
+      status.say("rendering", "Wrote " + filename + " with " + page.pictures + " pictures"
+        + (page.missingPictures ? "; " + page.missingPictures + " could not be saved" : "") + ".");
+    } catch (error) {
+      summary.failures.push("Writing " + filename + " failed: " + (error instanceof Error ? error.message : String(error)));
+    }
+  }
   progress.finish();
   return summary;
 }
@@ -560,7 +582,7 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
 }
 
 export function printSummary(label: string, summary: RunSummary): void {
-  const html = summary.archiveHtml ? " · archive.html" : "";
+  const html = (summary.archiveHtml ? " · archive.html" : "") + (summary.singleFile ? " · " + summary.singleFile : "");
   process.stderr.write(
     label + " → " + summary.folder + "/" + summary.jsonFile
     + " · " + summary.posts + " posts"

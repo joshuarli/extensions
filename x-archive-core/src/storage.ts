@@ -59,6 +59,7 @@ const ProfileScanProfileSchema = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   profile_image_url: Schema.NullOr(Schema.String),
   followers_count: Schema.Number,
+  posts_count: Schema.optional(Schema.Number),
   verified: Schema.Boolean,
   description: Schema.NullOr(Schema.String),
 });

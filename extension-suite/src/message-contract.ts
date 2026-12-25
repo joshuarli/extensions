@@ -7,6 +7,9 @@ export const SuiteRequestSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("hackernews/archive"), tabId: Schema.Number, itemId: Schema.Number }),
   Schema.Struct({ kind: Schema.Literal("x-thread/archive"), tabId: Schema.Number, tweetId: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("x-thread/progress"), tabId: Schema.Number }),
+  Schema.Struct({ kind: Schema.Literal("x-profile/archive"), tabId: Schema.Number, screenName: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("x-profile/progress"), screenName: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("x-profile/stop"), screenName: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("chatgpt/open-dashboard") }),
   Schema.Struct({ kind: Schema.Literal("tansu/save-tab"), tabId: Schema.Number }),
 ]);

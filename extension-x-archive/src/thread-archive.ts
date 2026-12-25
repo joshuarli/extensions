@@ -6,7 +6,7 @@ import { fetchResourceBytes } from "../../onefile-core/src/fetch-resource.ts";
 import { saveTab } from "../../onefile-core/src/workflow.ts";
 import { createArchiveBlobUrl } from "../../extension-onefile/src/offscreen-download.ts";
 import { loadConversation } from "./thread-conversation.ts";
-import { notifyXThreadArchive } from "./thread-notify.ts";
+import { notifyDownload } from "./notify.ts";
 import {
   finishXThreadProgress,
   formatOnefileProgressTitle,
@@ -141,7 +141,7 @@ export async function saveXThread(
       : `X thread saved: ${outcome.filename}`;
     finishXThreadProgress(tabId, statusTitle, { filename: outcome.filename });
     report({ title: statusTitle, badge: gaps ? "!" : "OK", badgeColor: gaps ? "#c5221f" : "#188038" });
-    await notifyXThreadArchive(
+    await notifyDownload(
       gaps ? "X thread saved with gaps" : "X thread download started",
       gaps
         ? `${outcome.filename} is missing ${gaps}. Check Downloads.`
@@ -152,7 +152,7 @@ export async function saveXThread(
     const statusTitle = `X thread archive failed: ${message.slice(0, 200)}`;
     finishXThreadProgress(tabId, statusTitle, { error: message });
     report({ title: statusTitle, badge: "!", badgeColor: "#c5221f" });
-    await notifyXThreadArchive("X thread archive failed", message.slice(0, 240));
+    await notifyDownload("X thread archive failed", message.slice(0, 240));
     throw error;
   } finally {
     clearInterval(keepAlive);

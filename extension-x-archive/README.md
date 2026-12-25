@@ -1,8 +1,9 @@
 # X Archive
 
 This package holds everything the suite does on [x.com](https://x.com): saving
-the open thread, and capturing the GraphQL credentials that `x-archive-cli`
-needs. The terminal X archive tools own bookmark and profile exports.
+the open thread or profile, and capturing the GraphQL credentials that
+`x-archive-cli` needs. The terminal tools own bookmarks, likes and archives that
+update in place.
 
 ## Save a thread
 
@@ -24,7 +25,30 @@ The save reads the conversation from the page, or asks X with the last captured
 new request. It follows up to 20 further pages of replies; if X fails or has
 more, the footer and the status say that some replies are missing.
 
-Rendering lives in `x-archive-core/src/thread-html.ts` and `thread-style.ts`.
+Rendering lives in `x-archive-core/src/thread-html.ts`, `post-html.ts` and
+`thread-style.ts`.
+
+## Save a profile
+
+Open a profile while signed in to X and choose **Download profile** in the
+extension popup. The suite opens the Posts and Replies tabs in the background
+for a few seconds to capture fresh requests, then reads both timelines about 20
+posts at a time and downloads `X profile @handle DATE.html`. The popup can be
+closed; reopening it on the same profile shows the progress. **Stop and save**
+ends the reading and saves what was read.
+
+X lists only part of a long account. The page header gives the number of posts
+in the file and, when X counts more, how many are absent. If X fails part-way,
+the posts read so far are saved and the status names the reason.
+
+The page shows conversations newest first by year. The account's own posts have
+their date in the margin; everyone else's carry a name and avatar. A reply whose
+parent was not read links to it on X. The terminal command
+`x download <handle> --single-file` writes the same page and also includes those
+parents. Pictures are stored in the file and decoded when they scroll near, so
+a file with thousands of posts still opens quickly.
+
+Rendering lives in `x-archive-core/src/profile-html.ts`.
 
 ## Credential capture
 

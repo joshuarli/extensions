@@ -65,7 +65,8 @@ Click the toolbar icon to open the feature hub:
 - **Allow Right-Click** enables or disables right-click restoration for the active tab.
 - **Onefile** saves the active tab as a `.u.zip.html` file.
 - **Hacker News Archive** appears on HN item pages and saves the full discussion as HTML.
-- **Download thread** appears on X post pages and saves the thread as a `.u.zip.html` file. Sign in at x.com first.
+- **Download thread** appears on X post pages and saves the thread as one HTML file. Sign in at x.com first.
+- **Download profile** appears on X profiles and saves the posts X still lists as one HTML file.
 - **ChatGPT Organizer** opens the review dashboard in a new tab. Sign in at chatgpt.com first.
 - **YouTube Transcript** appears on YouTube pages and copies the transcript or SRT subtitles.
 - **Save to Tansu** appears on web pages once a Tansu server is connected.

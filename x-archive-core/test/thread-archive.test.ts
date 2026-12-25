@@ -183,7 +183,7 @@ describe("thread archive rendering", () => {
       post("2", { author, created_at: "2026-11-18T12:00:00.000Z" }),
     ], "https://x.com/alice/status/1", 0);
     expect(payload.resources.map((resource) => resource.url)).toEqual([
-      "https://pbs.twimg.com/profile_images/1/a_400x400.jpg",
+      "https://pbs.twimg.com/profile_images/1/a_x96.jpg",
       "https://pbs.twimg.com/media/q.jpg",
     ]);
     expect(payload.pageHtml.match(/src="onefile-resource-0"/gu)).toHaveLength(2);

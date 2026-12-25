@@ -7,6 +7,7 @@ import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
 import { HELIUM_BACKEND } from "../../lib/cli.ts";
 import { FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { credentialsCachePath, writeJsonFile } from "../src/state.ts";
+import { profileDbPath, SqliteProfileStore } from "../src/profile-db.ts";
 import { downloadProfile, downloadSelf, type RunOptions } from "../src/run.ts";
 
 const mocks = vi.hoisted(() => ({
@@ -73,6 +74,7 @@ function options(): RunOptions {
     action: "export",
     outRoot,
     render: true,
+    singleFile: false,
     backend: HELIUM_BACKEND,
     cdpUrl: "http://127.0.0.1:9222",
     offline: true,
@@ -216,5 +218,28 @@ describe("downloadProfile export orchestration", () => {
     await expect(downloadProfile("@nobody", options())).rejects.toThrow(
       /The local archive for @nobody under .* is empty\. Run `x download nobody` first\./u,
     );
+  });
+
+  it("writes the whole profile as one file with the pictures already on disk", async () => {
+    const targetDir = join(stateRoot, "x-archive", "state", "42"), folder = join(outRoot, "alice");
+    mkdirSync(targetDir, { recursive: true });
+    mkdirSync(join(folder, "media"), { recursive: true });
+    writeJsonFile(join(targetDir, "profile-targets.json"), {
+      current: { targetUserId: "42", screenName: "alice", operation: "UserOriginalsTimeline", capturedAt: "2026-11-25T00:00:00Z" },
+    });
+    writeFileSync(join(folder, "media", "300_0.jpg"), Buffer.alloc(2_000, 7));
+    const store = new SqliteProfileStore(profileDbPath(folder), "42");
+    await store.savePage([{
+      ...post("300", "A post with a picture"),
+      media: [{ type: "photo", url: "https://pbs.twimg.com/media/a.jpg?format=jpg&name=orig", alt_text: null }],
+    }], "42");
+    store.close();
+
+    const summary = await downloadProfile("@alice", { ...options(), singleFile: true });
+    expect(summary).toMatchObject({ singleFile: "alice.html", failures: [] });
+    const html = readFileSync(join(folder, "alice.html"), "utf8");
+    expect(html).toContain("A post with a picture");
+    expect(html).toContain('data-type="image/jpeg">' + Buffer.alloc(2_000, 7).toString("base64"));
+    expect(existsSync(join(folder, "alice.html.part"))).toBe(false);
   });
 });

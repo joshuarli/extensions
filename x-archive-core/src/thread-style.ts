@@ -35,7 +35,8 @@ header { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size
 .time { margin-left: auto; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .continued > .time { margin: 0; line-height: 25px; text-align: center; }
 .context { display: block; font-size: 14px; }
-.context + * { margin-top: 2px; }
+.content > .context + * { margin-top: 2px; }
+.content > .context + .media { margin-top: 8px; }
 
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .opening > .content > .text { font-size: 21px; line-height: 1.45; letter-spacing: -0.01em; }

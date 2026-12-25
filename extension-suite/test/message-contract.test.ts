@@ -28,6 +28,9 @@ test("accepts namespaced suite requests", () => {
   expect(isSuiteRequest({ kind: "hackernews/archive", tabId: 7, itemId: 9 })).toBe(true);
   expect(isSuiteRequest({ kind: "x-thread/archive", tabId: 7, tweetId: "9" })).toBe(true);
   expect(isSuiteRequest({ kind: "x-thread/progress", tabId: 7 })).toBe(true);
+  expect(isSuiteRequest({ kind: "x-profile/archive", tabId: 7, screenName: "alice" })).toBe(true);
+  expect(isSuiteRequest({ kind: "x-profile/progress", screenName: "alice" })).toBe(true);
+  expect(isSuiteRequest({ kind: "x-profile/stop", screenName: "alice" })).toBe(true);
 });
 
 test("rejects unknown or malformed suite requests", () => {
@@ -40,6 +43,7 @@ test("rejects unknown or malformed suite requests", () => {
   expect(isSuiteRequest({ kind: "hackernews/archive", tabId: 7, itemId: 9, url: "https://example.com" })).toBe(false);
   expect(isSuiteRequest({ kind: "chatgpt/open-dashboard", tabId: 7 })).toBe(false);
   expect(isSuiteRequest({ kind: "tansu/save-tab" })).toBe(false);
+  expect(isSuiteRequest({ kind: "x-profile/archive", screenName: "alice" })).toBe(false);
   expect(() =>
     Schema.decodeUnknownSync(SuiteRequestSchema)({ kind: "allow-right-click/toggle" }),
   ).toThrow();

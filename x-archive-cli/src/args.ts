@@ -12,6 +12,8 @@ Usage:
   dl x download <handle>             Archive a profile's posts, reposts and replies
   dl x download <handle> <handle>    Archive several profiles, one after another
   dl x download self <handle>        Combine self and profiles in one run
+  dl x download <handle> --single-file
+                                     Also save the profile as one HTML file
   dl x download self --export-only   Re-export from saved data (no re-collection)
   dl x download self --no-render     Skip archive.html rendering
   dl x download self --offline       Render without fetching profile assets
@@ -25,6 +27,9 @@ next run resumes. Press it again to force exit.
 Options:
   --export-only   skip collection; rebuild JSON/media/render from saved data
   --collect-only  collect only; do not export
+  --single-file   also write DIR/<handle>/<handle>.html: the whole profile with its
+                  pictures in one file (videos link to X). With --export-only or
+                  --offline it holds only the pictures already on disk
   --no-context    skip fetching strangers' ancestor posts for threads (saves time on large backfills)
   --out DIR       downloads root (default: $DL_ROOT/x, or X_ARCHIVE_DOWNLOADS).
                   Bookmarks, likes and social export under DIR/<your-handle>/;
@@ -81,6 +86,7 @@ export interface ParsedArgs {
     action: "download" | "collect" | "export";
     outRoot: string;
     render: boolean;
+    singleFile: boolean;
     noContext: boolean;
     offline: boolean;
     maxMediaBytes: number;
@@ -110,7 +116,7 @@ export function parseMaxMediaSize(value: string): number {
 
 const schema: ArgSchema = {
   values: ["out", "backend", "session", "cdp-url", "max-media-size"],
-  flags: ["export-only", "collect-only", "no-render", "no-context", "offline"],
+  flags: ["export-only", "collect-only", "no-render", "no-context", "offline", "single-file"],
   maxPositionals: Number.POSITIVE_INFINITY,
 };
 
@@ -130,6 +136,7 @@ export function parseArgs(argv: readonly string[]): Command {
         action: "download",
         outRoot: parsed.values.get("out") ?? downloadsRoot(),
         render: false,
+        singleFile: false,
         noContext: false,
         offline: false,
         maxMediaBytes: DEFAULT_MAX_MEDIA_BYTES,
@@ -144,6 +151,9 @@ export function parseArgs(argv: readonly string[]): Command {
   if (parsed.flags.has("export-only") && parsed.flags.has("collect-only")) {
     throw new UsageError(`--export-only and --collect-only are mutually exclusive.\n\n${USAGE}`);
   }
+  if (parsed.flags.has("single-file") && (targets.includes("self") || parsed.flags.has("collect-only"))) {
+    throw new UsageError(`--single-file works only when exporting profiles, not with self or --collect-only.\n\n${USAGE}`);
+  }
   const action: ParsedArgs["options"]["action"] = parsed.flags.has("export-only") ? "export"
     : parsed.flags.has("collect-only") ? "collect"
     : "download";
@@ -154,6 +164,7 @@ export function parseArgs(argv: readonly string[]): Command {
       action,
       outRoot: parsed.values.get("out") ?? downloadsRoot(),
       render: !parsed.flags.has("no-render"),
+      singleFile: parsed.flags.has("single-file"),
       noContext: parsed.flags.has("no-context"),
       offline: action === "export" || parsed.flags.has("offline"),
       maxMediaBytes: parsed.values.has("max-media-size")

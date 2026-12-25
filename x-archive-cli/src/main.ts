@@ -72,6 +72,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       action: options.action,
       outRoot: options.outRoot,
       render: options.render,
+      singleFile: options.singleFile,
       noContext: options.noContext,
       offline: options.offline,
       maxMediaBytes: options.maxMediaBytes,

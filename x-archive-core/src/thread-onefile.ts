@@ -14,7 +14,7 @@ export function buildThreadOnefilePayload(
   const pageHtml = buildThreadPageHtml(posts, sourceUrl, capturedAtIso, (url) => {
     const index = indexByUrl.get(url) ?? indexByUrl.size;
     indexByUrl.set(url, index);
-    return `${resourceTokenPrefix}${index}`;
+    return `src="${resourceTokenPrefix}${index}" loading="lazy"`;
   }, missingReplies);
   return {
     pageUrl: sourceUrl,

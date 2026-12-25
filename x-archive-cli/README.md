@@ -1,8 +1,8 @@
 # x-archive-cli
 
 `x` archives your X data to local folders you own — cumulative archives driven
-entirely from the terminal. The installed extension only supplies captured X
-GraphQL credentials; it has no archive UI.
+entirely from the terminal. The installed extension supplies captured X GraphQL
+credentials; its own popup can save one profile or thread as an HTML file.
 
 It does not need a browser download pipeline (which keeps failing on
 long MV3 exports) and it never stores cookies on disk: the session is
@@ -19,6 +19,7 @@ pnpm dl x download token___garden       # @handle or x.com profile URL: posts, r
 pnpm dl x download token___garden       # same command updates it: only newer posts are fetched
 pnpm dl x download inve1ns cleanjpg     # several profiles, one after another (serial)
 pnpm dl x download self inve1ns         # self and profiles in one run
+pnpm dl x download cleanjpg --single-file  # also save the profile as one HTML file
 pnpm dl x lists                         # save your following and followers lists
 pnpm dl x download self --export-only   # re-export from saved data, no re-collection
 pnpm dl x download self --no-render     # skip archive.html
@@ -55,6 +56,13 @@ one small inline script and makes no external requests). The page references
 folder must travel intact (a 13 GB inlined file helps nobody); open
 `archive.html` to browse the archive. `--export-only` and `--offline` never fetch
 profile assets: they use cached files in `media/` or neutral placeholders.
+
+`--single-file` also writes `<root>/<handle>/<handle>.html`, a page that travels
+alone: conversations newest first by year, with pictures inside the file.
+Photos are stored at X's medium size, and videos as a poster with a link to X.
+With `--export-only` or `--offline` it holds only the photos already in
+`media/`. The page states how many posts X counts on the account when the
+archive holds fewer.
 
 The JSON carries a `media_manifest` with each file's source URL, status, size
 and hash. The HTML uses it to link local files and marks skipped or failed

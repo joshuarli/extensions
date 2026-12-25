@@ -14,6 +14,7 @@ import { conversationIdFromUrl, formatTranscript } from "../../extension-chatgpt
 import { mountYouTubeTranscriptPopup } from "../../extension-youtube-transcript/src/popup.ts";
 import { readTansuConnection } from "../../extension-tansu/src/settings.ts";
 import { threadId } from "../../hackernews-archive-core/src/thread.ts";
+import { parseProfileScreenName } from "../../x-archive-core/src/capture.ts";
 import { parseStatusTweetId } from "../../x-archive-core/src/status-url.ts";
 import { isYouTubeUrl } from "../../youtube-transcript-core/src/url.ts";
 import { decodeSuiteResponse, type SuiteResponse } from "./message-contract.ts";
@@ -28,6 +29,9 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }),
   onefileSave = requiredElement<HTMLButtonElement>(document, "[data-onefile-save]", popupContext),
   xThreadSection = requiredElement<HTMLElement>(document, "[data-x-thread-section]", popupContext),
   xThreadSave = requiredElement<HTMLButtonElement>(document, "[data-x-thread-save]", popupContext),
+  xProfileSection = requiredElement<HTMLElement>(document, "[data-x-profile-section]", popupContext),
+  xProfileSave = requiredElement<HTMLButtonElement>(document, "[data-x-profile-save]", popupContext),
+  xProfileStop = requiredElement<HTMLButtonElement>(document, "[data-x-profile-stop]", popupContext),
   hnSection = requiredElement<HTMLElement>(document, "[data-hn-section]", popupContext),
   hnSave = requiredElement<HTMLButtonElement>(document, "[data-hn-save]", popupContext),
   chatgptDashboard = requiredElement<HTMLButtonElement>(document, "[data-chatgpt-dashboard]", popupContext),
@@ -59,6 +63,9 @@ if (tabId === undefined) {
       void runXThreadArchive(xTweetId);
     });
   }
+
+  const xScreenName = parseProfileScreenName(tab?.url ?? "");
+  if (xScreenName !== null) wireXProfile(tabId, xScreenName);
 
   const hnItemId = threadId(tab?.url ?? "");
   if (hnItemId !== undefined) {
@@ -217,6 +224,41 @@ async function runXThreadArchive(tweetId: string): Promise<void> {
   } finally {
     xThreadSave.disabled = false;
   }
+}
+
+function wireXProfile(tabId: number, screenName: string): void {
+  const readProgress = async () => {
+    const response = await send({ kind: "x-profile/progress", screenName });
+    if (!("progress" in response)) throw new Error("Could not read the download's progress.");
+    return response.progress;
+  };
+  const follow = async () => {
+    xProfileSave.disabled = true;
+    xProfileStop.hidden = false;
+    try {
+      for (;;) {
+        const progress = await readProgress();
+        setStatus(statusElement, progress.title, Boolean(progress.error));
+        if (!progress.active) return;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    } finally {
+      xProfileSave.disabled = false;
+      xProfileStop.hidden = true;
+      xProfileStop.disabled = false;
+    }
+  };
+  const showFailure = (cause: unknown) => setStatus(statusElement, errorMessage(cause), true);
+
+  xProfileSection.hidden = false;
+  xProfileSave.addEventListener("click", () => {
+    void send({ kind: "x-profile/archive", tabId, screenName }).then(follow).catch(showFailure);
+  });
+  xProfileStop.addEventListener("click", () => {
+    xProfileStop.disabled = true;
+    void send({ kind: "x-profile/stop", screenName }).catch(showFailure);
+  });
+  void readProgress().then((progress) => progress.active ? follow() : undefined).catch(showFailure);
 }
 
 function runSuiteAction(button: HTMLButtonElement, request: unknown): void {
