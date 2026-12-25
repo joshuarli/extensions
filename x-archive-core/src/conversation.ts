@@ -3,6 +3,30 @@ import type { RawBookmark } from "./parser.ts";
 
 export interface ConversationPage {
   tweets: Array<Record<string, unknown>>;
+  cursors: string[];
+}
+
+const REPLY_CURSORS = new Set(["Bottom", "ShowMore", "ShowMoreThreads", "ShowMoreThreadsPrompt"]);
+
+function replyCursors(value: unknown): string[] {
+  const cursors: Array<{ kind: string; value: string }> = [];
+  let ended = false;
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const fields = object(node);
+    if (!fields) return;
+    const kind = string(fields["cursorType"]) ?? string(fields["cursor_type"]);
+    const cursor = string(fields["value"]);
+    if (kind && cursor && REPLY_CURSORS.has(kind)) cursors.push({ kind, value: cursor });
+    const instruction = string(fields["type"]) ?? string(fields["__typename"]);
+    if (instruction === "TimelineTerminateTimeline" && fields["direction"] === "Bottom") ended = true;
+    Object.values(fields).forEach(visit);
+  };
+  visit(value);
+  return cursors.filter(({ kind }) => !(ended && kind === "Bottom")).map((cursor) => cursor.value);
 }
 
 function findWrappedValue(html: string, anchor: string): string | null {
@@ -109,7 +133,7 @@ export function extractConversationTweets(html: string): ConversationPage {
   const parsed = JSON.parse(inner) as Record<string, unknown>;
   const tweets = new Map<string, Record<string, unknown>>();
   findEntries(parsed, tweets);
-  return { tweets: [...tweets.values()] };
+  return { tweets: [...tweets.values()], cursors: replyCursors(parsed) };
 }
 
 function collectTweetResults(value: unknown, sink: Map<string, Record<string, unknown>>): void {
@@ -129,11 +153,20 @@ function collectTweetResults(value: unknown, sink: Map<string, Record<string, un
   }
 }
 
+export function extractReplyPage(body: unknown): ConversationPage {
+  if (!object(object(object(body)?.["data"])?.["threaded_conversation_with_injections_v2"])) {
+    throw new Error("X changed its replies response.");
+  }
+  const tweets = new Map<string, Record<string, unknown>>();
+  collectTweetResults(body, tweets);
+  return { tweets: [...tweets.values()], cursors: replyCursors(body) };
+}
+
 export function extractConversationTweetsFromGraphql(body: unknown): ConversationPage {
   const tweets = new Map<string, Record<string, unknown>>();
   collectTweetResults(body, tweets);
   if (tweets.size === 0) throw new Error("X did not serve a conversation payload for this post.");
-  return { tweets: [...tweets.values()] };
+  return { tweets: [...tweets.values()], cursors: replyCursors(body) };
 }
 
 function object(value: unknown): Record<string, unknown> | null {

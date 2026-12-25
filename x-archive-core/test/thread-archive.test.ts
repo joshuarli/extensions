@@ -3,10 +3,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseStatusTweetId } from "../src/status-url.ts";
-import { postsFromConversation } from "../src/thread-posts.ts";
+import { collectReplies, includesPost, postsFromConversation } from "../src/thread-posts.ts";
 import { renderThreadMarkdown } from "../src/thread-markdown.ts";
 import { buildThreadOnefilePayload } from "../src/thread-onefile.ts";
-import { extractConversationTweets } from "../src/conversation.ts";
+import { extractConversationTweets, extractReplyPage, type ConversationPage } from "../src/conversation.ts";
 import type { RawBookmark } from "../src/parser.ts";
 import { assembleCapture } from "../../onefile-cli/src/save.ts";
 import { ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
@@ -39,6 +39,70 @@ describe("parseStatusTweetId", () => {
     expect(parseStatusTweetId("https://x.com/danveloper/status/2136163404654186535")).toBe("2136163404654186535");
     expect(parseStatusTweetId("https://x.com/i/web/status/42")).toBe("42");
     expect(parseStatusTweetId("https://x.com/home")).toBeNull();
+  });
+});
+
+function replyPage(ids: readonly string[], cursor?: string, ended = false): unknown {
+  return { data: { threaded_conversation_with_injections_v2: { instructions: [
+    { type: "TimelineAddEntries", entries: [
+      ...ids.map((id) => ({ entryId: `tweet-${id}`, content: { itemContent: { tweet_results: { result: { rest_id: id } } } } })),
+      ...(cursor ? [{ entryId: "cursor-bottom", content: { cursorType: "Bottom", value: cursor } }] : []),
+    ] },
+    ...(ended ? [{ type: "TimelineTerminateTimeline", direction: "Bottom" }] : []),
+  ] } } };
+}
+
+describe("thread replies", () => {
+  const ids = (page: ConversationPage) => page.tweets.map((tweet) => tweet["rest_id"]);
+
+  it("recognizes a payload that belongs to another post", () => {
+    const page = extractConversationTweets(fixtureHtml);
+    expect(includesPost(page, "9000000000000000010")).toBe(true);
+    expect(includesPost(page, "1111111111111111111")).toBe(false);
+  });
+
+  it("follows cursors until X returns no new replies", async () => {
+    const pages: Record<string, unknown> = { a: replyPage(["2", "3"], "b"), b: replyPage(["3"], "c") };
+    const result = await collectReplies(
+      extractReplyPage(replyPage(["1"], "a")),
+      async (cursor) => extractReplyPage(pages[cursor]),
+      10,
+    );
+    expect(ids(result.page)).toEqual(["1", "2", "3"]);
+    expect(result.missingReplies).toBeNull();
+  });
+
+  it("ignores the bottom cursor of a timeline X has ended", () => {
+    expect(extractReplyPage(replyPage(["1"], "a", true)).cursors).toEqual([]);
+  });
+
+  it("keeps what it has and says so when a page fails or the limit is reached", async () => {
+    const first = extractReplyPage(replyPage(["1"], "a"));
+    const failed = await collectReplies(first, async () => { throw new Error("rate limited"); }, 10);
+    expect(ids(failed.page)).toEqual(["1"]);
+    expect(failed.missingReplies).toBe("rate limited");
+    let next = 1;
+    const limited = await collectReplies(first, async () => {
+      next += 1;
+      return extractReplyPage(replyPage([String(next)], `cursor-${next}`));
+    }, 2);
+    expect(ids(limited.page)).toEqual(["1", "2", "3"]);
+    expect(limited.missingReplies).not.toBeNull();
+    const posts = [post("1", {})];
+    expect(buildThreadOnefilePayload(posts, "https://x.com/alice/status/1", 0, true).pageHtml)
+      .toContain("Some replies are missing.");
+    expect(threadHtml(posts)).not.toContain("Some replies are missing.");
+  });
+
+  it("drops posts from other conversations, such as promoted ones", () => {
+    const tweet = (id: string, conversation: string) => ({
+      rest_id: id,
+      legacy: { full_text: id, conversation_id_str: conversation, created_at: "Tue Nov 17 12:00:00 +0000 2026" },
+    });
+    const posts = postsFromConversation(
+      { tweets: [tweet("1", "1"), tweet("2", "1"), tweet("9", "9")], cursors: [] }, "2", "2026-11-17T13:00:00.000Z",
+    );
+    expect(posts.map((entry) => entry.tweet_id)).toEqual(["1", "2"]);
   });
 });
 

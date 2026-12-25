@@ -1,17 +1,11 @@
 import { Effect } from "effect";
-import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
-import { currentUserId, readCredentials } from "./capture.ts";
 import { parseStatusTweetId } from "../../x-archive-core/src/status-url.ts";
-import {
-  conversationFromGraphql,
-  conversationFromHtml,
-  postsFromConversation,
-} from "../../x-archive-core/src/thread-posts.ts";
+import { postsFromConversation } from "../../x-archive-core/src/thread-posts.ts";
 import { buildThreadOnefilePayload } from "../../x-archive-core/src/thread-onefile.ts";
 import { fetchResourceBytes } from "../../onefile-core/src/fetch-resource.ts";
 import { saveTab } from "../../onefile-core/src/workflow.ts";
 import { createArchiveBlobUrl } from "../../extension-onefile/src/offscreen-download.ts";
-import { fetchConversationViaPageReload } from "./thread-conversation-page.ts";
+import { loadConversation } from "./thread-conversation.ts";
 import { notifyXThreadArchive } from "./thread-notify.ts";
 import {
   finishXThreadProgress,
@@ -45,88 +39,7 @@ function loadLoaderSource(): Promise<string> {
   return cachedLoaderSource;
 }
 
-const TWEET_DETAIL_VARIABLES = {
-  focalTweetId: "",
-  with_rux_injections: false,
-  rankingMode: "Relevance",
-  includePromotedContent: true,
-  withCommunity: true,
-  withQuickPromoteEligibilityTweetFields: true,
-  withBirdwatchNotes: true,
-  withVoice: true,
-} as const;
-
 type CaptureStatus = { readonly title: string; readonly badge: string; readonly badgeColor: string };
-
-async function readXSession() {
-  const [userId, csrf] = await Promise.all([
-    currentUserId(),
-    chrome.cookies.get({ url: "https://x.com/", name: "ct0" }),
-  ]);
-  return { userId, csrfToken: csrf?.value ?? null };
-}
-
-async function readPageHtml(tabId: number): Promise<string | null> {
-  try {
-    const [injection] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => document.documentElement.outerHTML,
-    });
-    return typeof injection?.result === "string" ? injection.result : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchConversationGraphql(focalId: string, signal: AbortSignal) {
-  const userId = await currentUserId();
-  if (!userId) throw new XThreadArchiveError("Sign in to X in this browser first.");
-  const credentials = await readCredentials(userId);
-  const data = await Effect.runPromise(
-    graphqlRequest(
-      userId,
-      credentials,
-      "TweetDetail",
-      { ...TWEET_DETAIL_VARIABLES, focalTweetId: focalId },
-      signal,
-      readXSession,
-    ),
-  );
-  return conversationFromGraphql(data);
-}
-
-async function loadConversation(
-  tab: chrome.tabs.Tab,
-  focalId: string,
-  signal: AbortSignal,
-  onPhase: (title: string) => void,
-) {
-  const tabId = tab.id;
-  if (tabId !== undefined) {
-    const html = await readPageHtml(tabId);
-    if (html) {
-      try {
-        return conversationFromHtml(html);
-      } catch {
-        // Fall through when the page has no embedded conversation payload.
-      }
-    }
-  }
-
-  const userId = await currentUserId();
-  const credentials = userId ? await readCredentials(userId) : null;
-  if (userId && credentials?.queryIds["TweetDetail"]) {
-    try {
-      return await fetchConversationGraphql(focalId, signal);
-    } catch (error) {
-      if (!(error instanceof RequestFailure) || error.kind !== "auth") throw error;
-    }
-  }
-
-  if (tabId === undefined) throw new XThreadArchiveError("Open an X status page first.");
-  onPhase("X thread: reloading the post to load replies…");
-  return fetchConversationViaPageReload(tabId, 60_000);
-}
 
 export async function saveXThread(
   tab: chrome.tabs.Tab,
@@ -157,15 +70,16 @@ export async function saveXThread(
 
   try {
     report({ title: "X thread: reading conversation…", badge: "1", badgeColor: "#1d9bf0" });
-    const page = await loadConversation(tab, focalId, controller.signal, (title) => {
-      report({ title, badge: "↻", badgeColor: "#1d9bf0" });
+    const { page, missingReplies } = await loadConversation(tabId, focalId, controller.signal, () => {
+      report({ title: "X thread: reloading the post to load replies…", badge: "↻", badgeColor: "#1d9bf0" });
     });
+    if (missingReplies) console.warn("X thread is missing replies:", missingReplies);
     const observedAt = new Date().toISOString();
     const posts = postsFromConversation(page, focalId, observedAt);
     if (posts.length === 0) throw new XThreadArchiveError("X did not return any posts for this thread.");
     const sourceUrl = tab.url ?? `https://x.com/i/web/status/${focalId}`;
     const capturedAtMs = Date.now();
-    const payload = buildThreadOnefilePayload(posts, sourceUrl, capturedAtMs);
+    const payload = buildThreadOnefilePayload(posts, sourceUrl, capturedAtMs, missingReplies !== null);
     const imageTotal = payload.resources.length;
     report({
       title: imageTotal > 0
@@ -212,24 +126,25 @@ export async function saveXThread(
             console.warn(...args);
           },
           nowMs: () => capturedAtMs,
+          archiveKind: "portable",
         },
         saveTabInFlight,
       ),
     );
 
-    const statusTitle = outcome.degraded
-      ? `X thread saved with ${outcome.missingCount} missing image(s): ${outcome.filename}`
+    const gaps = [
+      ...(missingReplies ? ["some replies"] : []),
+      ...(outcome.degraded ? [`${outcome.missingCount} image(s)`] : []),
+    ].join(" and ");
+    const statusTitle = gaps
+      ? `X thread saved without ${gaps}: ${outcome.filename}`
       : `X thread saved: ${outcome.filename}`;
     finishXThreadProgress(tabId, statusTitle, { filename: outcome.filename });
-    report({
-      title: statusTitle,
-      badge: outcome.degraded ? "!" : "OK",
-      badgeColor: outcome.degraded ? "#c5221f" : "#188038",
-    });
+    report({ title: statusTitle, badge: gaps ? "!" : "OK", badgeColor: gaps ? "#c5221f" : "#188038" });
     await notifyXThreadArchive(
-      outcome.degraded ? "X thread saved with gaps" : "X thread download started",
-      outcome.degraded
-        ? `${outcome.filename} (${outcome.missingCount} image(s) missing). Check Downloads.`
+      gaps ? "X thread saved with gaps" : "X thread download started",
+      gaps
+        ? `${outcome.filename} is missing ${gaps}. Check Downloads.`
         : `${outcome.filename} should appear in your Downloads folder.`,
     );
   } catch (error) {

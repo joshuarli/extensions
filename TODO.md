@@ -1,26 +1,6 @@
 Prefix: EXT
 Next: 64
 
-### EXT-52 · P2 · X thread archive can save a different or partial thread without saying so
-
-- **Area:** X thread archive / capture
-- **Where:** extension-x-archive/src/thread-archive.ts:103-133,167-172; x-archive-core/src/thread-posts.ts:23-45; x-archive-core/src/conversation.ts:123-131,152-157
-- **Problem:** saveXThread prefers the conversation payload embedded in the page HTML and never checks that the requested post is in it. Requesting id 1111111111111111111 against the conversation fixture produced an archive of three other posts labelled with the requested URL. In the browser this needs a payload left in the DOM after moving from one post to another inside X, which is unproven on live X. Separately, both extractors discard timeline cursors, so only the replies in the first response are saved, and the result still says "X thread saved". The archive gives no sign that replies are missing.
-- **Recommendation:** Reject a payload that lacks the focal post and fall through to TweetDetail. Return the remaining cursors from the extractors, then either page through them with a bound or mark the archive and status as partial.
-- **Acceptance:** Tests show that a payload without the focal post is never archived and that a response with a remaining cursor either fetches the next page or yields a result marked partial in both the HTML and the popup.
-- **Fix with:** root-cause
-- **Effort:** M
-
-### EXT-53 · P2 · X thread archive's reload fallback can never succeed and always waits 60 seconds
-
-- **Area:** X thread archive / capture
-- **Where:** extension-x-archive/src/thread-conversation-page.ts:11-35,45-72; extension-x-archive/src/thread-archive.ts:120-133
-- **Problem:** fetchConversationViaPageReload installs a fetch hook in the page and then reloads the tab, which discards the page's window and the hook with it. Nothing reinstalls it, so the poll reads undefined until the timeout. Reproduced in headless Chromium with the real functions: without a reload the hook captured the payload; after a reload the page received TweetDetail but the hook was gone and the payload was undefined. The path runs whenever the page has no embedded payload and no TweetDetail request was captured, which is the normal first use. The user waits a minute and sees a timeout. A second try can work because the worker captured the query during the reload.
-- **Recommendation:** Delete the page hook. After the reload, wait for the suite's webRequest capture to store TweetDetail credentials and then use the existing GraphQL path.
-- **Acceptance:** A browser test with a stub X page and no stored TweetDetail credentials saves the thread on the first click, and thread-conversation-page.ts no longer patches fetch.
-- **Fix with:** root-cause
-- **Effort:** M
-
 ### EXT-54 · P2 · dl chatgpt dedup works once per archive and then always fails
 
 - **Area:** ChatGPT archive / dedup index

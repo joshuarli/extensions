@@ -5,6 +5,7 @@ import {
   currentUserId,
   mergeCapture,
   readCredentials,
+  type Operation,
 } from "./capture.ts";
 
 export const xArchiveRequestFilter: chrome.webRequest.RequestFilter = {
@@ -14,6 +15,16 @@ export const xArchiveRequestFilter: chrome.webRequest.RequestFilter = {
 
 let updateQueue: Promise<void> = Promise.resolve();
 const pendingOperations = new Set<string>();
+
+export function forgetCapturedOperation(userId: string, operation: Operation): Promise<void> {
+  const removal = updateQueue.then(async () => {
+    const credentials = await readCredentials(userId);
+    const { [operation]: _forgotten, ...queryIds } = credentials.queryIds;
+    await chrome.storage.local.set({ [credentialKey(userId)]: { ...credentials, queryIds } });
+  });
+  updateQueue = removal.catch(() => undefined);
+  return removal;
+}
 
 export function handleXArchiveRequest(
   details: chrome.webRequest.OnSendHeadersDetails,

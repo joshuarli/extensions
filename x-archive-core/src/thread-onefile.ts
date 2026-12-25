@@ -7,6 +7,7 @@ export function buildThreadOnefilePayload(
   posts: readonly RawBookmark[],
   sourceUrl: string,
   capturedAtMs: number,
+  missingReplies = false,
 ): CapturePayload {
   const capturedAtIso = new Date(capturedAtMs).toISOString();
   const indexByUrl = new Map<string, number>();
@@ -14,7 +15,7 @@ export function buildThreadOnefilePayload(
     const index = indexByUrl.get(url) ?? indexByUrl.size;
     indexByUrl.set(url, index);
     return `${resourceTokenPrefix}${index}`;
-  });
+  }, missingReplies);
   return {
     pageUrl: sourceUrl,
     title: threadArchiveTitle(posts),

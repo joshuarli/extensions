@@ -8,7 +8,8 @@ needs. The terminal X archive tools own bookmark and profile exports.
 
 Open a post while signed in to X and choose **Download thread** in the
 extension popup. The download is a Onefile archive named
-`X thread — … (timestamp).u.zip.html` that opens offline.
+`X thread — … (timestamp).portable.html`. It opens offline with its pictures by
+double-clicking it.
 
 The page follows the system light or dark setting. Consecutive posts by one
 author are grouped, each time links to the post on X, and a reply whose parent
@@ -18,8 +19,10 @@ saved as its poster with a link to the file on X. The handles that X puts in
 front of a reply are left out of the page, except inside a quoted post. The
 Markdown copy of the thread in `script#x-thread-markdown` keeps them.
 
-If the page payload is incomplete, reload the post once so the extension can
-capture a fresh `TweetDetail` GraphQL request.
+The save reads the conversation from the page, or asks X with the last captured
+`TweetDetail` request. When neither works it reloads the post once to capture a
+new request. It follows up to 20 further pages of replies; if X fails or has
+more, the footer and the status say that some replies are missing.
 
 Rendering lives in `x-archive-core/src/thread-html.ts` and `thread-style.ts`.
 

@@ -1,9 +1,4 @@
-import {
-  extractConversationTweets,
-  extractConversationTweetsFromGraphql,
-  parseContextTweet,
-  type ConversationPage,
-} from "./conversation.ts";
+import { parseContextTweet, type ConversationPage } from "./conversation.ts";
 import { normalizeTweetResult, type RawBookmark } from "./parser.ts";
 
 function parseCreatedMs(raw: unknown): number {
@@ -16,6 +11,54 @@ function parseCreatedMs(raw: unknown): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+export function includesPost(page: ConversationPage, id: string): boolean {
+  return page.tweets.some((tweet) => tweet["rest_id"] === id);
+}
+
+export interface CollectedConversation {
+  readonly page: ConversationPage;
+  readonly missingReplies: string | null;
+}
+
+export async function collectReplies(
+  first: ConversationPage,
+  fetchPage: (cursor: string) => Promise<ConversationPage>,
+  maxPages: number,
+): Promise<CollectedConversation> {
+  const tweets = new Map(first.tweets.map((tweet) => [tweet["rest_id"], tweet]));
+  const queue = [...first.cursors];
+  const seen = new Set(queue);
+  let missingReplies: string | null = null;
+  for (let pages = 0; queue.length > 0; pages++) {
+    if (pages === maxPages) {
+      missingReplies = `stopped after ${maxPages} more pages of replies`;
+      break;
+    }
+    const cursor = queue.shift()!;
+    let page: ConversationPage;
+    try {
+      page = await fetchPage(cursor);
+    } catch (error) {
+      missingReplies = error instanceof Error ? error.message : String(error);
+      break;
+    }
+    const before = tweets.size;
+    for (const tweet of page.tweets) tweets.set(tweet["rest_id"], tweet);
+    if (tweets.size === before) continue;
+    for (const next of page.cursors) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return { page: { tweets: [...tweets.values()], cursors: queue }, missingReplies };
+}
+
+function conversationIdOf(tweet: Record<string, unknown> | undefined): string | null {
+  const id = (tweet?.["legacy"] as Record<string, unknown> | undefined)?.["conversation_id_str"];
+  return typeof id === "string" ? id : null;
+}
+
 export function postsFromConversation(
   page: ConversationPage,
   focalId: string,
@@ -23,7 +66,10 @@ export function postsFromConversation(
 ): RawBookmark[] {
   const conversationId = focalId;
   const byId = new Map<string, RawBookmark>();
+  const focalConversation = conversationIdOf(page.tweets.find((tweet) => tweet["rest_id"] === focalId));
   for (const tweet of page.tweets) {
+    const tweetConversation = conversationIdOf(tweet);
+    if (focalConversation && tweetConversation && tweetConversation !== focalConversation) continue;
     const context = parseContextTweet(tweet, conversationId, observedAt);
     const legacy = normalizeTweetResult(tweet, observedAt, "", null);
     const chosen =
@@ -40,12 +86,4 @@ export function postsFromConversation(
     if (delta !== 0) return delta;
     return BigInt(left.tweet_id) < BigInt(right.tweet_id) ? -1 : 1;
   });
-}
-
-export function conversationFromHtml(html: string): ConversationPage {
-  return extractConversationTweets(html);
-}
-
-export function conversationFromGraphql(body: unknown): ConversationPage {
-  return extractConversationTweetsFromGraphql(body);
 }

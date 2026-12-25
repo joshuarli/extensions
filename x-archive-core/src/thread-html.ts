@@ -201,6 +201,7 @@ export function buildThreadPageHtml(
   sourceUrl: string,
   capturedAtIso: string,
   imageHref: ImageHref,
+  missingReplies: boolean,
 ): string {
   const available = availablePosts(posts);
   const byId = new Map(available.map((post) => [post.tweet_id, post]));
@@ -220,7 +221,7 @@ export function buildThreadPageHtml(
 <main class="thread">
 ${thread}
 </main>
-<footer>${count}, saved <time datetime="${escapeHtml(capturedAtIso)}">${saved}</time>. ${link(sourceUrl, "View on X")}</footer>
+<footer>${count}, saved <time datetime="${escapeHtml(capturedAtIso)}">${saved}</time>.${missingReplies ? " Some replies are missing." : ""} ${link(sourceUrl, "View on X")}</footer>
 <script id="x-thread-markdown" type="text/plain">${escapeScriptText(renderThreadMarkdown(posts))}</script>
 </body>
 </html>`;
