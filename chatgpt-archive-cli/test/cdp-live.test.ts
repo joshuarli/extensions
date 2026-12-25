@@ -121,6 +121,7 @@ beforeAll(async () => {
       "--disable-component-update",
       "--disable-default-apps",
       "--disable-sync",
+      "--use-mock-keychain",
       "--disable-features=Translate,OptimizationHints,MediaRouter",
       "--remote-debugging-port=0",
       `--user-data-dir=${profileDir}`,
