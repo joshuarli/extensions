@@ -102,7 +102,7 @@ beforeAll(async () => {
     profileDir = mkdtempSync(join(tmpdir(), "x-cli-process-"));
     chromiumProcess = spawn(executable, [
       "--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking",
-      "--disable-component-update", "--disable-default-apps", "--disable-sync",
+      "--disable-component-update", "--disable-default-apps", "--disable-sync", "--use-mock-keychain",
       "--remote-debugging-port=0", `--user-data-dir=${profileDir}`, "about:blank",
     ], { stdio: "ignore" });
     const port = await discoverPort(profileDir, chromiumProcess);
