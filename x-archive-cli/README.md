@@ -85,12 +85,11 @@ retained either way.
   `$DL_ROOT/x/<handle>/archive.db`, holding every observed
   post (merged by tweet id), the per-timeline scan state, and the learned
   profile — the resumability state travels with the folder. Bookmarks and
-  likes keep a cumulative filesystem store under
-  `~/.local/state/x-archive/` (`X_ARCHIVE_STATE` overrides), the mirror
-  of the extension's IndexedDB layout.
-  Unreadable files, invalid JSON or UTF-8, and non-array record files stop
-  collection before the existing archive file is replaced. Missing files
-  initialize a new store normally.
+  likes keep cumulative SQLite stores, `bookmarks.db` and `likes.db`, under
+  `~/.local/state/x-archive/stores/<account-id>/`. `X_ARCHIVE_STATE`
+  replaces the `~/.local/state` part. Older `bookmarks.json`, `likes.json`,
+  and `folders.json` files are imported on first open and renamed with a
+  `.migrated` suffix. A malformed one stops the run and changes nothing.
 - **Incremental updates**: a profile scan always starts from the newest
   posts. Once an earlier run completed, each timeline stops fetching after
   the first page whose posts are all already archived, so re-downloading a
@@ -108,7 +107,7 @@ retained either way.
   extension IndexedDB archive still in the browser, by count, so earlier
   extension archives carry over without re-collection. The extension no
   longer writes those databases; fresh installs start from the CLI's own
-  filesystem store. A profile archive is seeded the same way when you run
+  store. A profile archive is seeded the same way when you run
   `x download <handle>`; `x download self` no longer pre-seeds profile
   archives.
 - **Collection**: same pagination, rate-limit handling, cursor
@@ -118,8 +117,8 @@ retained either way.
 - **Media**: fetched over plain HTTPS (photos, best-bitrate MP4s, quoted
   post media included) with the archive's own filenames, skipping files
   already on disk, and verified (HTTP 200, non-text content type, min
-  size) before landing — the same atomics you get from the extension's
-  downloads.
+  size) before landing. `media-index.json` maps each file's SHA-256 to its
+  name, so identical media is hard-linked instead of stored twice.
 
 ## Interrupting a run
 

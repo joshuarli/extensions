@@ -10,7 +10,12 @@ CDP.
 
 ```
 pnpm dl chatgpt download [options]
+pnpm dl chatgpt dedup [--out DIR]
 ```
+
+`download` takes the options below. `dedup` runs offline and builds a
+deduplicated index beside each account's `records.jsonl`, which it never
+changes.
 
 | Option | Meaning |
 | --- | --- |
@@ -64,6 +69,9 @@ Each account archives to a stable `DIR/chatgpt-<account-id>/`:
 - `records.jsonl` — one encoded `ArchivedRecord` per line, append-only.
   Readers keep the newest line per id, so a chat updated since it was saved
   appends a new version rather than rewriting history.
+- `nodes.jsonl`, `versions.jsonl`, and `quarantine.jsonl` — written by `dedup`:
+  unique message nodes keyed by content hash, one line per record version
+  referencing them, and any lines that could not be decoded.
 - `media/` — downloaded media files, one per referenced file id, shared by
   every run.
 - `state.json` — per-scope scan checkpoints (`complete` and pages `scanned`),
