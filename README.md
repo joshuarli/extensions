@@ -1,11 +1,10 @@
 # dl
 
-This repository builds one Chromium Manifest V3 extension with eight features:
+This repository builds one Chromium Manifest V3 extension with seven features:
 
 - **Allow Right-Click** toggles right-click, text selection, copy, paste, and drag support on the current tab.
 - **YouTube Transcript Copier** copies a video's transcript or SRT subtitles and supports a preferred transcript language. See the [YouTube user guide](extension-youtube-transcript/README.md).
-- **X Archive support** passively captures X GraphQL credentials for `x-archive-cli`; it has no user interface. See the [support guide](extension-x-archive/README.md).
-- **X thread archive** saves the open X post and its thread as an offline-openable Onefile archive. See the [X thread archive guide](extension-x-thread-archive/README.md).
+- **X Archive** saves the open X post and its thread as an offline-openable Onefile archive, and captures X GraphQL credentials for `x-archive-cli`. See the [X Archive guide](extension-x-archive/README.md).
 - **Onefile** saves the active tab as an offline-openable universal self-extracting ZIP (`.u.zip.html`). See the [Onefile guide](extension-onefile/README.md).
 - **Hacker News Archive** saves the complete public discussion as standalone HTML with embedded structured JSON. See the [archive guide](extension-hackernews-archive/README.md).
 - **ChatGPT Organizer** reviews, marks and bulk-organizes ChatGPT conversations with a resumable queue and a backup before deletion. See the [ChatGPT Organizer guide](extension-chatgpt/README.md).

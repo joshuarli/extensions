@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { expect, test } from "vitest";
 import { decodeSuiteResponse, SuiteResponseSchema } from "../src/message-contract.ts";
-import { readXThreadProgress, startXThreadProgress } from "../../extension-x-thread-archive/src/progress.ts";
+import { readXThreadProgress, startXThreadProgress } from "../../extension-x-archive/src/thread-progress.ts";
 
 test("undefined suite responses surface as a clear message", () => {
   expect(() => decodeSuiteResponse(undefined)).toThrow(/did not answer/iu);

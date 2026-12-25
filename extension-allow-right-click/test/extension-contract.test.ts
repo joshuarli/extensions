@@ -14,7 +14,6 @@ test("composes a manifest fragment from every extension package", () => {
     "extension-onefile",
     "extension-tansu",
     "extension-x-archive",
-    "extension-x-thread-archive",
     "extension-youtube-transcript",
   ]);
   expect(featureManifests).toHaveLength(packages.length);
@@ -50,9 +49,9 @@ test("composes one manifest from the feature fragments", () => {
     "https://youtube.com/*",
     "https://youtu.be/*",
     "https://x.com/*",
+    "https://pbs.twimg.com/*",
     "https://chatgpt.com/*",
     "https://hacker-news.firebaseio.com/*",
-    "https://pbs.twimg.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*",
   ]);

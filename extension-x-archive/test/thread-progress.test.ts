@@ -5,7 +5,7 @@ import {
   readXThreadProgress,
   startXThreadProgress,
   updateXThreadProgress,
-} from "../src/progress.ts";
+} from "../src/thread-progress.ts";
 
 describe("x thread progress", () => {
   it("tracks phases until finished", () => {

@@ -1,4 +1,4 @@
 export const xArchiveManifest = {
-  permissions: ["cookies", "storage", "webRequest"],
-  host_permissions: ["https://x.com/*"],
+  permissions: ["activeTab", "scripting", "downloads", "offscreen", "notifications", "cookies", "storage", "webRequest"],
+  host_permissions: ["https://x.com/*", "https://pbs.twimg.com/*"],
 } as const;

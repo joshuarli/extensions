@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
-import { currentUserId, readCredentials } from "../../extension-x-archive/src/capture.ts";
+import { currentUserId, readCredentials } from "./capture.ts";
 import { parseStatusTweetId } from "../../x-archive-core/src/status-url.ts";
 import {
   conversationFromGraphql,
@@ -11,14 +11,14 @@ import { buildThreadOnefilePayload } from "../../x-archive-core/src/thread-onefi
 import { fetchResourceBytes } from "../../onefile-core/src/fetch-resource.ts";
 import { saveTab } from "../../onefile-core/src/workflow.ts";
 import { createArchiveBlobUrl } from "../../extension-onefile/src/offscreen-download.ts";
-import { fetchConversationViaPageReload } from "./conversation-page.ts";
-import { notifyXThreadArchive } from "./notify.ts";
+import { fetchConversationViaPageReload } from "./thread-conversation-page.ts";
+import { notifyXThreadArchive } from "./thread-notify.ts";
 import {
   finishXThreadProgress,
   formatOnefileProgressTitle,
   startXThreadProgress,
   updateXThreadProgress,
-} from "./progress.ts";
+} from "./thread-progress.ts";
 
 export class XThreadArchiveError extends Error {
   constructor(message: string) {

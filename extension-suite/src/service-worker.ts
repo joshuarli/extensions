@@ -2,7 +2,7 @@ import { createAllowRightClickBackground } from "../../extension-allow-right-cli
 import { createChatgptApi, isApiRequest } from "../../extension-chatgpt/src/background-api.ts";
 import { isChatgptMessage, openChatgptDashboard } from "../../extension-chatgpt/src/background.ts";
 import { saveHackerNewsThread } from "../../extension-hackernews-archive/src/background.ts";
-import { saveXThread } from "../../extension-x-thread-archive/src/background.ts";
+import { saveXThread } from "../../extension-x-archive/src/thread-archive.ts";
 import { createOnefileBackground } from "../../extension-onefile/src/background.ts";
 import {
   clearYouTubeTranscriptCaches,
@@ -21,7 +21,7 @@ import {
   type SuiteRequest,
   type SuiteResponse,
 } from "./message-contract.ts";
-import { readXThreadProgress, startXThreadProgress } from "../../extension-x-thread-archive/src/progress.ts";
+import { readXThreadProgress, startXThreadProgress } from "../../extension-x-archive/src/thread-progress.ts";
 
 const chatgptApi = createChatgptApi();
 const tansu = createTansuBackground();

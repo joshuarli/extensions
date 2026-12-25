@@ -1,10 +1,29 @@
-# X Archive support
+# X Archive
 
-This package is no longer a user-facing archive feature. It supplies the one
-capability `x-archive-cli` still needs from the installed extension: passive
-capture of X's private GraphQL configuration from normal x.com browsing.
+This package holds everything the suite does on [x.com](https://x.com): saving
+the open thread, and capturing the GraphQL credentials that `x-archive-cli`
+needs. The terminal X archive tools own bookmark and profile exports.
 
-## What the extension still does
+## Save a thread
+
+Open a post while signed in to X and choose **Download thread** in the
+extension popup. The download is a Onefile archive named
+`X thread — … (timestamp).u.zip.html` that opens offline.
+
+The page follows the system light or dark setting. Consecutive posts by one
+author are grouped, each time links to the post on X, and a reply whose parent
+is not the post above it links to that parent. Times use the time zone of the
+browser that saved the thread. Pictures and avatars are bundled; a video is
+saved as its poster with a link to the file on X. The handles that X puts in
+front of a reply are left out of the page, except inside a quoted post. The
+Markdown copy of the thread in `script#x-thread-markdown` keeps them.
+
+If the page payload is incomplete, reload the post once so the extension can
+capture a fresh `TweetDetail` GraphQL request.
+
+Rendering lives in `x-archive-core/src/thread-html.ts` and `thread-style.ts`.
+
+## Credential capture
 
 The suite service worker observes `https://x.com/i/api/graphql/*` request
 headers from x.com pages and stores the current query IDs, feature flags,
@@ -18,16 +37,6 @@ export.
 CDP to authenticate its own GraphQL calls (see `x-archive-cli/src/deps.ts`).
 It reads cookies itself over CDP and keeps a 30-day credential cache when no
 extension or signed-in browser is available.
-
-`archive.html` rendering lives in `x-archive-core/src/render.ts` and is shared
-with the CLI; no Python renderer is needed.
-
-## What was removed
-
-The popup and options UI, context menus, toolbar badge, run-state tracking,
-and the `x-bookmarks/run` suite message are gone. So are the collection engine,
-IndexedDB archive adapters, downloads, and the extension's own DNR header
-rules — the CLI collects, stores, and exports entirely on its own.
 
 Archives previously collected into the extension's IndexedDB are still read
 by the CLI's legacy seeding path (`x-archive-cli/src/seed.ts`); the extension
