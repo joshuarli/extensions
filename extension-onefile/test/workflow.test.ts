@@ -250,6 +250,20 @@ describe("saveTab", () => {
     ]);
   });
 
+  it("resolves every token when a page has more than ten resources", async () => {
+    const indexes = Array.from({ length: 12 }, (_, index) => index);
+    const deps = stubDeps({
+      executeCapture: async () => ({
+        ...payload(),
+        pageHtml: indexes.map((index) => `<img src="onefile-resource-${index}">`).join(""),
+        resources: indexes.map((index) => ({ url: `https://example.com/${index}.png`, kind: "image" as const })),
+      }),
+    });
+    await Effect.runPromise(saveTab({ id: 13 }, deps, new Map()));
+    const html = await deps.downloads.at(0)?.blob.text() ?? "";
+    for (const index of indexes) expect(html).toContain(`src="resources/${index}.png"`);
+  });
+
   it("downloads archives above the old data-url cap through the blob transport", async () => {
     const deps = stubDeps({
       fetchResource: async () => ({ data: new Uint8Array(2_000_000), mime: "image/png" }),

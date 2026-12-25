@@ -139,9 +139,9 @@ export function saveTab(
         unresolved: { url: string; reason: string }[] = [...payload.unresolved];
       for (const outcome of fetched) {
         const isScript = outcome.kind === "script",
-          token = `${resourceTokenPrefix}${outcome.index}`;
+          token = new RegExp(`${resourceTokenPrefix}${outcome.index}(?!\\d)`, "gu");
         if (!outcome.fetched) {
-          if (!isScript) pageHtml = pageHtml.replaceAll(token, missingResourceToken);
+          if (!isScript) pageHtml = pageHtml.replace(token, missingResourceToken);
           const reason = outcome.value instanceof Error ? outcome.value.message : String(outcome.value);
           unresolved.push({ url: outcome.url, reason });
           continue;
@@ -156,7 +156,7 @@ export function saveTab(
           continue;
         }
         const name = resourceEntryName(outcome.index, outcome.url, outcome.value.mime);
-        pageHtml = pageHtml.replaceAll(token, name);
+        pageHtml = pageHtml.replace(token, () => name);
         zipResources.push({ name, mime: outcome.value.mime, data: outcome.value.data });
       }
 
