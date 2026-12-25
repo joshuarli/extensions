@@ -59,20 +59,20 @@ function dieBySignal(interrupt: InterruptController): Promise<never> {
   return new Promise<never>(() => {});
 }
 
-async function run(options: Options, signal: AbortSignal): Promise<boolean> {
+export async function run(options: Options, signal: AbortSignal, connect: typeof connectLetterboxd = connectLetterboxd): Promise<boolean> {
   if (signal.aborted) throw new DOMException("Stopped", "AbortError");
   const root = resolve(options.outRoot);
   mkdirSync(root, { recursive: true });
   const path = archiveDatabasePath(root);
   const unlock = lockArchiveFile(path + ".lock");
   try {
-    return await runArchive(path, options, signal);
+    return await runArchive(path, options, signal, connect);
   } finally {
     unlock();
   }
 }
 
-async function runArchive(path: string, options: Options, signal: AbortSignal): Promise<boolean> {
+async function runArchive(path: string, options: Options, signal: AbortSignal, connect: typeof connectLetterboxd): Promise<boolean> {
   const store = openArchiveStore(path);
   try {
     let added = 0;
@@ -88,7 +88,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
     };
     const cdpUrl = options.cdpUrl ?? (process.env["LETTERBOXD_CDP_URL"] || undefined)
       ?? await ensureProfileBrowser({ profileDir: browserProfileDir("letterboxd"), signal, onStatus });
-    const client = await connectLetterboxd({
+    const client = await connect({
       cdpUrl,
       signal,
       pageDelayMs: options.pauseMs,
@@ -98,7 +98,7 @@ async function runArchive(path: string, options: Options, signal: AbortSignal): 
       onStatus,
       onScanPageComplete: (year, pageNumber, lastEntryHref) => {
         flush();
-        store.saveScanPosition(year, pageNumber, lastEntryHref);
+        if (options.all) store.saveScanPosition(year, pageNumber, lastEntryHref);
       },
     });
     let rotate = false;

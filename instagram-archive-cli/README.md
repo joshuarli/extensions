@@ -30,7 +30,9 @@ once in that browser. No cookies, tokens, or headers are written to disk.
 
 To archive a profile's Saved tab, pass the profile with `--saved`:
 `pnpm dl ig update --saved @example_saved_profile`. Without a target, `--saved` uses
-the signed-in account's own saved posts.
+the signed-in account's own saved posts, stored as `@account-saved`. If Instagram
+shows another page instead of a Saved tab, the job parks and nothing is recorded.
+`update` without a target rescans every stored collection, whatever its kind.
 
 To archive the posts where a profile was tagged, pass it with `--tagged`:
 `pnpm dl ig update --tagged @example_tagged_profile`. Tagged posts live in their own

@@ -26,10 +26,22 @@ export function prepareMediaDirectory(fs: ArchiveFs, dir: string, mediaDir: stri
   return destination;
 }
 
-export function collectionKey(target: string, kind: CollectionKind): { key: string; kind: CollectionKind; username: string | null } {
-  const username = target.startsWith("@") ? target.slice(1) : target;
-  if (kind === "saved") return { key: (username === "" ? "account" : username) + SAVED_SUFFIX, kind, username: username === "" ? null : username };
+export type CollectionTarget =
+  | { readonly key: string; readonly kind: "saved"; readonly username: string | null }
+  | { readonly key: string; readonly kind: "profile" | "tagged"; readonly username: string };
+
+const SIGNED_IN_SAVED_KEY = "account" + SAVED_SUFFIX;
+
+export function collectionTarget(target: string | null, kind: CollectionKind): CollectionTarget {
+  const username = target?.replace(/^@/u, "") ?? "";
+  if (kind === "saved") {
+    return username === "" ? { key: SIGNED_IN_SAVED_KEY, kind, username: null } : { key: username + SAVED_SUFFIX, kind, username };
+  }
   if (username === "") throw new Error("A profile target is required; use @username.");
-  if (kind === "tagged") return { key: username + TAGGED_SUFFIX, kind, username };
-  return { key: username, kind, username };
+  return { key: kind === "tagged" ? username + TAGGED_SUFFIX : username, kind, username };
+}
+
+export function storedTarget(key: string, kind: CollectionKind): CollectionTarget {
+  if (kind === "saved") return { key, kind, username: key === SIGNED_IN_SAVED_KEY ? null : key.slice(0, -SAVED_SUFFIX.length) };
+  return { key, kind, username: kind === "tagged" ? key.slice(0, -TAGGED_SUFFIX.length) : key };
 }

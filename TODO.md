@@ -1,24 +1,5 @@
 Prefix: EXT
 Next: 64
-### EXT-50 · P1 · A Letterboxd month scan makes a later --all crawl skip the start of that year and mark it complete
-
-- **Area:** Letterboxd archive / crawl state
-- **Where:** letterboxd-archive-cli/src/main.ts:99-125,155; letterboxd-archive-cli/src/sqlite-store.ts:194,1107; letterboxd-client-core/src/client.ts:399-405,456-465,498-500
-- **Problem:** scan_positions is keyed by year only, and month scans write to it through the same onScanPageComplete callback as year scans but never clear it. A later films --all resumes that year from the month scan's last page. The alignment check passes because both scans read the same release-index URL. Films on earlier pages that the month scan read but did not save are never fetched, and the year is then recorded complete, so every later --all skips it. A December scan leaves almost the whole year missing. Proven against the real store and URL builder: after a month scan ending on page 7, scanPosition(2025) returned page 7, the alignment check held, and completedYears then included 2025. The browser page loop was read, not run.
-- **Recommendation:** Write and read scan positions only for year crawls. Ignore a stored position for a year that has month rows in scans and no completed year row, because its origin is unknown. Before trusting an existing archive, list years that have both month > 0 and month = 0 rows in scans and recrawl them.
-- **Acceptance:** A test runs a multi-page month scan and then an --all scan of the same year, and sees the year scan start at page 1 and save the films the month scan passed over.
-- **Fix with:** root-cause
-- **Effort:** S
-
-### EXT-51 · P1 · dl ig --saved without a username archives nothing and reports success, and a bare dl ig update stops at the first saved or tagged collection
-
-- **Area:** Instagram archive / targets
-- **Where:** instagram-archive-cli/src/main.ts:22-27,107-140; instagram-archive-cli/src/store.ts:31-37; instagram-archive-cli/src/scan.ts:46-69; instagram-client-core/src/client.ts:267-270; instagram-archive-cli/README.md:41-43
-- **Problem:** targetsFor returns the placeholder "account" for --saved with no target, and collectionKey treats it as a username. The client then opens /account/saved/all-posts/, a stranger's page, instead of the signed-in account's Saved tab. An empty page counts as success, so the scan records 0 posts, sets complete and exits 0. Separately, get and update with no target take every key from the database but apply the profile kind to all of them, so account-saved or alice-tagged throws "Collection kind mismatch" and the remaining collections are never updated. Both were reproduced with the real scanTarget and an in-memory ArchiveDb: the Saved lookup received username "account", and a bare update threw for account-saved and bob-tagged. The CLI tests always pass an explicit target.
-- **Recommendation:** Return typed targets (key, kind, username or null) from targetsFor. Use null for the signed-in account's Saved tab and the stored kind for collections read from the database. Fail a saved scan that finds no posts and no Saved page marker instead of marking it complete.
-- **Acceptance:** Tests show that --saved with no target asks the client for username null, that a bare update over a profile, a saved and a tagged collection processes all three, and that an unrecognized empty Saved page exits non-zero.
-- **Fix with:** make-invalid-states-unrepresentable
-- **Effort:** S
 
 ### EXT-52 · P2 · X thread archive can save a different or partial thread without saying so
 

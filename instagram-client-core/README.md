@@ -37,7 +37,9 @@ from `expectedAccountId`. No cookie value is written to disk or logged.
 
 `savedShortcodes(signal, username)` reads `/<username>/saved/all-posts/` when a
 profile is given (otherwise the signed-in account's Saved tab) and accumulates
-shortcodes while scrolling until no new ones appear.
+shortcodes while scrolling until no new ones appear. It fails as `unrecognized`
+when Instagram leaves the Saved tab, or when the page has no posts and no
+"Saved" text, so a page in another language must contain at least one post.
 | `maxRetries`, `retryBaseMs` | Retry budget for transport failures (default 3 and 500 ms). |
 
 `mediaBytes(url, signal, maxBytes)` streams the body and throws `MediaTooLarge`

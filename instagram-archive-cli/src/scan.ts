@@ -1,18 +1,16 @@
 import {
   parseTaggedPage,
   parseTimelinePage,
-  type CollectionKind,
   type Post,
 } from "../../instagram-archive-core/src/index.ts";
 import type { InstagramClient } from "../../instagram-client-core/src/index.ts";
 import { InstagramRequestFailure } from "../../instagram-client-core/src/index.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveDb } from "./archive-db.ts";
-import { collectionKey } from "./store.ts";
+import type { CollectionTarget } from "./store.ts";
 
 export interface ScanInput {
-  readonly target: string;
-  readonly kind: CollectionKind;
+  readonly target: CollectionTarget;
   readonly limit: number | null;
 }
 
@@ -32,19 +30,14 @@ export interface ScanSummary {
   readonly complete: boolean;
 }
 
-export function scanTarget(input: ScanInput, deps: ScanDeps, onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void): Promise<ScanSummary> {
-  const { key, kind, username } = collectionKey(input.target, input.kind);
-  return runScan(input, deps, { key, kind, username }, onPark);
-}
-
-async function runScan(
+export async function scanTarget(
   input: ScanInput,
   deps: ScanDeps,
-  target: { key: string; kind: "profile" | "saved" | "tagged"; username: string | null },
   onPark: (failure: InstagramRequestFailure, key: string, last: string | null) => void,
 ): Promise<ScanSummary> {
   const { client, db, reporter, signal, pause } = deps;
-  const { key, kind, username } = target;
+  const { target } = input;
+  const { key, kind } = target;
   const state = db.requireKind(key, kind);
   const known = new Set(db.postShortcodes(key));
   let written = 0;
@@ -56,10 +49,10 @@ async function runScan(
   }
 
   try {
-    if (kind === "saved") {
+    if (target.kind === "saved") {
       if (signal.aborted) throw new InstagramRequestFailure("stopped", "Stopped by user.", "saved");
       reporter.update({ phase: "list saved", done: 0, total: 0 });
-      const codes = await client.savedShortcodes(signal, username);
+      const codes = await client.savedShortcodes(signal, target.username);
       const posts: Post[] = [];
       for (const shortcode of codes) {
         if (known.has(shortcode)) continue;
@@ -77,8 +70,8 @@ async function runScan(
       commit(posts, null, true);
     } else {
       const session = kind === "tagged"
-        ? await client.openTaggedProfile(target.username ?? key, signal)
-        : await client.openProfile(target.username ?? key, signal);
+        ? await client.openTaggedProfile(target.username, signal)
+        : await client.openProfile(target.username, signal);
       const readPage = (cursor: string | null) => kind === "tagged"
         ? client.taggedPage(session, cursor, signal)
         : client.profilePage(session, cursor, signal);

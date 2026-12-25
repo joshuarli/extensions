@@ -16,16 +16,9 @@ import { assertRunnable, clearJob, parkJob } from "./job.ts";
 import { inspectArchive } from "./info.ts";
 import { listFollowing } from "./following.ts";
 import { scanTarget } from "./scan.ts";
-import { collectionKey } from "./store.ts";
+import { targetsFor } from "./targets.ts";
 
 const INTERRUPT_MESSAGE = "Stopping after the current post or media file. Saved data is kept; re-running resumes. Ctrl-C again to force exit.";
-
-function targetsFor(options: CommandOptions, db: ArchiveDb): readonly string[] {
-  if (options.targets.length > 0) return options.targets;
-  if (options.collection === "saved") return ["account"];
-  if (options.collection === "tagged") return [];
-  return db.listCollections();
-}
 
 async function run(options: CommandOptions, signal: AbortSignal): Promise<number> {
   const fs = createArchiveFs();
@@ -122,17 +115,15 @@ async function runArchive(
       if (options.command === "scan" || options.command === "update") {
         const summary = await scanTarget({
           target,
-          kind: options.collection,
           limit: options.limit,
         }, { client, db, reporter, now, signal, pause }, onPark);
         written += summary.written;
       }
       if (options.command === "get" || options.command === "update") {
-        const { key, kind } = collectionKey(target, options.collection);
         const summary = await getTarget({
           outRoot: options.outRoot,
-          key,
-          kind,
+          key: target.key,
+          kind: target.kind,
           mediaDir: options.mediaDir,
           limit: options.limit,
           maxMediaBytes: options.maxMediaBytes,

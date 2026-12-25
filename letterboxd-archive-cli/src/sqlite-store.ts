@@ -725,6 +725,25 @@ function schemaInvariantsHold(database: DatabaseSync): boolean {
   }
 }
 
+function discardMonthScanPositions(database: DatabaseSync): void {
+  if (database.prepare("SELECT 1 FROM meta WHERE key = 'scan_positions_scope'").get() !== undefined) return;
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.exec(`
+      DELETE FROM scans WHERE month = 0 AND EXISTS (
+        SELECT 1 FROM scans AS month_scan
+        WHERE month_scan.year = scans.year AND month_scan.month > 0 AND month_scan.finished_at <= scans.finished_at
+      );
+      DELETE FROM scan_positions WHERE year NOT IN (SELECT year FROM scans WHERE month = 0);
+      INSERT INTO meta (key, value) VALUES ('scan_positions_scope', 'year');
+    `);
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function openArchiveStore(path: string): ArchiveStore {
   const database = new DatabaseSync(path);
   database.exec("PRAGMA journal_mode = WAL");
@@ -772,6 +791,7 @@ export function openArchiveStore(path: string): ArchiveStore {
       database.exec(SCHEMA);
     }
   }
+  discardMonthScanPositions(database);
 
   const caches = new Map<string, BoundedCache>();
   const cacheFor = (table: string): BoundedCache => {
