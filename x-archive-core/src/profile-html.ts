@@ -183,7 +183,7 @@ function profileHeaderHtml(
     ? month(first) === month(last) ? ` from ${month(first)}` : ` from ${month(first)} to ${month(last)}` : "";
   const absent = (profile.posts_count ?? 0) - own.length;
   const gap = absent > 0
-    ? ` X counts ${plural(own.length + absent)} on this account, so ${absent.toLocaleString("en-US")} are not in this file.` : "";
+    ? ` X counts ${plural(own.length + absent)} on this account, so ${absent === 1 ? "1 is" : `${absent.toLocaleString("en-US")} are`} not in this file.` : "";
   const saved = new Date(capturedAtIso).toLocaleDateString("en-US", { dateStyle: "long" });
   return `<header class="profile">${avatar}<div>
 <h1>${escapeHtml(name)}</h1>
@@ -246,8 +246,9 @@ ${profileHeaderHtml(snapshot, own, years, imageSource)}
   const urls = [...imageIndexes.keys()];
   const loading: Promise<string>[] = [];
   for (const [index, url] of urls.entries()) {
+    const oldest = loading.length === IMAGES_IN_FLIGHT ? loading.shift() : undefined;
+    if (oldest) yield await oldest;
     loading.push(imageElementHtml(url, index, readImage));
-    if (loading.length === IMAGES_IN_FLIGHT) yield (await loading.shift())!;
   }
   for (const element of loading) yield await element;
   yield `<script>${IMAGE_LOADER}</script>

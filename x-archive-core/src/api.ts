@@ -25,7 +25,7 @@ async function readGraphqlError(response: Response): Promise<string | null> {
 const FailureKindSchema = Schema.Literals(["auth", "rate_limit", "query", "network", "response", "stopped"]);
 
 const DEFAULT_FIELD_TOGGLES = '{"withPayments":false,"withArticlePlainText":false}';
-const GRAPHQL_FIELD_TOGGLES = ["UserOriginalsTimeline", "UserRepliesTimeline", "UserByScreenName", "UserByRestId"] as const;
+const GRAPHQL_FIELD_TOGGLES = ["UserOriginalsTimeline", "UserRepliesTimeline", "UserRepostsTimeline", "UserByScreenName", "UserByRestId"] as const;
 
 type FailureKind = Schema.Schema.Type<typeof FailureKindSchema>;
 

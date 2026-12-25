@@ -84,7 +84,12 @@ describe("collectProfile", () => {
   } } } };
   const emptyTimeline = { data: { user: { result: { __typename: "User", timeline: { timeline: { instructions: [] } } } } } };
 
-  async function collectWith(respond: (operation: string) => unknown): Promise<ProfileScanState> {
+  const everyTab = { UserByScreenName: "a", UserOriginalsTimeline: "b", UserRepliesTimeline: "c", UserRepostsTimeline: "d" };
+
+  async function collectWith(
+    respond: (operation: string) => unknown,
+    queryIds: Record<string, string> = everyTab,
+  ): Promise<ProfileScanState> {
     const originalFetch = globalThis.fetch;
     (globalThis as Record<string, unknown>)["fetch"] = async (input: string | URL | Request) =>
       new Response(JSON.stringify(respond(new URL(String(input)).pathname.split("/").at(-1) ?? "")), { status: 200 });
@@ -95,7 +100,7 @@ describe("collectProfile", () => {
         deps: {
           credentials: async () => ({
             authorization: "Bearer token",
-            queryIds: { UserByScreenName: "a", UserOriginalsTimeline: "b", UserRepliesTimeline: "c" },
+            queryIds,
             features: {},
           }),
           session: async () => ({ userId: "123", csrfToken: "csrf" }),
@@ -117,6 +122,18 @@ describe("collectProfile", () => {
       user_id: "7", screen_name: "alice", name: "Alice", description: "Bio", followers_count: 12, posts_count: 3400,
       profile_image_url: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
     } });
+  });
+
+  it("reads every captured tab and names the ones that are missing", async () => {
+    const requested: string[] = [];
+    const respond = (operation: string) => {
+      requested.push(operation);
+      return operation === "UserByScreenName" ? lookup : emptyTimeline;
+    };
+    await collectWith(respond);
+    expect(requested).toEqual(["UserByScreenName", "UserOriginalsTimeline", "UserRepliesTimeline", "UserRepostsTimeline"]);
+    const { UserRepostsTimeline: _reposts, ...withoutReposts } = everyTab;
+    expect(await collectWith(respond, withoutReposts)).toMatchObject({ reason: "complete_without_reposts" });
   });
 
   it("still collects the posts when X does not describe the profile", async () => {

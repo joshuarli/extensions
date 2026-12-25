@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { graphqlRequest, RequestFailure } from "./api.ts";
 import {
+  PROFILE_TABS,
   type Credentials,
   type ProfileTarget,
   type Operation,
@@ -414,6 +415,7 @@ export function profileTimelineVariables(operation: ProfileOperation, targetUser
         ...paged,
       };
     case "UserRepliesTimeline":
+    case "UserRepostsTimeline":
       return {
         userId: targetUserId,
         count: 20,
@@ -516,11 +518,9 @@ export async function collectProfile(
   }
   const targetUserId = target.targetUserId!;
   const credentials = await options.deps.credentials(userId);
-  const originals = credentials.queryIds["UserOriginalsTimeline"] ? "UserOriginalsTimeline" as const : null;
-  const replies = credentials.queryIds["UserRepliesTimeline"] ? "UserRepliesTimeline" as const : null;
-  const renamed = [originals, replies].filter((operation): operation is "UserOriginalsTimeline" | "UserRepliesTimeline" => operation !== null);
-  const operations: ProfileOperation[] = renamed.length
-    ? renamed
+  const tabs = PROFILE_TABS.filter(({ operation }) => credentials.queryIds[operation]);
+  const operations: ProfileOperation[] = tabs.length
+    ? tabs.map(({ operation }) => operation)
     : credentials.queryIds["UserTweetsAndReplies"]
       ? ["UserTweetsAndReplies"]
       : credentials.queryIds["UserTweets"] ? ["UserTweets"] : [];
@@ -575,13 +575,10 @@ export async function collectProfile(
   try {
     if (!operations.length) {
       throw new RequestFailure("query",
-        "No profile timeline request captured. Reload the profile on x.com (Posts and Replies tabs), then try again.");
+        "No profile timeline request captured. Reload the profile on x.com (Posts, Replies and Reposts tabs), then try again.");
     }
     stopped(signal);
-    const two = operations.length === 2;
-    report(two
-      ? "Scanning profile posts and replies. Existing saved posts are retained."
-      : "Scanning profile timeline. Existing saved posts are retained.");
+    report("Scanning profile " + (tabs.map(({ contents }) => contents).join(", ") || "timeline") + ". Existing saved posts are retained.");
     let cumulativePosts = 0;
     let cumulativePages = 0;
     let mergedProfile: ProfileScanProfile | null = null;
@@ -626,19 +623,14 @@ export async function collectProfile(
     }
     state.posts = "complete";
     const allStoppedEarly = operations.length > 0 && stoppedOperations === operations.length;
-    state.reason = allStoppedEarly ? "up_to_date"
-      : operations.length === 2 ? "complete"
-      : operations[0] === "UserOriginalsTimeline" ? "complete_without_replies"
-      : operations[0] === "UserRepliesTimeline" ? "complete_without_posts"
-      : operations[0] === "UserTweetsAndReplies" ? "complete"
-      : "complete_without_replies";
+    const absent = tabs.length
+      ? PROFILE_TABS.filter((tab) => !tabs.includes(tab)).map(({ contents }) => contents)
+      : operations.includes("UserTweets") ? ["replies"] : [];
+    state.reason = absent.length ? "complete_without_" + absent.join("_and_")
+      : allStoppedEarly ? "up_to_date" : "complete";
     if (allStoppedEarly) report("Profile is up to date. Re-running after new activity fetches only the new posts.");
-    if (!operations.includes("UserRepliesTimeline") && !operations.includes("UserTweetsAndReplies")) {
-      report("Only the Posts tab was captured. Open the Replies tab on x.com, then collect again to include replies.");
-    }
-    if (!operations.includes("UserOriginalsTimeline") && !operations.includes("UserTweetsAndReplies")
-        && !operations.includes("UserTweets")) {
-      report("Only the Replies tab was captured. Open the Posts tab on x.com, then collect again to include posts.");
+    if (absent.length) {
+      report("X's " + absent.join(" and ") + " requests were never captured. Open those tabs of the profile on x.com, then collect again to include them.");
     }
     await persist();
     report("Profile collection complete. Run `x download <handle>` to export JSON and media.");

@@ -4,9 +4,12 @@ const HOME_OPERATIONS = ["HomeTimeline", "HomeLatestTimeline"] as const;
 export const SOCIAL_OPERATIONS = ["Following", "Followers"] as const;
 export const BOOKMARK_OPERATIONS = ["Bookmarks", "BookmarkFoldersSlice", "BookmarkFolderTimeline"] as const;
 export const LIKES_OPERATIONS = ["Likes"] as const;
-export const PROFILE_OPERATIONS = ["UserTweets", "UserTweetsAndReplies", "UserOriginalsTimeline", "UserRepliesTimeline"] as const;
-export const PROFILE_POST_OPERATIONS = ["UserOriginalsTimeline", "UserTweets", "UserTweetsAndReplies"] as const;
-export const PROFILE_REPLY_OPERATIONS = ["UserRepliesTimeline", "UserTweetsAndReplies"] as const;
+export const PROFILE_OPERATIONS = ["UserTweets", "UserTweetsAndReplies", "UserOriginalsTimeline", "UserRepliesTimeline", "UserRepostsTimeline"] as const;
+export const PROFILE_TABS = [
+  { path: "", contents: "posts", operation: "UserOriginalsTimeline" },
+  { path: "/with_replies", contents: "replies", operation: "UserRepliesTimeline" },
+  { path: "/reposts", contents: "reposts", operation: "UserRepostsTimeline" },
+] as const;
 const LOOKUP_OPERATIONS = ["UserByScreenName"] as const;
 const CONVERSATION_OPERATIONS = ["TweetDetail"] as const;
 const OPERATIONS = [
@@ -221,7 +224,7 @@ const RESERVED_X_PATHS = new Set([
 ]);
 
 const PROFILE_SUBPATHS = new Set([
-  "with_replies", "media", "likes", "highlights", "followers", "following", "affiliates",
+  "with_replies", "reposts", "media", "articles", "likes", "highlights", "followers", "following", "affiliates",
 ]);
 
 export function parseProfileScreenName(url: string): string | null {

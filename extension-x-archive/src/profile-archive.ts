@@ -6,8 +6,7 @@ import { pictureUrl, profilePageHtml, type ReadImage } from "../../x-archive-cor
 import type { ProfileScanState } from "../../x-archive-core/src/storage.ts";
 import { forgetCapturedOperation } from "./background.ts";
 import {
-  PROFILE_POST_OPERATIONS,
-  PROFILE_REPLY_OPERATIONS,
+  PROFILE_TABS,
   currentUserId,
   parseProfileScreenName,
   readCredentials,
@@ -20,9 +19,7 @@ import { notifyDownload } from "./notify.ts";
 
 const CAPTURE_TIMEOUT_MS = 45_000;
 const POLL_INTERVAL_MS = 400;
-const NEEDED_OPERATIONS: readonly (readonly Operation[])[] = [
-  ["UserByScreenName"], PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS,
-];
+const NEEDED_OPERATIONS: readonly Operation[] = ["UserByScreenName", ...PROFILE_TABS.map(({ operation }) => operation)];
 
 type Status = { readonly title: string; readonly badge: string; readonly badgeColor: string };
 
@@ -42,22 +39,23 @@ export function stopXProfile(screenName: string): void {
 }
 
 async function captureRequests(userId: string, screenName: string, signal: AbortSignal): Promise<void> {
-  for (const operation of new Set(NEEDED_OPERATIONS.flat())) await forgetCapturedOperation(userId, operation);
-  const profileUrl = `https://x.com/${screenName}`;
-  const tabs = await Promise.all([profileUrl, `${profileUrl}/with_replies`]
-    .map((url) => chrome.tabs.create({ url, active: false })));
+  for (const operation of NEEDED_OPERATIONS) await forgetCapturedOperation(userId, operation);
+  const tabs: chrome.tabs.Tab[] = [];
   try {
+    for (const { path } of PROFILE_TABS) {
+      tabs.push(await chrome.tabs.create({ url: `https://x.com/${screenName}${path}`, active: false }));
+    }
     const deadline = Date.now() + CAPTURE_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (signal.aborted) throw new Error("Stopped before X returned any posts.");
       const { authorization, queryIds } = await readCredentials(userId);
-      if (authorization && NEEDED_OPERATIONS.every((names) => names.some((name) => queryIds[name]))) return;
+      if (authorization && NEEDED_OPERATIONS.every((operation) => queryIds[operation])) return;
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     }
   } finally {
     await Promise.allSettled(tabs.flatMap((tab) => tab.id === undefined ? [] : [chrome.tabs.remove(tab.id)]));
   }
-  throw new Error("X did not load this profile's posts and replies. Check that both tabs open, then try again.");
+  throw new Error("X did not load this profile's posts, replies and reposts. Check that all three tabs open, then try again.");
 }
 
 function memoryStore() {
@@ -142,7 +140,7 @@ async function archiveProfile(
     capturedAtIso,
     stoppedEarly: failure !== null,
   }, readImage), filename);
-  const cause = signal.aborted ? "stopped early" : failure instanceof Error ? failure.message : "";
+  const cause = signal.aborted ? "stopped early" : failure instanceof Error ? failure.message : failure === null ? "" : String(failure);
   const gaps = [cause, missingPictures > 0 ? `${missingPictures} pictures missing` : ""].filter(Boolean).join("; ");
   return { filename, gaps };
 }

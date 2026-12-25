@@ -31,9 +31,9 @@ Rendering lives in `x-archive-core/src/thread-html.ts`, `post-html.ts` and
 ## Save a profile
 
 Open a profile while signed in to X and choose **Download profile** in the
-extension popup. The suite opens the Posts and Replies tabs in the background
-for a few seconds to capture fresh requests, then reads both timelines about 20
-posts at a time and downloads `X profile @handle DATE.html`. The popup can be
+extension popup. The suite opens the Posts, Replies and Reposts tabs in the
+background for a few seconds to capture fresh requests, then reads each timeline
+about 20 posts at a time and downloads `X profile @handle DATE.html`. The popup can be
 closed; reopening it on the same profile shows the progress. **Stop and save**
 ends the reading and saves what was read.
 

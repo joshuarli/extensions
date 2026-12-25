@@ -6,6 +6,7 @@ import {
   CaptureErrorSchema,
   CredentialsSchema,
   PROFILE_OPERATIONS,
+  PROFILE_TABS,
   captureErrorKey,
   SOCIAL_OPERATIONS,
   captureRequest,
@@ -158,8 +159,9 @@ export function capturePages(required: RequiredCaptures, screenName: string | un
   if (operations.some((operation) => operation === "UserByScreenName" || PROFILE_CAPTURE_OPERATIONS.has(operation))) {
     const profile = screenName ? parseProfileScreenName("https://x.com/" + screenName) : null;
     if (!profile) throw new Error("Cannot capture profile credentials without a valid @handle.");
-    pages.push("https://x.com/" + profile);
-    if (operations.includes("UserRepliesTimeline")) pages.push("https://x.com/" + profile + "/with_replies");
+    const needed = PROFILE_TABS.filter(({ path, operation }) =>
+      path === "" || required.some((group) => group.length === 1 && group[0] === operation));
+    pages.push(...needed.map(({ path }) => "https://x.com/" + profile + path));
   }
   return pages;
 }

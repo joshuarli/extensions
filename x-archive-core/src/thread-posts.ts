@@ -29,12 +29,11 @@ export async function collectReplies(
   const queue = [...first.cursors];
   const seen = new Set(queue);
   let missingReplies: string | null = null;
-  for (let pages = 0; queue.length > 0; pages++) {
+  for (let pages = 0, cursor = queue.shift(); cursor !== undefined; pages++, cursor = queue.shift()) {
     if (pages === maxPages) {
       missingReplies = `stopped after ${maxPages} more pages of replies`;
       break;
     }
-    const cursor = queue.shift()!;
     let page: ConversationPage;
     try {
       page = await fetchPage(cursor);

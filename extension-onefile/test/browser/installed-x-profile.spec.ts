@@ -26,6 +26,9 @@ function timeline(entries: readonly unknown[]) {
   } } } } } };
 }
 
+const tabOperations = new Map([
+  ["/alice", "UserOriginalsTimeline"], ["/alice/with_replies", "UserRepliesTimeline"], ["/alice/reposts", "UserRepostsTimeline"],
+]);
 const cursor = { entryId: "cursor-bottom-1", content: { value: "more" } };
 
 function pageRequests(operations: readonly string[]): string {
@@ -47,9 +50,12 @@ for (const stopEarly of [false, true]) {
         }), cursor]));
       } else if (operation === "UserRepliesTimeline") {
         respondWithJson(response, timeline([post("3", { in_reply_to_status_id_str: "2" })]));
-      } else if (url.pathname === "/alice" || url.pathname === "/alice/with_replies") {
-        const tab = url.pathname === "/alice" ? "UserOriginalsTimeline" : "UserRepliesTimeline";
-        response.writeHead(200, { "content-type": "text/html" }).end(pageRequests(["UserByScreenName", tab]));
+      } else if (operation === "UserRepostsTimeline") {
+        const { itemContent } = post("9", { full_text: "Someone else's post" }).content;
+        respondWithJson(response, timeline([post("4", { retweeted_status_result: itemContent.tweet_results })]));
+      } else if (tabOperations.has(url.pathname)) {
+        response.writeHead(200, { "content-type": "text/html" })
+          .end(pageRequests(["UserByScreenName", tabOperations.get(url.pathname) ?? ""]));
       } else {
         response.writeHead(404).end();
       }
@@ -81,8 +87,9 @@ for (const stopEarly of [false, true]) {
         await expect(viewer.locator(".facts")).toContainText("stopped before the end");
         return;
       }
-      await expect(viewer.locator("article")).toHaveText([/Post 2/u, /Post 3/u, /Post 1/u]);
-      await expect(viewer.locator(".facts")).toContainText("2 are not in this file");
+      await expect(viewer.locator("article")).toHaveCount(4);
+      await expect(viewer.locator("article")).toContainText(["Someone else's post", "Post 2", "Post 3", "Post 1"]);
+      await expect(viewer.locator(".facts")).toContainText("so 1 is not in this file");
       await expect.poll(() => viewer.locator("figure img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(1);
     });
   });

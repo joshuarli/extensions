@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOKMARK_OPERATIONS, LIKES_OPERATIONS, PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS, type Credentials } from "../../x-archive-core/src/capture.ts";
+import { BOOKMARK_OPERATIONS, LIKES_OPERATIONS, PROFILE_OPERATIONS, PROFILE_TABS, type Credentials } from "../../x-archive-core/src/capture.ts";
 import {
   capturePages,
   credentialCapturePlan,
@@ -35,11 +35,17 @@ describe("capturePages", () => {
     expect(capturePages(required, "cleanjpg")).toEqual(["https://x.com/cleanjpg"]);
   });
 
-  it("opens the replies tab when replies are required, so an archive cannot silently omit them", () => {
-    const required: RequiredCaptures = [["UserByScreenName"], PROFILE_POST_OPERATIONS, PROFILE_REPLY_OPERATIONS];
-    expect(capturePages(required, "cleanjpg")).toEqual(["https://x.com/cleanjpg", "https://x.com/cleanjpg/with_replies"]);
-    expect(missingCaptures(credentials({ UserByScreenName: "u", UserOriginalsTimeline: "o" }), required))
-      .toEqual(["UserRepliesTimeline / UserTweetsAndReplies"]);
+  it("opens every profile tab an archive needs, so it cannot silently omit replies or reposts", () => {
+    const required: RequiredCaptures = [["UserByScreenName"], ...PROFILE_TABS.map(({ operation }) => [operation])];
+    expect(capturePages(required, "cleanjpg")).toEqual([
+      "https://x.com/cleanjpg", "https://x.com/cleanjpg/with_replies", "https://x.com/cleanjpg/reposts",
+    ]);
+    expect(missingCaptures(credentials({ UserByScreenName: "u", UserTweets: "t", UserOriginalsTimeline: "o" }), required))
+      .toEqual(["UserRepliesTimeline", "UserRepostsTimeline"]);
+  });
+
+  it("opens only the main tab when any profile timeline will do", () => {
+    expect(capturePages([["UserByScreenName"], PROFILE_OPERATIONS], "cleanjpg")).toEqual(["https://x.com/cleanjpg"]);
   });
 
   it("opens the home feed for timeline discovery", () => {

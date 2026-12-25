@@ -120,8 +120,9 @@ retained either way.
   archives.
 - **Collection**: same pagination, rate-limit handling, cursor
   checkpoint/resume, and reposts/replies unwrapping as the extension.
-  Profile export includes the account's own replies via the captured
-  `UserRepliesTimeline` operation.
+  X serves a profile's posts, replies and reposts from three tabs, each with
+  its own request. All three must be captured, so a download stops with an
+  error instead of leaving one out.
 - **Media**: fetched over plain HTTPS (photos, best-bitrate MP4s, quoted
   post media included) with the archive's own filenames, skipping files
   already on disk, and verified (HTTP 200, non-text content type, min
