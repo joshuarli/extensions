@@ -261,6 +261,29 @@ describe("sqlite archive store", () => {
     store.close();
   });
 
+  it("drops scan state that an older build's month scan may have written, once", () => {
+    const path = archiveDatabasePath(makeTempDir("letterboxd-month-positions-"));
+    openArchiveStore(path).close();
+    const database = new DatabaseSync(path);
+    database.exec(`
+      DELETE FROM meta WHERE key = 'scan_positions_scope';
+      INSERT INTO scans VALUES (2025, 1, 100, 1), (2025, 0, 200, 1), (2024, 0, 100, 1), (2024, 6, 200, 1);
+      INSERT INTO scan_positions VALUES (2025, 7, 'https://letterboxd.com/film/a/'), (2023, 4, 'https://letterboxd.com/film/b/');
+    `);
+    database.close();
+
+    const repaired = openArchiveStore(path);
+    expect(repaired.completedYears()).toEqual(new Set([2024]));
+    expect([repaired.scanPosition(2025), repaired.scanPosition(2023)]).toEqual([null, null]);
+    repaired.recordScan(2023, 6, 1);
+    repaired.saveScanPosition(2023, 9, "https://letterboxd.com/film/c/");
+    repaired.close();
+
+    const reopened = openArchiveStore(path);
+    expect(reopened.scanPosition(2023)?.lastPage).toBe(9);
+    reopened.close();
+  });
+
   it("reconstructs reviews, artwork, releases, and cast through read APIs", () => {
     const root = makeTempDir("letterboxd-read-apis-");
     const store = openArchiveStore(archiveDatabasePath(root));

@@ -53,6 +53,13 @@ first, in one browser session. Each year scans its release index once and
 fetches every film not already in the database; completed years are recorded
 in the `scans` table (month 0). Interruption, crashes, and browser loss are
 recoverable: re-running the same command resumes where the archive stopped.
+Only `--all` saves a resume position; a month crawl never does. Older builds
+let a month crawl save one, which could make `--all` skip the start of that
+year. The first open of such an archive drops unfinished positions and marks
+years finished after a month crawl as incomplete, so the next `--all` rescans
+them and fetches only missing films. An interrupted month crawl left no record,
+so to recheck a year finished by an older build, delete its month 0 row from
+`scans`.
 For unattended operation, complete the Cloudflare check once in the dedicated
 browser first. `ops/supervised-crawl.sh` restarts the crawl after
 crashes and after its memory-bounding rotation exits, and

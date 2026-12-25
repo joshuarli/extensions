@@ -1,14 +1,5 @@
 Prefix: EXT
 Next: 64
-### EXT-50 · P1 · A Letterboxd month scan makes a later --all crawl skip the start of that year and mark it complete
-
-- **Area:** Letterboxd archive / crawl state
-- **Where:** letterboxd-archive-cli/src/main.ts:99-125,155; letterboxd-archive-cli/src/sqlite-store.ts:194,1107; letterboxd-client-core/src/client.ts:399-405,456-465,498-500
-- **Problem:** scan_positions is keyed by year only, and month scans write to it through the same onScanPageComplete callback as year scans but never clear it. A later films --all resumes that year from the month scan's last page. The alignment check passes because both scans read the same release-index URL. Films on earlier pages that the month scan read but did not save are never fetched, and the year is then recorded complete, so every later --all skips it. A December scan leaves almost the whole year missing. Proven against the real store and URL builder: after a month scan ending on page 7, scanPosition(2025) returned page 7, the alignment check held, and completedYears then included 2025. The browser page loop was read, not run.
-- **Recommendation:** Write and read scan positions only for year crawls. Ignore a stored position for a year that has month rows in scans and no completed year row, because its origin is unknown. Before trusting an existing archive, list years that have both month > 0 and month = 0 rows in scans and recrawl them.
-- **Acceptance:** A test runs a multi-page month scan and then an --all scan of the same year, and sees the year scan start at page 1 and save the films the month scan passed over.
-- **Fix with:** root-cause
-- **Effort:** S
 
 ### EXT-51 · P1 · dl ig --saved without a username archives nothing and reports success, and a bare dl ig update stops at the first saved or tagged collection
 
