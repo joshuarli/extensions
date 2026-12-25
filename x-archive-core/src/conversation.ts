@@ -221,5 +221,9 @@ export function parseContextTweet(
     observed_at: observedAt,
     first_seen_at: observedAt,
   };
-  return decodeBookmark({ ...record, raw_tweet: tweet });
+  try {
+    return decodeBookmark({ ...record, raw_tweet: tweet });
+  } catch {
+    return null;
+  }
 }

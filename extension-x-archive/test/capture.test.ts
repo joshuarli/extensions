@@ -16,6 +16,12 @@ describe("session and request capture", () => {
     expect(parseUserId("username=1")).toBeNull();
   });
 
+  it("captures TweetDetail for on-page thread archives", () => {
+    const url = bookmarkUrl.replace("Bookmarks", "TweetDetail");
+    const result = captureRequest(url, "https://x.com", [{ name: "Authorization", value: "Bearer thread" }]);
+    expect(result).toMatchObject({ operation: "TweetDetail", queryId: "AbC_123", authorization: "Bearer thread" });
+  });
+
   it("captures the home timeline query for discovery", () => {
     const url = bookmarkUrl.replace("Bookmarks", "HomeTimeline");
     const result = captureRequest(url, "https://x.com", [{ name: "Authorization", value: "Bearer home" }]);

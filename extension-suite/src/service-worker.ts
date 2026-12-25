@@ -1,8 +1,8 @@
-import { Schema } from "effect";
 import { createAllowRightClickBackground } from "../../extension-allow-right-click/src/background.ts";
 import { createChatgptApi, isApiRequest } from "../../extension-chatgpt/src/background-api.ts";
 import { isChatgptMessage, openChatgptDashboard } from "../../extension-chatgpt/src/background.ts";
 import { saveHackerNewsThread } from "../../extension-hackernews-archive/src/background.ts";
+import { saveXThread } from "../../extension-x-thread-archive/src/background.ts";
 import { createOnefileBackground } from "../../extension-onefile/src/background.ts";
 import {
   clearYouTubeTranscriptCaches,
@@ -17,10 +17,11 @@ import { createActionStatus } from "./action-status.ts";
 import { suiteName } from "./identity.ts";
 import {
   isSuiteRequest,
-  SuiteResponseSchema,
+  encodeSuiteResponse,
   type SuiteRequest,
   type SuiteResponse,
 } from "./message-contract.ts";
+import { readXThreadProgress, startXThreadProgress } from "../../extension-x-thread-archive/src/progress.ts";
 
 const chatgptApi = createChatgptApi();
 const tansu = createTansuBackground();
@@ -101,6 +102,21 @@ async function handleSuiteRequest(request: SuiteRequest): Promise<SuiteResponse>
       );
       return { ok: true };
     }
+    case "x-thread/archive": {
+      const tab = await chrome.tabs.get(request.tabId);
+      startXThreadProgress(request.tabId, request.tweetId, "X thread: queued…");
+      void saveXThread(
+        tab,
+        request.tweetId,
+        (tabId, state) => actionStatus.set("x-thread-archive", tabId, state),
+      ).catch((error: unknown) => {
+        console.error("X thread archive failed:", error);
+      });
+      return { ok: true };
+    }
+    case "x-thread/progress": {
+      return { progress: readXThreadProgress(request.tabId) };
+    }
     case "chatgpt/open-dashboard": {
       await openChatgptDashboard();
       return { ok: true };
@@ -119,15 +135,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (isSuiteRequest(message)) {
+    const deliver = (response: SuiteResponse) => {
+      try {
+        sendResponse(encodeSuiteResponse(response));
+      } catch (error: unknown) {
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
     void handleSuiteRequest(message).then(
-      (response) => sendResponse(Schema.decodeUnknownSync(SuiteResponseSchema)(response)),
+      (response) => deliver(response),
       (error: unknown) =>
-        sendResponse(
-          Schema.decodeUnknownSync(SuiteResponseSchema)({
-            ok: false,
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        ),
+        deliver({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        }),
     );
     return true;
   }

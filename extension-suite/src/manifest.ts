@@ -1,6 +1,7 @@
 import { allowRightClickManifest } from "../../extension-allow-right-click/src/manifest.fragment.ts";
 import { chatgptManifest } from "../../extension-chatgpt/src/manifest.fragment.ts";
 import { hackerNewsArchiveManifest } from "../../extension-hackernews-archive/src/manifest.fragment.ts";
+import { xThreadArchiveManifest } from "../../extension-x-thread-archive/src/manifest.fragment.ts";
 import { onefileManifest } from "../../extension-onefile/src/manifest.fragment.ts";
 import { tansuManifest } from "../../extension-tansu/src/manifest.fragment.ts";
 import { xArchiveManifest } from "../../extension-x-archive/src/manifest.fragment.ts";
@@ -24,6 +25,7 @@ export const featureManifests: readonly FeatureManifest[] = [
   xArchiveManifest,
   chatgptManifest,
   hackerNewsArchiveManifest,
+  xThreadArchiveManifest,
   tansuManifest,
 ];
 

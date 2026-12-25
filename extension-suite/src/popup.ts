@@ -1,4 +1,3 @@
-import { Schema } from "effect";
 import {
   errorMessage,
   requiredElement,
@@ -15,8 +14,9 @@ import { conversationIdFromUrl, formatTranscript } from "../../extension-chatgpt
 import { mountYouTubeTranscriptPopup } from "../../extension-youtube-transcript/src/popup.ts";
 import { readTansuConnection } from "../../extension-tansu/src/settings.ts";
 import { threadId } from "../../hackernews-archive-core/src/thread.ts";
+import { parseStatusTweetId } from "../../x-archive-core/src/status-url.ts";
 import { isYouTubeUrl } from "../../youtube-transcript-core/src/url.ts";
-import { SuiteResponseSchema, type SuiteResponse } from "./message-contract.ts";
+import { decodeSuiteResponse, type SuiteResponse } from "./message-contract.ts";
 
 const popupContext = "Popup";
 
@@ -26,6 +26,8 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }),
   arcToggle = requiredElement<HTMLButtonElement>(document, "[data-arc-toggle]", popupContext),
   arcState = requiredElement<HTMLElement>(document, "[data-arc-state]", popupContext),
   onefileSave = requiredElement<HTMLButtonElement>(document, "[data-onefile-save]", popupContext),
+  xThreadSection = requiredElement<HTMLElement>(document, "[data-x-thread-section]", popupContext),
+  xThreadSave = requiredElement<HTMLButtonElement>(document, "[data-x-thread-save]", popupContext),
   hnSection = requiredElement<HTMLElement>(document, "[data-hn-section]", popupContext),
   hnSave = requiredElement<HTMLButtonElement>(document, "[data-hn-save]", popupContext),
   chatgptDashboard = requiredElement<HTMLButtonElement>(document, "[data-chatgpt-dashboard]", popupContext),
@@ -49,6 +51,14 @@ if (tabId === undefined) {
 } else {
   wireAllowRightClick(tabId);
   wireOnefile(tabId);
+
+  const xTweetId = parseStatusTweetId(tab?.url ?? "");
+  if (xTweetId !== null) {
+    xThreadSection.hidden = false;
+    xThreadSave.addEventListener("click", () => {
+      void runXThreadArchive(xTweetId);
+    });
+  }
 
   const hnItemId = threadId(tab?.url ?? "");
   if (hnItemId !== undefined) {
@@ -163,6 +173,52 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
+async function runXThreadArchive(tweetId: string): Promise<void> {
+  xThreadSave.disabled = true;
+  try {
+    const started = await send({ kind: "x-thread/archive", tabId, tweetId });
+    if ("error" in started && started.error) {
+      setStatus(statusElement, started.error, true);
+      return;
+    }
+    const deadline = Date.now() + 10 * 60_000;
+    for (;;) {
+      const snapshot = await send({ kind: "x-thread/progress", tabId });
+      if (!("progress" in snapshot)) {
+        setStatus(statusElement, "Could not read archive progress.", true);
+        return;
+      }
+      const { progress } = snapshot;
+      setStatus(statusElement, progress.title, Boolean(progress.error));
+      if (!progress.active) {
+        if (progress.filename || progress.error) {
+          setStatus(
+            statusElement,
+            progress.error
+              ? progress.title
+              : `${progress.title} Check Downloads and the dl icon badge on this tab.`,
+            Boolean(progress.error),
+          );
+        } else if (progress.title.includes("No X thread archive is running")) {
+          // Race: archive has not started yet.
+        } else {
+          return;
+        }
+        if (progress.filename || progress.error) return;
+      }
+      if (Date.now() > deadline) {
+        setStatus(statusElement, "Archive is still running — watch the dl badge on this tab.", true);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  } catch (cause: unknown) {
+    setStatus(statusElement, errorMessage(cause), true);
+  } finally {
+    xThreadSave.disabled = false;
+  }
+}
+
 function runSuiteAction(button: HTMLButtonElement, request: unknown): void {
   button.disabled = true;
   void send(request)
@@ -181,5 +237,5 @@ function runSuiteAction(button: HTMLButtonElement, request: unknown): void {
 }
 
 async function send(request: unknown): Promise<SuiteResponse> {
-  return Schema.decodeUnknownSync(SuiteResponseSchema)(await chrome.runtime.sendMessage(request));
+  return decodeSuiteResponse(await chrome.runtime.sendMessage(request));
 }
