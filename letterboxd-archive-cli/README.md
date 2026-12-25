@@ -22,8 +22,8 @@ tab to the front and waits up to five minutes for you to complete it. The
 clearance is kept in the dedicated profile, so later runs proceed unattended
 until Cloudflare asks again.
 
-The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 4),
-shared by every month crawl so people, taxonomies, and reviews are normalized
+The CLI writes one SQLite archive, `letterboxd.sqlite` (schema version 9;
+versions 4 to 8 migrate when opened), shared by every month crawl so people, taxonomies, and reviews are normalized
 and deduplicated across films. Records flush in batched transactions and
 pending rows flush before exit, so interruption never leaves a partial film.
 Re-running an interrupted command skips previously saved film pages and adds

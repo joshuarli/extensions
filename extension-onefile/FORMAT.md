@@ -7,7 +7,7 @@ A `.u.zip.html` file renders as a page and extracts as a ZIP. This document desc
 The default **appended** layout holds three parts in order:
 
 1. The saved page (HTML). It ends with the banner slot, the loader script, the archive index script, and the opening of one wrapper tag.
-2. The ZIP bytes (stored entries, no compression).
+2. The ZIP bytes. Text entries such as HTML, CSS, JavaScript, JSON, and SVG use DEFLATE (method 8) when that is smaller; every other entry is stored (method 0).
 3. The wrapper close tag.
 
 The ZIP starts at byte `prefixLength` and uses file-absolute offsets, so `unzip -t` passes directly.
@@ -42,7 +42,7 @@ The loader reads its own bytes from the inline `<script id="onefile-payload">` e
 
 ## Portable archive
 
-`onefile save --portable` writes `Title (YYYY-MM-DD HH-MM-SS).portable.html` with the inline layout: one file that renders images from `file://` in every current browser without a local server. The payload is still the same stored ZIP, so it decodes to an archive whose entries are byte-identical. Expect roughly a third more bytes for the payload than the appended layout, and no `unzip`-and-go recovery:
+`onefile save --portable` writes `Title (YYYY-MM-DD HH-MM-SS).portable.html` with the inline layout: one file that renders images from `file://` in every current browser without a local server. The payload is still the same ZIP, so it decodes to an archive whose entries are byte-identical. Expect roughly a third more bytes for the payload than the appended layout, and no `unzip`-and-go recovery:
 
 ```sh
 perl -0777 -ne 'print $1 if m{<script id="onefile-payload"[^>]*>(.*?)</script>}s' \

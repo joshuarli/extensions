@@ -5,7 +5,7 @@
 ```sh
 pnpm dl x discover collect --feed=home-for-you --max-pages=5
 pnpm dl x discover bootstrap
-pnpm dl x discover enrich --handles=reverendtollerr,cleanjpg --max-pages=1
+pnpm dl x discover enrich --handles=example_one,example_two --max-pages=1
 pnpm dl x discover derive --check-links
 pnpm dl x discover report
 pnpm dl x discover track
@@ -13,9 +13,9 @@ pnpm dl x discover follow --handles=a,b --dry-run
 pnpm dl x discover observe
 ```
 
-Every command takes `--project=NAME` (default `movies`). A project owns its topic terms, resource hosts, ledger, cache version, and output directory, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (override with `--ledger`); `follow` marks that ledger after X confirms a follow. Real ledgers stay in local state and are never committed; `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the record shape.
+Every command takes `--project=NAME` (default `movies`). Each project has its own topic terms, resource hosts, output directory, and ledger, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (override with `--ledger`); `follow` marks that ledger after X confirms a follow. Real ledgers stay in local state and are never committed; `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the record shape.
 
-`collect` starts a new observation run at the head of the selected feed. It commits each page transactionally to `discovery.db`: canonical post versions keyed by tweet id and content hash, per-run appearances with entry position and attribution, the continuation checkpoint, entry accounting, and the raw response for later re-parsing. A second run for the same account is refused until the first ends. All runs are bound to the account read from the browser; a changed account stops the run before anything is saved.
+`collect` starts a new observation run at the head of the selected feed. It commits each page transactionally to `discovery.db`: canonical post versions keyed by tweet id and content hash, per-run appearances with entry position and attribution, the continuation checkpoint, entry accounting, and the raw response, deflated, for later re-parsing. A second run for the same account is refused until the first ends. All runs are bound to the account read from the browser; a changed account stops the run before anything is saved.
 
 `bootstrap` extracts candidate authors from your existing bookmarks and likes archives. `enrich` samples a bounded number of profile pages for named candidates so an account's normal posting mix can be judged separately from what your feed happened to surface. `derive` reads saved posts and writes `topics.json`, `links.json`, and `accounts.json`; results are cached by content hash and derivation version, so re-running does not redo work. `--check-links` probes up to three resource links with a separate budget. `report` prints the ranked accounts with source URLs, role, evidence, and uncertainty.
 

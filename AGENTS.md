@@ -1,6 +1,6 @@
 # Repository guide
 
-This repository builds one Chromium Manifest V3 extension from seven feature packages with shared TypeScript and Vite tooling.
+This repository builds one Chromium Manifest V3 extension from eight feature packages with shared TypeScript and Vite tooling.
 
 The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo list --json` is the resume point.
 
@@ -30,7 +30,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 
 - Campaign roadmap: [docs/roadmap.md](docs/roadmap.md)
 - Shared setup, builds, and tests: [docs/development.md](docs/development.md)
-- Open design records: [EXT-1 bctl qualification](docs/EXT-1-bctl-qualification.md), [EXT-25 release artifact](docs/rfc/EXT-25-release-artifact.md), [EXT-26 discovery ledger privacy](docs/rfc/EXT-26-discovery-ledger-privacy.md)
+- X archive on a bctl appliance, proven and unproven conditions: [docs/EXT-1-bctl-qualification.md](docs/EXT-1-bctl-qualification.md)
 - Suite composition, manifest, and worker: [extension-suite](extension-suite)
 - Shared extension-page helpers: [lib](lib)
 - Shared CLI shell for terminal CLIs: [lib/cli.ts](lib/cli.ts), [lib/progress.ts](lib/progress.ts)
@@ -40,6 +40,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Tansu import (pages and videos to notes): [extension-tansu/README.md](extension-tansu/README.md)
 - Apple Notes import into Tansu (macOS CLI): [apple-notes-cli/README.md](apple-notes-cli/README.md)
 - X Archive credential capture for the CLI: [extension-x-archive/README.md](extension-x-archive/README.md)
+- X thread archive (suite feature): [extension-x-thread-archive/README.md](extension-x-thread-archive/README.md)
 - Onefile terminal CLI: [onefile-cli/README.md](onefile-cli/README.md)
 - Onefile domain core: [onefile-core/README.md](onefile-core/README.md)
 - Onefile save and format: [extension-onefile/README.md](extension-onefile/README.md), [extension-onefile/ARCHITECTURE.md](extension-onefile/ARCHITECTURE.md), [extension-onefile/FORMAT.md](extension-onefile/FORMAT.md)
@@ -69,6 +70,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Apple Notes import: HTML conversion, resume and problem reports, picture conversion (macOS with `cwebp` only) and flags in `apple-notes-cli/test/`. Reading the real Notes app is not tested.
 - Onefile capture messages: `extension-onefile/test/message-contract.test.ts`; ZIP and HTML formats: `zip.test.ts`, `polyglot.test.ts`, `archive-integrity.test.ts`; Chromium capture: `test/browser/capture.spec.ts`.
 - X GraphQL request and response handling: `x-archive-core/test/api.test.ts`, `parser.test.ts`, `merge.test.ts`, `collector.test.ts`, `debug.test.ts`; extension credential capture: `extension-x-archive/test/capture.test.ts`.
+- X thread archive: conversation parsing, Markdown and Onefile assembly in `x-archive-core/test/thread-archive.test.ts`; popup progress in `extension-x-thread-archive/test/progress.test.ts`. Capture from a live X page is not tested.
 - X CLI flags and exit codes: `x-archive-cli/test/args.test.ts`; backend selection: `x-archive-cli/test/backend.test.ts`; filesystem state: `fs-store.test.ts`; CDP extension hot-load and credential capture: `extension.test.ts`, `credential-capture.test.ts`; archive rendering: `x-archive-core/test/render.test.ts`.
 - X exported JSON/media/HTML agreement and offline determinism: `x-archive-core/test/export-contract.test.ts`. Live X and YouTube endpoints remain unqualified; other tests use fixtures or mocks.
 - Hacker News archive: public item decoding, ranked graph traversal, safe offline HTML and embedded JSON in `hackernews-archive-core/test/`; CLI flags in `hackernews-archive-cli/test/`.

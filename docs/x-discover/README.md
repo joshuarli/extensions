@@ -1,6 +1,6 @@
 # X discovery projects
 
-Each discovery category is an isolated project. The checked-in project files live in `x-discovery-core/projects/<id>.json` and define the topic terms, negative patterns, resource hosts, ledger path, and cache version for that category. The `movies` project finds arthouse and rare-film posts; add another JSON file to discover a different category without changing the SDK.
+Each discovery category is an isolated project. The checked-in project files live in `x-discovery-core/projects/<id>.json` and define the topic terms, negative terms, relevance threshold, and resource hosts for that category. The cache version is a hash of those fields. The `movies` project finds arthouse and rare-film posts; add another JSON file to discover a different category without changing the SDK.
 
 Outputs are isolated too: `$DL_ROOT/x/discovery/<project>/` (`~/.local/share/dl/x/discovery/<project>/` by default) holds the SQLite store, `topics.json`, `links.json`, `accounts.json`, and `candidates.json` for that project. Caches are keyed by the project version and an algorithm version, so changing one project's terms does not invalidate another's work, and a corrected post or a changed author attribution invalidates a stale derivation.
 
@@ -13,6 +13,8 @@ Outputs are isolated too: `$DL_ROOT/x/discovery/<project>/` (`~/.local/share/dl/
 ## Ledger
 
 The durable record of notable posts is the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (`~/.local/share/dl/x/discovery/<project>/finds.jsonl` by default), alongside the store and derived outputs. Each line is a `FindRecord`: tweet id, author id and handle, source URL, topic score, resource links, a note, discovery time, and `seen` or `followed` status. `x discover track` reads every relevant or resource-bearing post in the store and appends new finds without duplicating tweet ids; the three-example cap in account findings is display-only. Delete nothing from the local ledger unless the find was wrong; rerunning `derive` and `track` is safe. Real ledgers are local state and are never committed (`docs/x-discover/*/finds.jsonl` is gitignored); `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the same record shape with invented handles and ids.
+
+Earlier commits contain real finds. On 2026-12-24 the owner declined to purge them: they had been public since they landed, a rewrite cannot reach existing clones, and rewriting `main` would orphan the long-lived `campaign/research-cloud` branch.
 
 ## Follow
 

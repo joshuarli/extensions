@@ -9,7 +9,7 @@ The root package owns dependencies and scripts for the unified extension. Node.j
 - `pnpm run typecheck` runs `tsrs --noEmit` using the strict options in [tsconfig.json](../tsconfig.json).
 - `make lint` runs that independent typecheck and `pnpm run lint`, which checks TypeScript unsafe arguments through Oxlint and the matching tsrs-lint provider.
 - `pnpm run test` runs unit tests.
-- `pnpm run test:browser` runs the Onefile Playwright browser tests. `pnpm run test:browser:right-click` runs the Vitest browser test for user-select restoration. `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu` runs the installed suite against a real Tansu server.
+- `pnpm run test:browser` runs the Onefile Playwright browser tests. `pnpm run test:browser:chatgpt` runs the ChatGPT organizer in the installed suite. `pnpm run test:browser:right-click` runs the Vitest browser test for user-select restoration. `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu` runs the installed suite against a real Tansu server.
 - `pnpm run build` builds development bundles; `pnpm run dist` builds production bundles. Both typecheck first.
 - `pnpm run assets:check` fails when the embedded runtime snapshot in `lib/generated/assets.ts` differs from a production build.
 - `pnpm run dev` watches extension source files and rebuilds the suite.
@@ -30,6 +30,16 @@ The service worker is emitted as an ES module. Scripts injected with `chrome.scr
 
 The toolchain pins live in [package.json](../package.json), including TypeScript 7.1 through `tsrs`, Vite 8, Effect 4, and Vitest 5. `tsrs` uses the strict options in [tsconfig.json](../tsconfig.json). Its native macOS build supports Apple silicon only, so typechecking is unavailable on Intel Macs.
 
-## X archive filesystem storage
+## Releases
 
-Run only one X archive writer per state directory. Record saves read and merge existing data before replacing it, and writes stage in a PID-suffixed temporary file before renaming it over the target. A missing archive starts empty; unreadable or malformed archive records fail instead of being replaced. Optional cache and scan-state reads treat missing, malformed, or unreadable files as absent.
+Push a `vX.Y.Z` tag to publish a release. [release.yml](../.github/workflows/release.yml) stamps the version and commit into `extension-suite/src/identity.ts` with `scripts/release-version.mjs`, runs `make dist`, and uploads `extension-suite-<tag>.zip` with its SHA-256 to GitHub Releases. The workflow does not run tests, so tag a commit whose `ci` run passed. Every release stays downloadable. To roll back, load the folder from an earlier zip; the pinned manifest key keeps the extension ID and its storage.
+
+## Archive storage
+
+X bookmarks and likes are SQLite databases, one per account and collection. Each page merges into existing rows in one transaction under a lock file. Legacy `bookmarks.json`, `likes.json`, and `folders.json` are imported on first open and renamed with a `.migrated` suffix; a malformed legacy file fails the import and changes nothing. An unreadable scan state restarts the scan and keeps the saved posts. JSON caches such as the captured credentials are written to a PID-suffixed temporary file and renamed, and a missing or malformed cache reads as absent.
+
+Three alternatives were considered and rejected:
+
+- A content-addressed blob store shared by all archives. No measured saving justified managing its lifecycle; Instagram and X deduplicate media inside each archive with hard links.
+- Custom binary formats. SQLite covers the queries.
+- A database behind Onefile, Hacker News, or YouTube output. Those files must open offline without a server.

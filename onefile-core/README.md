@@ -1,7 +1,7 @@
 # Onefile core
 
 Domain logic shared by the Onefile suite feature and `onefile-cli`: the capture
-payload schema, capture policy, resource fetching, module-graph walking, stored
+payload schema, capture policy, resource fetching, module-graph walking,
 ZIP/polyglot assembly, filenames, and the Effect save workflow.
 
 The browser extension keeps only browser-bound code: the suite background
