@@ -39,7 +39,8 @@ Onefile has no settings of its own; it is launched from the suite popup. Anythin
 
 Onefile checks the actual saved page's HTTP(S) origin before copying a resource.
 Cross-origin loopback, private and link-local IP literals (including normalized IPv4 and
-IPv6 forms), localhost and local-only names are refused before a request, including
+IPv6 forms), single-label names, localhost and the `.localhost`, `.local` and
+`.home.arpa` suffixes are refused before a request, including
 stylesheet imports and readable redirect destinations. Same-origin local pages
 can still save their own resources. A browser may conceal a manual redirect's
 destination; Onefile records that resource as missing rather than following it.

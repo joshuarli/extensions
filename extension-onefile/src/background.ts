@@ -47,11 +47,13 @@ export function createOnefileBackground(
       executeCapture: async (tabId, saveId) =>
         chrome.scripting.executeScript({
           target: { tabId },
+          world: "ISOLATED",
           injectImmediately: true,
           files: ["inject/onefile/capture.js"],
         }).then(async () => {
           const [result] = await chrome.scripting.executeScript({
             target: { tabId },
+            world: "ISOLATED",
             injectImmediately: true,
             func: (stamp: string, nowMs: number) =>
               (globalThis as unknown as { onefileCapture: (stamp: string, nowMs: number) => unknown }).onefileCapture(

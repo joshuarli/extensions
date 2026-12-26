@@ -16,11 +16,14 @@ function localHost(hostname: string): boolean {
     const [a = 0, b = 0] = host.split(".").map(Number);
     return privateIpv4(a, b);
   }
-  if (!host.startsWith("[")) return false;
+  // A single-label DNS name may resolve through a local search suffix.
+  if (!host.startsWith("[")) return !host.includes(".");
   const ip = host.slice(1, -1);
-  if (ip === "::" || ip === "::1") return true;
+  // Includes unspecified, loopback and the deprecated IPv4-compatible ::/96 block.
+  if (ip.startsWith("::") && ip.slice(2).split(":").length <= 2) return true;
   const first = Number.parseInt(ip.split(":")[0] ?? "", 16);
-  if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80) return true;
+  // Unique-local, link-local and deprecated site-local IPv6.
+  if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0) return true;
   if (ip.startsWith("::ffff:")) {
     const high = Number.parseInt(ip.slice("::ffff:".length).split(":")[0] ?? "", 16);
     return privateIpv4(high >> 8, high & 255);

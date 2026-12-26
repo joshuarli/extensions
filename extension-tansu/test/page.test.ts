@@ -132,6 +132,7 @@ test("a local page may copy its own images but not a different local origin", as
       "![same](/image.png)",
       "[![other](http://127.0.0.1:8081/image.png)](https://public.example.com/)",
       "!![another](http://127.0.0.1:8081/image.png)",
+      "\\!![escaped](http://127.0.0.1:8081/image.png)",
     ].join("\n"), "http://127.0.0.1:8080/page", {
       fetch: async (input) => {
         fetched.push(String(input));
@@ -145,5 +146,6 @@ test("a local page may copy its own images but not a different local origin", as
     "![[z-images/p]]",
     "[other](https://public.example.com/)",
     "\\![another](<http://127.0.0.1:8081/image.png>)",
+    "\\![escaped](<http://127.0.0.1:8081/image.png>)",
   ]);
 });
