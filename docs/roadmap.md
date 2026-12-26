@@ -109,3 +109,28 @@ incremental yield/overlap, completeness, unresolved matches, throughput,
 storage and lookup latency. Set concrete performance budgets from M0 rather
 than fabricating baseline numbers. No fleet-wide migration, new repository,
 or CI priority changes are implied by this campaign.
+
+## XSH profile archive
+
+The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
+keeps browser programs with their hosts. This pilot extends that work to one
+profile download. Follow [the runbook](../x-profile/README.md) to resume.
+Extensions owns X requests, page validation, storage, media and rendering.
+[Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#xsh-browser-callers)
+owns generic browser operations. Its native example checks the offline page.
+Live capture still uses agent-browser. Keep the TypeScript suite and CLI
+available until real coverage and fixture comparisons justify any cutover.
+
+- First target only, GeoffreyHuntley (14961859). At the start X reported
+  16,158 posts. The initial originals run reached bottom on page 136.
+  Resume replies and reposts independently. Reconcile the distinct author
+  IDs and post IDs against the count, dates and unavailable entries.
+  If timelines end short, investigate historical coverage in bounded date
+  windows. Record unexplained differences even if all three feeds terminate.
+- Require an offline replay from the saved responses, a resumed run without
+  duplicates, and a media manifest covering every attachment. Separate
+  recorded 16 MB skips from missing files and failed requests. Confirm
+  Chromium opens the archive without remote dependencies.
+- Before broader use, compare both parsers against shared synthetic fixtures,
+  qualify the Shadowdriver live transport and test account changes, expired
+  cursors and interruption. No production CLI routing changes in this pilot.
