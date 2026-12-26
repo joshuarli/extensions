@@ -56,7 +56,7 @@ describe("x archive CLI process boundary", () => {
       expect(bad.status).toBe(2);
       expect(bad.stderr.length).toBeGreaterThan(0);
     }
-  }, 30_000);
+  });
 
   it("reports an unreachable CDP endpoint as a failed run with exit status 1", () => {
     const failed = runProcess([
@@ -197,5 +197,5 @@ describe("x archive CLI complete export over CDP", () => {
     const html = readFileSync(join(folder, "archive.html"), "utf8");
     expect(html).toContain(post.full_text);
     expect(html).not.toContain("<script src=");
-  }, 40_000);
+  });
 });

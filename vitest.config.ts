@@ -1,9 +1,15 @@
 import { defineConfig } from "vitest/config";
 
+const testFiles = ["cli/test/**/*.test.ts", "apple-notes-cli/test/**/*.test.ts", "extension-*/test/**/*.test.ts", "lib/test/**/*.test.ts", "hackernews-archive-core/test/**/*.test.ts", "hackernews-archive-cli/test/**/*.test.ts", "chatgpt-archive-core/test/**/*.test.ts", "chatgpt-archive-cli/test/**/*.test.ts", "chatgpt-client-core/test/**/*.test.ts", "instagram-client-core/test/**/*.test.ts", "instagram-archive-core/test/**/*.test.ts", "instagram-archive-cli/test/**/*.test.ts", "letterboxd-client-core/test/**/*.test.ts", "letterboxd-archive-core/test/**/*.test.ts", "letterboxd-archive-cli/test/**/*.test.ts", "oedo-researcher/test/**/*.test.ts", "x-archive-core/test/**/*.test.ts", "x-archive-cli/test/**/*.test.ts", "x-discovery-core/test/**/*.test.ts", "x-discovery-cli/test/**/*.test.ts", "x-client-core/test/**/*.test.ts", "onefile-core/test/**/*.test.ts", "onefile-cli/test/**/*.test.ts", "youtube-transcript-core/test/**/*.test.ts", "youtube-transcript-cli/test/**/*.test.ts", "scripts/**/*.test.ts"];
+const processFiles = testFiles.map((glob) => glob.replace("*.test.ts", "*-process.test.ts"));
+const browserTests = "**/*.browser.test.ts";
+
 export default defineConfig({
   test: {
-    include: ["cli/test/**/*.test.ts", "apple-notes-cli/test/**/*.test.ts", "extension-*/test/**/*.test.ts", "lib/test/**/*.test.ts", "hackernews-archive-core/test/**/*.test.ts", "hackernews-archive-cli/test/**/*.test.ts", "chatgpt-archive-core/test/**/*.test.ts", "chatgpt-archive-cli/test/**/*.test.ts", "chatgpt-client-core/test/**/*.test.ts", "instagram-client-core/test/**/*.test.ts", "instagram-archive-core/test/**/*.test.ts", "instagram-archive-cli/test/**/*.test.ts", "letterboxd-client-core/test/**/*.test.ts", "letterboxd-archive-core/test/**/*.test.ts", "letterboxd-archive-cli/test/**/*.test.ts", "oedo-researcher/test/**/*.test.ts", "x-archive-core/test/**/*.test.ts", "x-archive-cli/test/**/*.test.ts", "x-discovery-core/test/**/*.test.ts", "x-discovery-cli/test/**/*.test.ts", "x-client-core/test/**/*.test.ts", "onefile-core/test/**/*.test.ts", "onefile-cli/test/**/*.test.ts", "youtube-transcript-core/test/**/*.test.ts", "youtube-transcript-cli/test/**/*.test.ts", "scripts/**/*.test.ts"],
-    exclude: ["**/*.browser.test.ts"],
+    projects: [
+      { extends: true, test: { name: "unit", include: testFiles, exclude: [browserTests, "**/*-process.test.ts"] } },
+      { extends: true, test: { name: "process", include: processFiles, exclude: [browserTests], testTimeout: 60_000 } },
+    ],
     environment: "node",
     coverage: {
       include: [

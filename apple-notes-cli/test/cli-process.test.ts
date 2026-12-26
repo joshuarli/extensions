@@ -13,13 +13,13 @@ describe("dl apple-notes as a process", () => {
     const { status, stderr } = spawnSync(process.execPath, [cli, "apple-notes", "--nope"], { encoding: "utf8" });
     expect(status).toBe(2);
     expect(stderr).toContain("dl apple-notes: Unknown option: --nope\nSee: dl apple-notes --help");
-  }, 60_000);
+  });
 
   it.skipIf(!onMac)("treats an unusable server address as a wrong option", () => {
     const { status, stderr } = spawnSync(process.execPath, [cli, "apple-notes", "--server", "nope", "--token-file", cli], { encoding: "utf8" });
     expect(status).toBe(2);
     expect(stderr).toContain("full address");
-  }, 60_000);
+  });
 
   it.skipIf(!onMac)("ends by the signal when it is interrupted while Notes is read", async () => {
     const root = mkdtempSync(join(tmpdir(), "apple-notes-test-")),
@@ -37,5 +37,5 @@ describe("dl apple-notes as a process", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });
