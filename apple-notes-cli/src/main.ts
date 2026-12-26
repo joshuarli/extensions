@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { Effect } from "effect";
-import { createTansuClient } from "../../extension-tansu/src/client.ts";
-import { parseConnection, type TansuConnection } from "../../extension-tansu/src/settings.ts";
+import { createTansuClient } from "../../tansu-core/src/client.ts";
+import { parseConnection, type TansuConnection } from "../../tansu-core/src/connection.ts";
 import { createInterruptController, dieBySignal } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import { help, parseArgs, UsageError, type Command, type ImportOptions } from "./args.ts";

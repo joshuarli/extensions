@@ -29,6 +29,7 @@ export default defineConfig({
         "x-archive-{core,cli}/src/**/*.ts",
         "x-discovery-{core,cli}/src/**/*.ts",
         "x-client-core/src/**/*.ts",
+        "tansu-core/src/**/*.ts",
         "youtube-transcript-{core,cli}/src/**/*.ts",
         "scripts/**/*.{ts,mjs}",
       ],

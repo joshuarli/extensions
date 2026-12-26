@@ -1,31 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { homedir } from "node:os";
-import { downloadRoot } from "../../lib/download-root.ts";
-import { writeAtomicFile } from "../../lib/storage.ts";
+import { dirname } from "node:path";
 
-export function stateRoot(): string {
-  const base = process.env["X_ARCHIVE_STATE"] ?? process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state");
-  return join(base, "x-archive");
-}
-
-export function storeDir(accountUserId: string): string {
-  return join(stateRoot(), "stores", accountUserId);
-}
-
-export function stateDir(accountUserId: string): string {
-  return join(stateRoot(), "state", accountUserId);
-}
-
-export function credentialsCachePath(): string {
-  return join(stateRoot(), "credentials.json");
-}
-
-export function downloadsRoot(): string {
-  if (process.env["X_ARCHIVE_DOWNLOADS"]) return process.env["X_ARCHIVE_DOWNLOADS"];
-  return join(downloadRoot(), "x");
-}
+export { stateRoot, storeDir, stateDir, credentialsCachePath, downloadsRoot, readJsonFile, writeJsonFile } from "../../x-client-core/src/state.ts";
 
 function hasErrorCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
@@ -92,18 +69,6 @@ export async function withStoreLock<T>(path: string, work: () => Promise<T>): Pr
       console.warn("Could not release archive lock " + lock, error);
     }
   }
-}
-
-export function readJsonFile(path: string): unknown {
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-export function writeJsonFile(path: string, value: unknown, mode: number = 0o600): void {
-  writeAtomicFile(path, JSON.stringify(value, null, 2) + "\n", mode);
 }
 
 export function readRawFile(path: string): Buffer | null {

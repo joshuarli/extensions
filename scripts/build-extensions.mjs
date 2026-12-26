@@ -50,7 +50,7 @@ if (process.argv.includes("--watch")) {
     suiteSourceDirectory,
     resolve(repositoryRoot, "lib"),
     ...readdirSync(repositoryRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && /^extension-(?!suite$)/u.test(entry.name))
+      .filter((entry) => entry.isDirectory() && (/^extension-(?!suite$)/u.test(entry.name) || entry.name.endsWith("-core")))
       .map((entry) => resolve(repositoryRoot, entry.name, "src")),
   ];
   const enqueueRebuild = createRebuildQueue((error) => {
