@@ -1,6 +1,6 @@
 import type { ChatgptTransport, Session } from "../../chatgpt-archive-core/src/index.ts";
 import { parseSession } from "../../chatgpt-archive-core/src/schema.ts";
-import { resolveBackend } from "../../chatgpt-archive-cli/src/backend.ts";
+import { resolveBackend } from "./backend.ts";
 import {
   connectChatgptPage,
   createPageFetch,

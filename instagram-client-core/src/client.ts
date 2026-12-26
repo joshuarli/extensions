@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import type { Page } from "playwright";
-import { resolveBackend } from "../../instagram-archive-cli/src/backend.ts";
+import { resolveBackend } from "./backend.ts";
 import {
   connectInstagramPage,
   isDetachedError,
