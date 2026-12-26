@@ -51,12 +51,3 @@ Next: 64
 - **Fix with:** single-source-of-truth
 - **Effort:** M
 
-### EXT-63 · P3 · dl ig advertises follow and get-post, which attach to the browser and then refuse
-
-- **Area:** Instagram archive / CLI contract
-- **Where:** instagram-archive-cli/src/args.ts:21,37-38,49-50; instagram-archive-cli/src/main.ts:40-55,86-98
-- **Problem:** The help text lists follow and get-post, and calls follow the only state-changing command. Both always end in "not available in this port", but only after creating the archive directory and database and attaching to the live browser, where they open an Instagram tab if none exists. During this review a --dry-run of follow created ~/.local/share/dl/ig and connected to the running browser. --refresh and --dry-run are parsed but have no effect on any command.
-- **Recommendation:** Remove follow, get-post, --refresh and --dry-run from the parser and the help text.
-- **Acceptance:** dl ig follow exits 2 as an unknown command without creating a directory or opening a connection, and the help lists only working commands and options.
-- **Fix with:** delete
-- **Effort:** S
