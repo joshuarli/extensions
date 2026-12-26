@@ -37,27 +37,40 @@ export function knownAccountIds(fs: ArchiveFs, outRoot: string): string[] {
   return [...ids];
 }
 
-export function readRecordLines(
-  fs: ArchiveFs,
-  path: string,
-  archive: ChatgptArchive,
-): Map<string, string> {
+export function scanRecordLines(content: string, archive: ChatgptArchive): { byId: Map<string, string>; undecodable: number } {
   const byId = new Map<string, string>();
-  for (const line of splitLines(fs.readText(path) ?? "")) {
+  let undecodable = 0;
+  for (const line of splitLines(content)) {
     const record = archive.decodeRecordLine(line);
-    if (record !== null) byId.set(record.id, line);
+    if (record === null) undecodable++;
+    else byId.set(record.id, line);
   }
-  return byId;
+  return { byId, undecodable };
+}
+
+export function readRecordLines(fs: ArchiveFs, path: string, archive: ChatgptArchive): Map<string, string> {
+  return scanRecordLines(fs.readText(path) ?? "", archive).byId;
+}
+
+/** Keep a torn final line verbatim, but never append a record onto it. */
+export function recordAppender(fs: ArchiveFs, path: string, existing: string): (line: string) => void {
+  let needsSeparator = existing !== "" && !existing.endsWith("\n");
+  return (line) => {
+    fs.appendText(path, (needsSeparator ? "\n" : "") + line + "\n");
+    needsSeparator = false;
+  };
 }
 
 function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
-  const saved = readRecordLines(fs, recordsPath, archive);
+  const existing = fs.readText(recordsPath) ?? "";
+  const saved = scanRecordLines(existing, archive).byId;
+  const append = recordAppender(fs, recordsPath, existing);
   for (const name of fs.listDirs(outRoot)) {
     if (!LEGACY_FOLDER.test(name)) continue;
     const legacy = readRecordLines(fs, join(outRoot, name, "records.jsonl"), archive);
     for (const [id, line] of legacy) {
       if (saved.has(id)) continue;
-      fs.appendText(recordsPath, line + "\n");
+      append(line);
       saved.set(id, line);
     }
   }

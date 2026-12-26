@@ -1,8 +1,10 @@
 import { join } from "node:path";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
-import { runDownload } from "../src/download.ts";
-import { sha256Hex, splitLines } from "../src/storage.ts";
+import { formatSummary, runDownload } from "../src/download.ts";
+import { createNodeArchiveFs, sha256Hex, splitLines } from "../src/storage.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
 const NOW = Date.parse("2026-11-22T10:30:00Z");
@@ -91,5 +93,82 @@ describe("append-only archive and resume", () => {
     expect(lines[1]).toBe(valid);
     expect(summary).toMatchObject({ written: 2, skipped: 1, total: 3 });
     expect(fs.files.get(MANIFEST)).toContain('"sha256OfRecords": "' + await sha256Hex(fs.files.get(RECORDS)!) + '"');
+  });
+});
+
+describe("real filesystem recovery", () => {
+  it("preserves a torn line, appends a readable record, and atomically publishes the manifest", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-resume-"));
+    const dir = join(outRoot, "chatgpt-account-1");
+    const records = join(dir, "records.jsonl");
+    const manifest = join(dir, "manifest.json");
+    const realFs = createNodeArchiveFs();
+    try {
+      realFs.mkdir(dir);
+      const torn = '{"id":"torn"';
+      realFs.writeText(records, torn);
+      realFs.writeText(manifest, '{"accountId":"account-1"}');
+      realFs.writeText(manifest + ".part", "{");
+      let atomicManifestWrites = 0;
+      const fs = {
+        ...realFs,
+        writeText(path: string, text: string) {
+          if (path === manifest) throw new Error("manifest must use the atomic writer");
+          realFs.writeText(path, text);
+        },
+        writeAtomicText(path: string, text: string) {
+          if (path === manifest) atomicManifestWrites++;
+          realFs.writeAtomicText(path, text);
+        },
+      };
+      const archive = createFakeArchive({ active: [chat("new", "New", 100)] });
+      const first = await runDownload({ options: options({ outRoot, noMedia: true }) },
+        { archive, fs, reporter: createReporter(), now: () => NOW });
+      expect(first).toMatchObject({ written: 1, total: 1, undecodable: 1 });
+      expect(splitLines(realFs.readText(records)!)).toEqual([torn, expect.stringContaining('"id":"new"')]);
+      expect(formatSummary(first)).toContain("1 undecodable record line(s) kept");
+      expect(realFs.readText(manifest)).toContain('"total": 1');
+      expect(atomicManifestWrites).toBe(1);
+      expect(readdirSync(dir).filter(name => name.endsWith(".part"))).toEqual([]);
+      const before = realFs.readText(records);
+      const next = await runDownload({ options: options({ outRoot, noMedia: true }) },
+        { archive, fs, reporter: createReporter(), now: () => NOW });
+      expect(next).toMatchObject({ written: 0, skipped: 1, total: 1, undecodable: 1 });
+      expect(realFs.readText(records)).toBe(before);
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
+  it("uses a separate line for a legacy import and does not fetch the imported ID again", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-legacy-"));
+    const dir = join(outRoot, "chatgpt-account-1");
+    const records = join(dir, "records.jsonl");
+    const legacy = join(outRoot, "chatgpt-2026-11-20");
+    const fs = createNodeArchiveFs();
+    try {
+      fs.mkdir(dir);
+      fs.mkdir(legacy);
+      fs.writeText(records, "{");
+      fs.writeText(join(legacy, "records.jsonl"), lineFor("old", "Old", 100, 100));
+      const summary = await runDownload({ options: options({ outRoot, noMedia: true }) },
+        { archive: createFakeArchive({ active: [chat("old", "Old", 100), chat("new", "New", 200)] }), fs, reporter: createReporter(), now: () => NOW });
+      expect(summary).toMatchObject({ written: 1, skipped: 1, total: 2, undecodable: 1 });
+      expect(splitLines(fs.readText(records)!)).toEqual(["{", expect.stringContaining('"id":"old"'), expect.stringContaining('"id":"new"')]);
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
+  it("separates a complete final record without a trailing newline", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-record-"));
+    const dir = join(outRoot, "chatgpt-account-1");
+    const records = join(dir, "records.jsonl");
+    const fs = createNodeArchiveFs();
+    try {
+      fs.mkdir(dir);
+      const first = lineFor("old", "Old", 100, 100);
+      fs.writeText(records, first);
+      const summary = await runDownload({ options: options({ outRoot, noMedia: true }) },
+        { archive: createFakeArchive({ active: [chat("old", "Old", 100), chat("new", "New", 200)] }), fs, reporter: createReporter(), now: () => NOW });
+      expect(summary).toMatchObject({ written: 1, skipped: 1, total: 2, undecodable: 0 });
+      expect(splitLines(fs.readText(records)!)).toEqual([first, expect.stringContaining('"id":"new"')]);
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
   });
 });

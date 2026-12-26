@@ -5,7 +5,7 @@ import type {
   MediaManifest,
   Session,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { archiveDir, readArchiveState, readRecordLines, writeArchiveState } from "./state.ts";
+import { archiveDir, readArchiveState, recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
 import { collectMediaJobs, downloadMediaJobs } from "./media.ts";
@@ -28,6 +28,7 @@ export interface DownloadSummary {
   readonly refreshed: number;
   readonly skipped: number;
   readonly total: number;
+  readonly undecodable: number;
   readonly archived: number;
   readonly timeframe: string;
   readonly outputDir: string;
@@ -82,8 +83,12 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   const manifestPath = join(outputDir, "manifest.json");
   fs.mkdir(outputDir);
 
-  const saved = readRecordLines(fs, recordsPath, archive);
+  // A first run can append legacy records; scan and choose the append boundary
+  // after that import rather than using a stale view of the canonical file.
   let state = readArchiveState(fs, options.outRoot, outputDir, session.accountId, archive);
+  const existing = fs.readText(recordsPath) ?? "";
+  const saved = scanRecordLines(existing, archive).byId;
+  const append = recordAppender(fs, recordsPath, existing);
   let stopped = false;
 
   async function listScope(scope: "active" | "archived"): Promise<ListResult> {
@@ -144,7 +149,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
       const record = await archive.record(chat.id);
       const archivedRecord = await archive.toArchivedRecord(chat, record);
       const line = archive.encodeRecordLine(archivedRecord);
-      fs.appendText(recordsPath, line + "\n");
+      append(line);
       saved.set(chat.id, line);
       if (wasSaved) refreshed++;
       written++;
@@ -178,7 +183,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   // describes the complete history as stored.
   const content = fs.readText(recordsPath) ?? "";
   const sha256OfRecords = await sha256Hex(content);
-  const finalRecords = readRecordLines(fs, recordsPath, archive);
+  const { byId: finalRecords, undecodable } = scanRecordLines(content, archive);
   const archivedIds = new Set(archived.chats.map((chat) => chat.id));
   const archivedCount = options.includeArchived
     ? Array.from(finalRecords.keys()).filter((id) => archivedIds.has(id)).length
@@ -194,7 +199,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     sha256OfRecords,
     media,
   });
-  fs.writeText(manifestPath, manifest);
+  fs.writeAtomicText(manifestPath, manifest);
   reporter.update({ phase: "manifest", done: 1, total: 1 });
 
   const scopes = { ...state.scopes };
@@ -215,6 +220,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     refreshed,
     skipped,
     total: finalRecords.size,
+    undecodable,
     archived: archivedCount,
     timeframe: timeframeText(input),
     outputDir,
@@ -226,6 +232,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   reporter.finish(
     `archived ${summary.written}, refreshed ${summary.refreshed}, skipped ${summary.skipped}, `
     + `media ${media.downloaded}/${media.failed}/${media.skipped}, output ${outputDir}`
+    + (summary.undecodable > 0 ? `, ${summary.undecodable} undecodable record line(s) kept` : "")
     + (summary.stopped ? ", stopped" : ""),
   );
   return summary;
@@ -239,7 +246,8 @@ export function formatSummary(summary: DownloadSummary): string {
     : ` Failed media: ${shown}${errors.length > 2 ? ` and ${errors.length - 2} more` : ""}. See manifest.json for all failures.`;
   const capped = oversized.length === 0 ? "" : ` Oversized media: ${oversized.join(", ")}.`;
   const stopped = summary.stopped ? " Stopped early; rerun to resume." : "";
+  const undecodable = summary.undecodable === 0 ? "" : ` ${summary.undecodable} undecodable record line(s) kept in records.jsonl.`;
   return `Archived ${summary.written} conversation(s), refreshed ${summary.refreshed}, skipped ${summary.skipped} already saved. `
     + `Media: ${downloaded} downloaded, ${failed} failed, ${skipped} skipped.${failures}${capped}`
-    + ` Timeframe: ${summary.timeframe}. Output: ${summary.outputDir}${stopped}`;
+    + ` Timeframe: ${summary.timeframe}. Output: ${summary.outputDir}${undecodable}${stopped}`;
 }
