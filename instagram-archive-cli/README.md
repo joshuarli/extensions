@@ -21,7 +21,7 @@ pnpm dl ig <command> [options] [@username ...]
 | `following` | Print the logged-in account's following list. |
 
 Options: `--saved`, `--tagged`, `--out DIR`, `--media-dir DIR`, `--pause-ms N`,
-`--max-media-size SIZE`, `--limit N`, `--resume`, `--refresh`, `--dry-run`,
+`--max-media-size SIZE`, `--limit N`, `--resume`,
 `--backend`, `--session`, `--cdp-url`, `--help`, `--version`. Run
 `pnpm dl ig --help` for the full text.
 
