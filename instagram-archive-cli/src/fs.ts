@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { writeAtomicFile } from "../../lib/storage.ts";
 
 export interface ArchiveFs {
   mkdir(path: string): void;
@@ -71,7 +72,7 @@ export function createArchiveFs(): ArchiveFs {
       writeFileSync(path, text, { mode: 0o600 });
     },
     writeAtomicText(path, text) {
-      atomicWriteBytes(path, new TextEncoder().encode(text));
+      writeAtomicFile(path, text, 0o600);
     },
     writeAtomicBytes: atomicWriteBytes,
     listDirs(path) {

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +22,36 @@ function store(): ResearchStore {
 }
 
 describe("research store", () => {
+  it("publishes state without taking another writer's staging name", () => {
+    const target = store();
+    const foreign = target.statePath + ".tmp";
+    writeFileSync(foreign, "other writer's staging bytes");
+    target.saveState({ ...target.loadState(), posts: 2 });
+    expect({ posts: target.loadState().posts, staging: existsSync(foreign) ? readFileSync(foreign, "utf8") : null })
+      .toEqual({ posts: 2, staging: "other writer's staging bytes" });
+    expect(readdirSync(target.root).filter((name) => name.startsWith("state.json.tmp."))).toEqual([]);
+  });
+
+  it("replaces state with the usual umask-derived file mode", () => {
+    const target = store();
+    target.saveState({ ...target.loadState(), posts: 1 });
+    target.saveState({ ...target.loadState(), posts: 3 });
+    expect(target.loadState().posts).toBe(3);
+    expect(statSync(target.statePath).mode & 0o777).toBe(0o666 & ~process.umask());
+    expect(readdirSync(target.root).filter((name) => name.startsWith("state.json.tmp"))).toEqual([]);
+  });
+
+  it("cleans its staging file when replacement fails without deleting the destination", () => {
+    const target = store();
+    const state = target.loadState();
+    mkdirSync(target.statePath);
+    const sentinel = join(target.statePath, "keep");
+    writeFileSync(sentinel, "keep this directory");
+    expect(() => target.saveState(state)).toThrow();
+    expect(readFileSync(sentinel, "utf8")).toBe("keep this directory");
+    expect(readdirSync(target.root).filter((name) => name.startsWith("state.json.tmp"))).toEqual([]);
+  });
+
   it("allows one active run at a time", () => {
     const target = store();
     const release = target.acquireLock();
