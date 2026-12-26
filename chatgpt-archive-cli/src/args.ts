@@ -10,6 +10,10 @@ export const USAGE = `dl chatgpt — download ChatGPT conversations to your mach
 
 Usage:
   dl chatgpt download [options]
+  dl chatgpt dedup [--out DIR]
+
+Dedup rebuilds the derived indexes from saved records offline; it does not
+modify records.jsonl or connect to the browser.
 
 Options:
   --since ISO            only archive chats at or after this ISO-8601 timestamp

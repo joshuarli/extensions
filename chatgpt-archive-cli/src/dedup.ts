@@ -14,10 +14,10 @@ export interface DedupSummary {
  *   nodes.jsonl    — one line per unique mapping node, keyed by content hash
  *   versions.jsonl — one line per record version, referencing node hashes
  *   quarantine.jsonl — lines that could not be decoded or split (kept, never dropped)
- * `records.jsonl` itself is never modified. The two index files are
- * written to `.part` files and renamed into place only after the
- * input is fully consumed, so an interrupted build never leaves a
- * half-written index behind. Memory is bounded by the largest single
+ * `records.jsonl` itself is never modified. The derived index files are
+ * written to `.part` files and atomically replaced individually only after
+ * the input is fully consumed. An interrupted read leaves the previous
+ * indexes intact. Memory is bounded by the largest single
  * record plus the set of distinct node hashes.
  */
 export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRecordLine: (line: string) => { id: string; createdMs: number; updatedMs: number; recordSha256: string; record: unknown } | null): Promise<DedupSummary> {
@@ -25,9 +25,6 @@ export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRe
   const versionsPart = join(outputDir, "versions.jsonl.part");
   const quarantinePart = join(outputDir, "quarantine.jsonl.part");
   fs.mkdir(outputDir);
-  fs.writeText(nodesPart, "");
-  fs.writeText(versionsPart, "");
-  fs.writeText(quarantinePart, "");
   const seenNodes = new Set<string>();
   let nodeCount = 0;
   let versionCount = 0;
@@ -37,6 +34,9 @@ export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRe
     fs.appendText(quarantinePart, JSON.stringify({ reason, line }) + "\n");
   };
   try {
+    fs.writeText(nodesPart, "");
+    fs.writeText(versionsPart, "");
+    fs.writeText(quarantinePart, "");
     for await (const line of fs.readLines(join(outputDir, "records.jsonl"))) {
       const decoded = decodeRecordLine(line);
       if (decoded === null) {
@@ -68,19 +68,20 @@ export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRe
         ...(split.version.currentNode !== undefined ? { currentNode: split.version.currentNode } : {}),
       }) + "\n");
     }
-  } catch (error) {
-    // An interrupted read must not publish partial indexes.
+    fs.replace(nodesPart, join(outputDir, "nodes.jsonl"));
+    fs.replace(versionsPart, join(outputDir, "versions.jsonl"));
+    const quarantinePath = join(outputDir, "quarantine.jsonl");
+    if (quarantined > 0) {
+      fs.replace(quarantinePart, quarantinePath);
+    } else {
+      fs.remove(quarantinePath);
+    }
+  } finally {
+    // An interrupted read must not publish partial indexes; publication
+    // can also fail, so clean up temporary files on either path.
     for (const part of [nodesPart, versionsPart, quarantinePart]) {
       try { fs.remove(part); } catch { /* best effort */ }
     }
-    throw error;
-  }
-  fs.rename(nodesPart, join(outputDir, "nodes.jsonl"));
-  fs.rename(versionsPart, join(outputDir, "versions.jsonl"));
-  if (quarantined > 0) {
-    fs.rename(quarantinePart, join(outputDir, "quarantine.jsonl"));
-  } else {
-    try { fs.remove(quarantinePart); } catch { /* none */ }
   }
   return { nodes: nodeCount, versions: versionCount, quarantined };
 }

@@ -99,6 +99,8 @@ describe("chatgpt-archive arguments", () => {
     expect(USAGE).toContain("--include-archived");
     expect(USAGE).toContain("ISO-8601");
     expect(USAGE).toContain("append-only");
+    expect(USAGE).toContain("dl chatgpt dedup [--out DIR]");
+    expect(parseArgs(["dedup", "--help"])).toEqual({ kind: "help" });
     expect(USAGE).toContain("resumes");
     expect(USAGE).toContain("--no-media");
     expect(USAGE).toContain("best-effort");
