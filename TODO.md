@@ -1,16 +1,6 @@
 Prefix: EXT
 Next: 64
 
-### EXT-55 · P2 · A stale discovery ledger lock holder can remove its successor lock
-
-- **Area:** X discovery / follow ledger
-- **Where:** `x-discovery-core/src/ledger.ts` (`withLock`); `lib/archive-lock.ts` (existing lock helper).
-- **Problem:** The missing ledger directory, busy-loop and follow failure-exit defects were fixed by #69 and #70, with the existing synthetic filesystem and CLI controls passing; #76 also shares atomic ledger publication. The lock still removes a directory older than 60 seconds and unconditionally removes the path in the holder's `finally` block. A paused holder can therefore delete a successor's lock after stale replacement, allowing another writer to enter. This remaining ownership race is source-confirmed, not a demonstrated live-account incident.
-- **Recommendation:** Establish and preserve the lock owner's identity during stale replacement and release so an old holder cannot remove its successor; evaluate the existing `lockArchiveFile` helper only if its semantics fit. Keep the missing-parent, immediate-permission-error, contention-wait and follow-exit behavior intact.
-- **Acceptance:** A disposable synthetic stale-holder/successor test shows that old-holder cleanup cannot remove the current lock; the existing missing-directory, permission-error, contention and non-zero follow-failure tests still pass.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### EXT-58 · P3 · Instagram archives do not record or check which account they belong to
 
 - **Area:** Instagram archive / account identity

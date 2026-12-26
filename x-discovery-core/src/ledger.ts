@@ -1,7 +1,8 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Schema } from "effect";
 import { writeAtomicFile } from "../../lib/storage.ts";
+import { lockArchiveFile } from "../../lib/archive-lock.ts";
 
 export const FindStatusSchema = Schema.Literals(["seen", "followed"]);
 export type FindStatus = Schema.Schema.Type<typeof FindStatusSchema>;
@@ -25,39 +26,55 @@ function isErrno(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
+function lockTimeout(lock: string, cause?: unknown): Error {
+  return new Error("Timed out waiting for the ledger lock at " + lock + ".", { cause });
+}
+
 function withLock<T>(path: string, work: () => T): T {
   mkdirSync(dirname(path), { recursive: true });
   const lock = path + ".lock";
-  const staleMs = 60_000;
-  const deadline = Date.now() + 10_000;
+  const deadline = performance.now() + 10_000;
   const wait = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  // This persistent, empty lock file must never be unlinked. SQLite owns the
+  // process lifetime of the lock, so neither a pause nor process death can
+  // leave a successor subject to the former holder's cleanup.
   for (;;) {
     try {
-      mkdirSync(lock);
+      closeSync(openSync(lock, "ax", 0o600));
       break;
     } catch (error) {
       if (!isErrno(error, "EEXIST")) throw error;
-      let stale = false;
       try {
         const entry = lstatSync(lock);
+        if (entry.isFile() && entry.size === 0) break;
         if (!entry.isDirectory()) throw error;
-        stale = Date.now() - entry.mtimeMs > staleMs;
+        if (Date.now() - entry.mtimeMs > 60_000) {
+          throw new Error("Legacy ledger lock directory at " + lock + " may still have a writer; stop all older writers before removing it.", { cause: error });
+        }
       } catch (cause) {
         if (!isErrno(cause, "ENOENT")) throw cause;
       }
-      if (stale) {
-        rmSync(lock, { recursive: true, force: true });
-        continue;
-      }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) throw new Error("Timed out waiting for the ledger lock at " + lock + ".");
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) throw lockTimeout(lock);
+      // A fresh legacy directory may be released normally by its owner.
+      // Never remove it on the basis of its age.
       Atomics.wait(wait, 0, 0, Math.min(50, remaining));
     }
+  }
+  let unlock: () => void;
+  try {
+    unlock = lockArchiveFile(lock, Math.max(0, Math.ceil(deadline - performance.now())));
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : null;
+    if (typeof cause === "object" && cause !== null && "errcode" in cause && cause.errcode === 5) {
+      throw lockTimeout(lock, error);
+    }
+    throw error;
   }
   try {
     return work();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    unlock();
   }
 }
 
