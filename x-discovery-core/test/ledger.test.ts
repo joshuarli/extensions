@@ -1,4 +1,6 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
@@ -45,6 +47,53 @@ describe("find ledger", () => {
     expect(setFollowState(path, ["900"], "seen")).toBe(1);
     expect(readLedger(path)[0]).toMatchObject({ status: "seen" });
     expect(readLedger(path)[0]?.followed_at).toBeUndefined();
+  });
+
+  it("opens a new nested ledger parent before locking", () => {
+    const nested = join(directory, "nested", "new", "finds.jsonl");
+    expect(markFollowed(nested, ["900"])).toBe(0);
+    expect(appendFinds(nested, [record("1")])).toEqual({ added: 1, duplicates: 0 });
+    expect(markFollowed(nested, ["900"])).toBe(1);
+    expect(readLedger(nested)[0]).toMatchObject({ status: "followed" });
+  });
+
+  it("reports an invalid parent instead of retrying mkdir", () => {
+    const notDirectory = join(directory, "not-directory");
+    writeFileSync(notDirectory, "not a directory");
+    expect(() => markFollowed(join(notDirectory, "finds.jsonl"), ["900"])).toThrow(expect.objectContaining({ code: "EEXIST" }));
+  });
+
+  it.skipIf(process.getuid === undefined || process.getuid() === 0)("surfaces denied lock creation as EACCES", () => {
+    chmodSync(directory, 0o555);
+    try {
+      expect(() => markFollowed(path, ["900"])).toThrow(expect.objectContaining({ code: "EACCES" }));
+    } finally {
+      chmodSync(directory, 0o755);
+    }
+  });
+
+  it("waits for an existing lock directory to be released", async () => {
+    appendFinds(path, [record("1")]);
+    const lock = path + ".lock";
+    mkdirSync(lock);
+    const child = spawn(process.execPath, [
+      "-e", 'setTimeout(() => require("node:fs").rmdirSync(process.argv[1]), 150)', lock,
+    ], { stdio: "ignore" });
+    const exited = once(child, "exit");
+    try {
+      expect(markFollowed(path, ["900"])).toBe(1);
+      expect(await exited).toEqual([0, null]);
+      expect(readLedger(path)[0]).toMatchObject({ status: "followed" });
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    }
+  });
+
+  it("refuses a file in the lock path without removing it", () => {
+    const lock = path + ".lock";
+    writeFileSync(lock, "not a lock directory");
+    expect(() => markFollowed(path, ["900"])).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(readFileSync(lock, "utf8")).toBe("not a lock directory");
   });
 
   it("reports a torn record with its line number instead of a raw syntax error", () => {
