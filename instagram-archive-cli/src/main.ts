@@ -24,10 +24,9 @@ const INTERRUPT_MESSAGE = "Stopping after the current post or media file. Saved 
 
 function expectedArchiveAccount(
   options: CommandOptions,
-  fs: ReturnType<typeof createArchiveFs>,
   writing: boolean,
 ): string | undefined {
-  const { accountId, historical } = inspectArchiveIdentity(fs, options.outRoot),
+  const { accountId, historical } = inspectArchiveIdentity(options.outRoot),
     supplied = options.expectedAccountId;
   if (accountId !== undefined && supplied !== undefined && accountId !== supplied) {
     throw accountMismatch(options, accountId, supplied);
@@ -79,10 +78,10 @@ async function run(options: CommandOptions, signal: AbortSignal): Promise<number
   // Reject mismatches and ambiguous ownership before a mutable database open or archive lock.
   assertRunnable(fs, options.outRoot, options.resume);
   const writing = options.command !== "following";
-  const client = await connectForArchive(options, signal, expectedArchiveAccount(options, fs, writing));
+  const client = await connectForArchive(options, signal, expectedArchiveAccount(options, writing));
   try {
     if (options.command === "following") {
-      assertAccount(options, expectedArchiveAccount(options, fs, false), client.accountId);
+      assertAccount(options, expectedArchiveAccount(options, false), client.accountId);
       const names = await listFollowing(client, createProgressReporter(), signal);
       process.stdout.write(names.join("\n") + (names.length > 0 ? "\n" : ""));
       return 0;
@@ -103,7 +102,7 @@ async function runLockedArchive(
   try {
     assertRunnable(fs, options.outRoot, options.resume);
     // Another command may have bound the archive while the browser connection was opening.
-    if (client) assertAccount(options, expectedArchiveAccount(options, fs, true), client.accountId);
+    if (client) assertAccount(options, expectedArchiveAccount(options, true), client.accountId);
     const db = openArchiveDb(fs, options.outRoot);
     try {
       return await runArchive(options, signal, fs, db, client);

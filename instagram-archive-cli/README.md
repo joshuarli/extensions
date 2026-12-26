@@ -36,8 +36,12 @@ empty archive records only the opaque account ID in `archive.db` at its first
 valid account-authenticated write. Later commands refuse an account mismatch
 before recording posts, modifying media or clearing a parked job.
 
-An existing archive with content but no recorded owner is ambiguous: no account
+An existing archive with content or legacy collection/job markers but no recorded
+owner is ambiguous, even if a marker is a symlink or orphaned file. No account
 is inferred from the collection's username, directory name or current browser.
+Connected commands require a regular `archive.db` file if one exists; a
+symlinked database leaf is refused. A deliberately selected archive root
+directory may itself be reached via a symlink.
 If you know its original owner ID, explicitly bind it on the next online write:
 
 ```

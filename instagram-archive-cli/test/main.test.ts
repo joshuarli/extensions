@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,6 +82,8 @@ function snapshotArchive(): Map<string, string | null> {
       if (entry.isDirectory()) {
         snapshot.set(key + "/", null);
         walk(path, key + "/");
+      } else if (entry.isSymbolicLink()) {
+        snapshot.set(key, "symlink:" + readlinkSync(path));
       } else {
         snapshot.set(key, readFileSync(path).toString("base64"));
       }
@@ -224,6 +226,56 @@ describe("Instagram archive account ownership", () => {
       expect(snapshotArchive()).toEqual(before);
       rmSync(out, { recursive: true, force: true });
     }
+  });
+
+  it("treats symlinked, dangling and non-directory legacy collection names as ambiguous, without following them", async () => {
+    quiet();
+    const fs = createArchiveFs(), target = join(root, "historical");
+    fs.writeText(join(target, "media", "owner.jpg"), "fixture-image");
+    for (const marker of ["symlink", "dangling", "file"]) {
+      mkdirSync(out);
+      const path = join(out, "@account-saved");
+      if (marker === "symlink") symlinkSync(target, path, "dir");
+      else if (marker === "dangling") symlinkSync(join(root, "absent"), path, "dir");
+      else fs.writeText(path, "legacy marker");
+      const before = snapshotArchive();
+      expect(await main(["scan", "--saved", "--out", out])).toBe(2);
+      expect(connect).not.toHaveBeenCalled();
+      expect(snapshotArchive()).toEqual(before);
+      expect(readFileSync(join(target, "media", "owner.jpg"), "utf8")).toBe("fixture-image");
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a symlinked or nonregular database leaf before connecting or touching its target", async () => {
+    quiet();
+    const target = join(root, "other.db"), db = new ArchiveDb(target);
+    db.close();
+    const targetBytes = readFileSync(target);
+    for (const marker of ["symlink", "dangling", "directory"]) {
+      mkdirSync(out);
+      const leaf = join(out, "archive.db");
+      if (marker === "symlink") symlinkSync(target, leaf, "file");
+      else if (marker === "dangling") symlinkSync(join(root, "absent.db"), leaf, "file");
+      else mkdirSync(leaf);
+      const before = snapshotArchive();
+      expect(await main(["scan", "--saved", "--out", out])).toBe(1);
+      expect(connect).not.toHaveBeenCalled();
+      expect(snapshotArchive()).toEqual(before);
+      expect(readFileSync(target).equals(targetBytes)).toBe(true);
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it("retains an explicitly selected archive root directory symlink", async () => {
+    quiet();
+    const actualRoot = join(root, "actual-archive");
+    mkdirSync(actualRoot);
+    symlinkSync(actualRoot, out, "dir");
+    mockAccount("owner-A", ["a"]);
+    expect(await main(["scan", "--saved", "--out", out])).toBe(0);
+    expect(dbState()).toEqual({ version: 2, account: ["owner-A"], posts: ["a"] });
+    expect(existsSync(join(actualRoot, "archive.db"))).toBe(true);
   });
 
   it("auto-binds an empty v1 archive on its first valid account-authenticated write, never on following", async () => {

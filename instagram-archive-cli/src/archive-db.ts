@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
@@ -71,25 +71,33 @@ function archiveAccountId(db: DatabaseSync, version: 0 | typeof LEGACY_VERSION |
   return id;
 }
 
+function hasLegacyEntries(root: string, missingDatabase: boolean): boolean {
+  // Read names, not Dirent types or their targets. Even an orphaned or symlinked
+  // collection marker makes an unowned root ambiguous.
+  const names = lstatSync(root, { throwIfNoEntry: false }) ? readdirSync(root) : [];
+  if (missingDatabase && names.includes("archive.db")) throw new Error("Instagram archive.db changed during admission: " + root);
+  return names.some((name) => name.startsWith("@") || name.startsWith("ig-") || name === "collections" || name === "job.json");
+}
+
 /** Read admission state without creating, importing, migrating or writing the archive. */
-export function inspectArchiveIdentity(fs: ArchiveFs, root: string): { accountId: string | undefined; historical: boolean } {
+export function inspectArchiveIdentity(root: string): { accountId: string | undefined; historical: boolean } {
   const path = join(root, "archive.db"),
-    // A flattened collection, older per-account layout or parked job is not a fresh archive.
-    legacyData = fs.listDirs(root).some((name) => name.startsWith("@") || name.startsWith("ig-") || name === "collections")
-      || fs.exists(join(root, "job.json"));
-  if (!lstatSync(path, { throwIfNoEntry: false })) return { accountId: undefined, historical: legacyData };
+    leaf = lstatSync(path, { throwIfNoEntry: false });
+  if (!leaf) return { accountId: undefined, historical: hasLegacyEntries(root, true) };
+  if (!leaf.isFile()) throw new Error("Instagram archive.db must be a regular file: " + path);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const version = archiveVersion(db),
-      accountId = archiveAccountId(db, version),
-      hasRows = version !== 0 && Boolean(db.prepare(`
-        SELECT 1 FROM collections
-        UNION ALL SELECT 1 FROM posts
-        UNION ALL SELECT 1 FROM membership
-        UNION ALL SELECT 1 FROM media_files
-        LIMIT 1
-      `).get());
-    return { accountId, historical: legacyData || hasRows || accountId !== undefined };
+      accountId = archiveAccountId(db, version);
+    if (accountId !== undefined) return { accountId, historical: true };
+    const hasRows = version !== 0 && Boolean(db.prepare(`
+      SELECT 1 FROM collections
+      UNION ALL SELECT 1 FROM posts
+      UNION ALL SELECT 1 FROM membership
+      UNION ALL SELECT 1 FROM media_files
+      LIMIT 1
+    `).get());
+    return { accountId, historical: hasRows || hasLegacyEntries(root, false) };
   } finally {
     db.close();
   }
