@@ -8,11 +8,11 @@ import { saveTab, type SaveDependencies } from "../../onefile-core/src/workflow.
 import type { SaveOptions } from "./args.ts";
 import { resolveBackend } from "./backend.ts";
 
-export async function assembleCapture(payload: unknown, loaderSource: string, fetchResource: SaveDependencies["fetchResource"] = fetchResourceBytes, archiveKind: "appended" | "portable" = "appended"): Promise<{ filename: string; bytes: Uint8Array; missingCount: number }> {
+export async function assembleCapture(payload: unknown, loaderSource: string, fetchResource?: SaveDependencies["fetchResource"], archiveKind: "appended" | "portable" = "appended", trustedPageUrl?: string): Promise<{ filename: string; bytes: Uint8Array; missingCount: number }> {
   let saved: { filename: string; bytes: Uint8Array } | undefined;
   const outcome = await Effect.runPromise(saveTab({ id: 1 }, {
     executeCapture: async () => payload,
-    fetchResource,
+    fetchResource: fetchResource ?? ((url) => fetchResourceBytes(url, undefined, trustedPageUrl)),
     loadLoaderSource: async () => loaderSource,
     downloadBlob: async (blob, filename) => { saved = { filename, bytes: new Uint8Array(await blob.arrayBuffer()) }; return 1; },
     setActionState: async () => {},
@@ -48,8 +48,10 @@ export async function save(options: SaveOptions, signal?: AbortSignal): Promise<
     page = await context.newPage();
     await page.goto(options.url, { waitUntil: "load" });
     await page.evaluate(captureScript);
+    const observedPageUrl = page.url();
     const payload: unknown = await page.evaluate(() => globalThis.onefileCapture!("onefile-cli", Date.now()));
-    const archive = await assembleCapture(payload, loaderScript, undefined, options.portable ? "portable" : "appended");
+    const trustedPageUrl = new URL(page.url()).origin === new URL(observedPageUrl).origin ? observedPageUrl : "";
+    const archive = await assembleCapture(payload, loaderScript, undefined, options.portable ? "portable" : "appended", trustedPageUrl);
     await mkdir(options.out, { recursive: true });
     const path = join(options.out, archive.filename);
     await writeFile(path, archive.bytes, { flag: "wx" });

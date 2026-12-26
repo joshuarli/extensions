@@ -13,14 +13,14 @@ const text = "Salt the fish and leave it on a rack in the fridge until the skin 
   article = `<!doctype html><title>Drying fish</title><article><h1>Drying fish</h1><p>${text}</p><p>Crème fraîche.</p>
 <img src="https://192.168.1.1/admin.png" alt="Router"><img src="/rack.png" alt="Rack"></article>`;
 
-function webPage(answer: (url: string) => Response) {
+function webPage(answer: (url: string, init?: RequestInit) => Response) {
   const requests: { url: string; credentials: RequestCredentials | undefined; cache: RequestCache | undefined }[] = [],
     client = createTansuClient({ origin: "https://notes.example.com", token: "tansu_a" }, async () =>
       Response.json({ mutationId: "m", name: "n", markdown: "![[z-images/rack.webp]]" }, { status: 201 })),
     source = createWebSource(client, {
       fetch: async (input, init) => {
         requests.push({ url: String(input), credentials: init?.credentials, cache: init?.cache });
-        return answer(String(input));
+        return answer(String(input), init);
       },
       toWebp: async (image) => image,
       now: () => 5,
@@ -81,4 +81,37 @@ test("a private address is refused, also after a redirect", async () => {
     expect(isPublicHost(new URL(address).hostname), address).toBe(false);
   }
   for (const host of ["example.com", "1.example.com", "xn--bcher-kva.example"]) expect(isPublicHost(host), host).toBe(true);
+});
+
+test("an agent web import refuses a private redirect before another request", async () => {
+  const followed: string[] = [],
+    { requests, read } = webPage((_url, init) => {
+      // Simulate browser auto-follow in the injected fetcher, not a real network request.
+      if (init?.redirect !== "manual") {
+        followed.push("https://router.local/");
+        return Object.defineProperty(html(article), "url", { value: "https://router.local/" });
+      }
+      return new Response(null, { status: 302, headers: { location: "https://router.local/" } });
+    });
+  expect(await Effect.runPromise(Effect.flip(read("https://blog.example.com/")))).toMatchObject({
+    retryable: false,
+  });
+  expect(requests).toEqual([{ url: "https://blog.example.com/", credentials: "omit", cache: "no-store" }]);
+  expect(followed).toEqual([]);
+});
+
+test("readable HTTPS redirects are followed under the original public import policy", async () => {
+  const { requests, read } = webPage((url, init) => {
+    expect(init?.redirect).toBe("manual");
+    if (url.endsWith("/start")) return new Response(null, { status: 302, headers: { location: "https://another.example.com/article" } });
+    return Object.defineProperty(html(`<title>Fish</title><article><h1>Fish</h1><p>${text}</p></article>`), "url", { value: url });
+  });
+  expect(await Effect.runPromise(read("https://blog.example.com/start"))).toMatchObject({ url: "https://another.example.com/article" });
+  expect(requests.map(({ url }) => url)).toEqual(["https://blog.example.com/start", "https://another.example.com/article"]);
+});
+
+test("an opaque manual redirect is refused rather than retried", async () => {
+  const { requests, read } = webPage(() => Object.defineProperty(new Response(null), "type", { value: "opaqueredirect" }));
+  expect(await Effect.runPromise(Effect.flip(read("https://blog.example.com/start")))).toMatchObject({ retryable: false });
+  expect(requests).toHaveLength(1);
 });

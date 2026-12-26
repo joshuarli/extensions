@@ -24,7 +24,7 @@ export interface SaveTab {
 
 export interface SaveDependencies {
   executeCapture: (tabId: number, saveId: string) => Promise<unknown>;
-  fetchResource: (url: string) => Promise<{ data: Uint8Array; mime: string }>;
+  fetchResource: (url: string, pageUrl: string) => Promise<{ data: Uint8Array; mime: string }>;
   downloadBlob: (blob: Blob, filename: string) => Promise<number>;
   loadLoaderSource: () => Promise<string>;
   setActionState: (tabId: number, title: string, badge: string) => Promise<void>;
@@ -114,7 +114,7 @@ export function saveTab(
       payload.resources,
       (reference, index) =>
         Effect.tryPromise({
-          try: () => deps.fetchResource(reference.url),
+          try: () => deps.fetchResource(reference.url, payload.pageUrl),
           catch: (error) => error,
           }).pipe(
             Effect.map((value) => ({ index, url: reference.url, kind: reference.kind, fetched: true as const, value })),
@@ -193,7 +193,7 @@ export function saveTab(
           }
           if (archivedPaths.has(name)) continue;
           const fetchedDep = yield* Effect.tryPromise({
-            try: () => deps.fetchResource(resolved.href),
+            try: () => deps.fetchResource(resolved.href, payload.pageUrl),
             catch: (error) => error,
           }).pipe(
             Effect.map((value) => ({ fetched: true as const, value })),

@@ -94,7 +94,7 @@ export async function saveXThread(
         { id: tabId, url: sourceUrl, title: payload.title },
         {
           executeCapture: async () => payload,
-          fetchResource: (url) => fetchResourceBytes(url),
+          fetchResource: (url, pageUrl) => fetchResourceBytes(url, undefined, pageUrl),
           loadLoaderSource,
           downloadBlob: async (blob, filename) => {
             updateXThreadProgress(tabId, "X thread: saving download…");

@@ -47,11 +47,13 @@ export function createOnefileBackground(
       executeCapture: async (tabId, saveId) =>
         chrome.scripting.executeScript({
           target: { tabId },
+          world: "ISOLATED",
           injectImmediately: true,
           files: ["inject/onefile/capture.js"],
         }).then(async () => {
           const [result] = await chrome.scripting.executeScript({
             target: { tabId },
+            world: "ISOLATED",
             injectImmediately: true,
             func: (stamp: string, nowMs: number) =>
               (globalThis as unknown as { onefileCapture: (stamp: string, nowMs: number) => unknown }).onefileCapture(
@@ -62,7 +64,7 @@ export function createOnefileBackground(
           });
           return result?.result;
         }),
-      fetchResource: (url) => fetchResourceBytes(url),
+      fetchResource: (url, pageUrl) => fetchResourceBytes(url, undefined, pageUrl),
       downloadBlob: async (blob, filename) => {
         const archive = await createArchiveBlobUrl(
           await blob.arrayBuffer(),

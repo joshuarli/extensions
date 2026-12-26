@@ -38,7 +38,7 @@ export class DownloadFailedError extends Schema.TaggedError<DownloadFailedError>
   }
 }
 
-export const ResourceFailureReason = Schema.Literals(["timeout", "too-large", "bad-status", "network"]);
+export const ResourceFailureReason = Schema.Literals(["timeout", "too-large", "bad-status", "network", "blocked"]);
 
 export type ResourceFailureReason = Schema.Schema.Type<typeof ResourceFailureReason>;
 

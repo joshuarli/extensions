@@ -51,6 +51,7 @@ function readTab(tabId: number) {
     try: async () => {
       const [frame] = await chrome.scripting.executeScript({
         target: { tabId },
+        world: "ISOLATED",
         func: () => ({ html: document.documentElement.outerHTML, title: document.title, url: location.href }),
       });
       return Schema.decodeUnknownSync(SnapshotSchema)(frame?.result);

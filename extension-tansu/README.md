@@ -68,3 +68,15 @@ The browser test needs a `tansu` binary and a production build. Its responses ar
 pnpm run dist
 TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu
 ```
+
+
+### Web resource copy boundaries
+
+Images on an explicitly saved page may be copied from the page's own HTTP(S) origin,
+including a local page. Cross-origin local address literals, single-label names,
+localhost and the `.localhost`, `.local` and `.home.arpa` suffixes are refused
+before fetch or upload. Any readable redirect is checked before it is followed.
+A refused image remains a non-embedded source reference when possible. Browser
+redirects with hidden destinations are refused rather than followed. Agent-initiated
+web imports retain the stricter public HTTPS hostname policy and omit credentials.
+These URL-level checks do not guarantee DNS resolution, rebinding or proxy safety.

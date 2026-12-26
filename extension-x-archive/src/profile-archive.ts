@@ -126,7 +126,7 @@ async function archiveProfile(
 
   let pictures = 0, missingPictures = 0;
   const readImage: ReadImage = async (url) => {
-    const picture = signal.aborted ? null : await fetchResourceBytes(pictureUrl(url)).catch(() => null);
+    const picture = signal.aborted ? null : await fetchResourceBytes(pictureUrl(url), undefined, "https://x.com/").catch(() => null);
     if (picture) report(`${posts.size} posts read. Saving pictures: ${++pictures}…`);
     else missingPictures += 1;
     return picture;

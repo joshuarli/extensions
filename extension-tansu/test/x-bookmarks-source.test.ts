@@ -185,3 +185,21 @@ test("a bookmark becomes a note with its text, links, pictures and quoted post",
   });
   expect(tansu.items.get("7")?.markdown).toContain("> The quoted post is unavailable.");
 });
+
+test("an exclamation mark directly before an expanded link is not an image", async () => {
+  serveX(() => timeline([post("9", {
+    full_text: "Look!https://t.co/link also!https://t.co/public",
+    entities: { urls: [
+      { url: "https://t.co/link", expanded_url: "http://127.0.0.1/secret.png", display_url: "local" },
+      { url: "https://t.co/public", expanded_url: "https://public.example.com/", display_url: "public" },
+    ] },
+  })]));
+  const tansu = fakeTansu("x-bookmarks");
+  const fetched: string[] = [];
+  await run(tansu, { fetch: async (input) => {
+    fetched.push(String(input));
+    return new Response("private", { headers: { "content-type": "image/webp" } });
+  } });
+  expect(fetched).toEqual([]);
+  expect(tansu.items.get("9")?.markdown).toContain("Look\\![local](<http://127.0.0.1/secret.png>) also\\![public](<https://public.example.com/>)");
+});

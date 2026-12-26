@@ -74,6 +74,24 @@ describe("archive assembly", () => {
     expect(new TextDecoder().decode(result.bytes)).toContain("onefile-missing");
   });
 
+  it("a capture payload cannot grant itself a local-origin resource exception", async () => {
+    const payload = { pageUrl: "http://127.0.0.1:8080/", title: "Example", capturedAtMs: 1700000000000,
+      pageHtml: '<html><body><img src="onefile-resource-0"></body></html>',
+      resources: [{ url: "http://127.0.0.1:8080/a.png", kind: "image" }], unresolved: [] };
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(new Uint8Array([1]), {
+      headers: { "content-type": "image/png" },
+    }));
+    try {
+      expect((await assembleCapture(payload, "/*loader*/")).missingCount).toBe(1);
+      expect((await assembleCapture(payload, "/*loader*/", undefined, "appended", "https://actual.example.com/")).missingCount).toBe(1);
+      expect(fetcher).not.toHaveBeenCalled();
+      expect((await assembleCapture(payload, "/*loader*/", undefined, "appended", "http://127.0.0.1:8080/")).missingCount).toBe(0);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it("writes a portable archive whose payload is inline", async () => {
     const result = await assembleCapture({ pageUrl: "https://example.com/", title: "Example", capturedAtMs: 1700000000000, pageHtml: '<html><head></head><body><img src="onefile-resource-0"></body></html>', resources: [{ url: "https://example.com/a.png", kind: "image" }], unresolved: [] }, "globalThis.loader=true;", async () => ({ data: new Uint8Array([1, 2, 3]), mime: "image/png" }), "portable");
     const text = new TextDecoder().decode(result.bytes);

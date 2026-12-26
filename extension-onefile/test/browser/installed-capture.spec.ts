@@ -25,7 +25,7 @@ test("installed suite captures a local page and downloads a readable polyglot ar
       return;
     }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end('<!doctype html><html><head><title>Installed capture</title></head><body><p>捕获 fixture</p><img src="/image.png"></body></html>');
+    response.end('<!doctype html><html><head><title>Installed capture</title></head><body><p>捕获 fixture</p><img src="/image.png"><script>globalThis.onefileCapture=()=>{throw new Error("untrusted main-world capture")}</script></body></html>');
   });
   let context: BrowserContext | undefined;
   try {

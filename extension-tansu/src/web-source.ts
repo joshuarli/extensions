@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { fetchCheckedResource, ResourcePolicyError } from "../../lib/resource-fetch.ts";
 import type { TansuClient } from "./client.ts";
 import { ANY_HOST, type ImportSource, SourceError } from "./imports.ts";
 import type { ImageDependencies } from "./page-images.ts";
@@ -62,7 +63,7 @@ function fetchPage(url: URL, fetch: typeof globalThis.fetch) {
     catch: (cause) =>
       cause instanceof SourceError
         ? cause
-        : new SourceError({ message: cause instanceof Error ? cause.message : String(cause), retryable: true }),
+        : new SourceError({ message: cause instanceof Error ? cause.message : String(cause), retryable: !(cause instanceof ResourcePolicyError) }),
   });
 }
 
@@ -89,18 +90,13 @@ function decodeHtml(bytes: ArrayBuffer, contentType: string): string {
 }
 
 function publicFetch(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
-  return async (input, init) => {
-    requirePublic(input instanceof Request ? input.url : String(input));
-    const response = await fetch(input, { ...init, credentials: "omit", cache: "no-store" });
-    if (response.url) requirePublic(response.url);
-    return response;
-  };
+  return (input, init) => fetchCheckedResource(fetch, input instanceof Request ? input.url : String(input),
+    { ...init, credentials: "omit", cache: "no-store" }, requirePublic);
 }
 
-function requirePublic(address: string): void {
-  const url = new URL(address);
+function requirePublic(url: URL): void {
   if (url.protocol !== "https:" || !isPublicHost(url.hostname)) {
-    throw new SourceError({ message: `The address is not on the public web. ${OPEN_PAGE}`, retryable: false });
+    throw new ResourcePolicyError(`The address is not on the public web. ${OPEN_PAGE}`);
   }
 }
 
