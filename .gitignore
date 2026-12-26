@@ -7,3 +7,4 @@ node_modules/
 
 # Real X discovery ledgers are local state; synthetic fixtures use finds.synthetic.jsonl
 docs/x-discover/*/finds.jsonl
+docs/x-discover/*/finds.jsonl.lock

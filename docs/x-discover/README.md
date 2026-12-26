@@ -18,6 +18,8 @@ Earlier commits contain real finds. On 2026-12-24 the owner declined to purge th
 
 ## Follow
 
+Ledger writers serialize on a persistent, empty SQLite-backed `finds.jsonl.lock` file (or `--ledger` plus `.lock`). Contention waits at most ten seconds; a paused writer retains its lock, and process exit releases it automatically. Never unlink the new lock file, even when it appears empty. Before switching versions, stop all older discovery writers. If a legacy lock directory remains, do not remove it until all older writers have stopped; the new version will not preempt it merely because it is old. Older code cannot acquire the new lock file. A ledger write error does not replay an external follow.
+
 `x discover follow --handles=a,b` resolves each handle, checks the live `following` state before trusting the ledger, and marks the ledger after X confirms the follow. `--dry-run` reports decisions without following or writing. The action uses the observed `friendships/create.json` endpoint with the live session's CSRF token and web app bearer token; it never stores cookies on disk.
 
 ## Failure semantics

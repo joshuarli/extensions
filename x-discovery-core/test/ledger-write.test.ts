@@ -67,7 +67,7 @@ describe("ledger file publication", () => {
     expect(readLedger(path)[0]).toMatchObject({ status: "followed" });
     expect(statSync(path).mode & 0o777).toBe(0o644 & ~process.umask());
     expect(readFileSync(foreign, "utf8")).toBe("other writer's staging bytes");
-    expect(readdirSync(directory).sort()).toEqual(["finds.jsonl", "finds.jsonl.tmp"]);
+    expect(readdirSync(directory).sort()).toEqual(["finds.jsonl", "finds.jsonl.lock", "finds.jsonl.tmp"]);
     expect(observation.events.slice(0, 2)).toEqual(["file-sync", "rename"]);
   });
 
@@ -80,6 +80,6 @@ describe("ledger file publication", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(observation.stage).not.toBeNull();
     expect(existsSync(observation.stage!)).toBe(false);
-    expect(readdirSync(directory)).toEqual(["finds.jsonl"]);
+    expect(readdirSync(directory).sort()).toEqual(["finds.jsonl", "finds.jsonl.lock"]);
   });
 });

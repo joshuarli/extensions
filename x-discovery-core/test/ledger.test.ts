@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
@@ -72,8 +72,8 @@ describe("find ledger", () => {
     }
   });
 
-  it("waits for an existing lock directory to be released", async () => {
-    appendFinds(path, [record("1")]);
+  it("waits for an existing fresh legacy lock directory to be released", async () => {
+    writeFileSync(path, JSON.stringify(record("1")) + "\n");
     const lock = path + ".lock";
     mkdirSync(lock);
     const child = spawn(process.execPath, [
@@ -89,11 +89,43 @@ describe("find ledger", () => {
     }
   });
 
-  it("refuses a file in the lock path without removing it", () => {
+  it("refuses a nonempty file in the lock path without removing it", () => {
     const lock = path + ".lock";
     writeFileSync(lock, "not a lock directory");
     expect(() => markFollowed(path, ["900"])).toThrow(expect.objectContaining({ code: "EEXIST" }));
     expect(readFileSync(lock, "utf8")).toBe("not a lock directory");
+  });
+
+  it("uses the same path so a legacy writer refuses the persistent lock", () => {
+    appendFinds(path, [record("1")]);
+    const lock = path + ".lock";
+    const original = lstatSync(lock);
+    expect(original.isFile()).toBe(true);
+    expect(original.size).toBe(0);
+    // The old directory protocol only proceeds past EEXIST for a directory.
+    expect(() => mkdirSync(lock)).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(lstatSync(lock).isDirectory()).toBe(false);
+    expect(lstatSync(lock).ino).toBe(original.ino);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a symbolic lock without changing its target", () => {
+    const lock = path + ".lock";
+    const other = join(directory, "unrelated");
+    writeFileSync(other, "");
+    symlinkSync(other, lock);
+    expect(() => markFollowed(path, ["900"])).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(lstatSync(lock).isSymbolicLink()).toBe(true);
+    expect(readFileSync(other, "utf8")).toBe("");
+  });
+
+  it("does not take over an old legacy directory", () => {
+    const lock = path + ".lock";
+    mkdirSync(lock);
+    const past = new Date(Date.now() - 61_000);
+    utimesSync(lock, past, past);
+    expect(() => markFollowed(path, ["900"])).toThrow("stop all older writers before removing it");
+    // It remains untouched and can only be removed after an explicit migration.
+    expect(() => mkdirSync(lock)).toThrow(expect.objectContaining({ code: "EEXIST" }));
   });
 
   it("reports a torn record with its line number instead of a raw syntax error", () => {
