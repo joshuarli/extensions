@@ -97,3 +97,53 @@ test("a picture that links to its own full-size copy becomes one embed", async (
     "[![[z-images/p]]](https://elsewhere.example.com/)",
   );
 });
+
+test("a remote page cannot copy a private address or a public image redirecting to it", async () => {
+  const { client, uploads } = imageServer(),
+    fetched: string[] = [],
+    result = await Effect.runPromise(copyPageImages(client, [
+      "![local](http://127.1/secret.png)",
+      "![redirect](https://public.example.com/redirect.png)",
+      "![public](https://public.example.com/public.png)",
+    ].join("\n"), page, {
+      fetch: async (input) => {
+        const address = String(input);
+        fetched.push(address);
+        if (address.endsWith("/redirect.png")) return new Response(null, {
+          status: 302, headers: { location: "http://127.0.0.1/secret.png" },
+        });
+        return new Response("p", { headers: { "content-type": "image/webp" } });
+      },
+      toWebp: async (image) => image,
+    }));
+  expect(fetched.sort()).toEqual(["https://public.example.com/public.png", "https://public.example.com/redirect.png"]);
+  expect(uploads).toHaveLength(1);
+  expect(result.split("\n")).toEqual([
+    "[local](<http://127.0.0.1/secret.png>)",
+    "[redirect](<https://public.example.com/redirect.png>)",
+    "![[z-images/p]]",
+  ]);
+});
+
+test("a local page may copy its own images but not a different local origin", async () => {
+  const { client, uploads } = imageServer(),
+    fetched: string[] = [],
+    result = await Effect.runPromise(copyPageImages(client, [
+      "![same](/image.png)",
+      "[![other](http://127.0.0.1:8081/image.png)](https://public.example.com/)",
+      "!![another](http://127.0.0.1:8081/image.png)",
+    ].join("\n"), "http://127.0.0.1:8080/page", {
+      fetch: async (input) => {
+        fetched.push(String(input));
+        return new Response("p", { headers: { "content-type": "image/webp" } });
+      },
+      toWebp: async (image) => image,
+    }));
+  expect(fetched).toEqual(["http://127.0.0.1:8080/image.png"]);
+  expect(uploads).toHaveLength(1);
+  expect(result.split("\n")).toEqual([
+    "![[z-images/p]]",
+    "[other](https://public.example.com/)",
+    "\\![another](<http://127.0.0.1:8081/image.png>)",
+  ]);
+});

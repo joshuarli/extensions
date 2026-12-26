@@ -147,6 +147,43 @@ test.describe("capture corpus", () => {
     );
   });
 
+  test("a document base cannot authorize private stylesheet or nested import requests", async ({ page }) => {
+    // Intercept every page request; no host in this fixture is actually contacted.
+    await page.route("**/*", async (route) => {
+      await route.fulfill({
+        contentType: route.request().resourceType() === "document" ? "text/html" : "text/css",
+        body: route.request().resourceType() === "document"
+          ? '<html><head><base href="http://127.0.0.1:8081/"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="https://assets.example.test/main.css"></head><body>Fixture</body></html>'
+          : "",
+      });
+    });
+    await page.goto("https://capture.example.test/");
+    await page.addScriptTag({ path: captureSource });
+    const { raw, fetched } = await page.evaluate(async () => {
+      const originalFetch = globalThis.fetch,
+        fetched: string[] = [];
+      globalThis.fetch = async (input, init) => {
+        fetched.push(String(input));
+        if (init?.redirect !== "manual") throw new Error("Redirect destinations must be checked");
+        return new Response('@import "http://127.0.0.1:8081/nested.css"; .public{color:red}');
+      };
+      try {
+        const raw: unknown = await globalThis.onefileCapture!("s1", 1_700_000_000_000);
+        return { raw, fetched };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    });
+    const capture = Schema.decodeUnknownSync(CapturePayloadSchema)(raw);
+    expect(capture.pageUrl).toBe("https://capture.example.test/");
+    expect(fetched).toEqual(["https://assets.example.test/main.css"]);
+    expect(capture.pageHtml).toContain(".public{color:red}");
+    expect(capture.unresolved).toEqual(expect.arrayContaining([
+      { url: "http://127.0.0.1:8081/local.css", reason: "stylesheet fetch failed" },
+      { url: "http://127.0.0.1:8081/nested.css", reason: "stylesheet import fetch failed" },
+    ]));
+  });
+
   test("open shadow roots serialize declaratively, closed roots stay put", async ({ page }) => {
     const payload = await captureFixture(page, `${servers.mainOrigin}/shadow.html`);
     expect(payload.pageHtml).toContain('shadowrootmode="open"');

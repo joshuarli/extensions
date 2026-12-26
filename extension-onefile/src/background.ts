@@ -62,7 +62,7 @@ export function createOnefileBackground(
           });
           return result?.result;
         }),
-      fetchResource: (url) => fetchResourceBytes(url),
+      fetchResource: (url, pageUrl) => fetchResourceBytes(url, undefined, pageUrl),
       downloadBlob: async (blob, filename) => {
         const archive = await createArchiveBlobUrl(
           await blob.arrayBuffer(),

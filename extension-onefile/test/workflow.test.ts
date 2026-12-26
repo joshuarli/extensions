@@ -4,6 +4,7 @@ import { saveTab, type SaveDependencies } from "../../onefile-core/src/workflow.
 import { readStoredArchive } from "../../onefile-core/src/zip.ts";
 import { buildArchiveFilename } from "../../onefile-core/src/filename.ts";
 import { ResourceFetchError } from "../../onefile-core/src/errors.ts";
+import { fetchResourceBytes } from "../../onefile-core/src/fetch-resource.ts";
 
 const capturedAtMs = new Date(2024, 4, 1, 10, 20, 30).getTime(),
   imageBytes = new Uint8Array([137, 80, 78, 71]),
@@ -116,6 +117,30 @@ describe("saveTab", () => {
     expect(deps.states.at(-1)).toMatchObject({ tabId: 8, badge: "!" });
   });
 
+  it("archives public resources but does not request or include a remote page's private resource", async () => {
+    const requests: string[] = [],
+      deps = stubDeps({
+        executeCapture: async () => ({
+          ...payload(),
+          pageHtml: '<img src="onefile-resource-0"><img src="onefile-resource-1">',
+          resources: [
+            { url: "http://127.0.0.1/image.png", kind: "image" as const },
+            { url: "https://example.com/image.png", kind: "image" as const },
+          ],
+        }),
+        fetchResource: (url, source) => fetchResourceBytes(url, async (input) => {
+          expect(source).toBe(payload().pageUrl);
+          requests.push(String(input));
+          return new Response(imageBytes, { headers: { "content-type": "image/png" } });
+        }, source),
+      });
+    const outcome = await Effect.runPromise(saveTab({ id: 23 }, deps, new Map()));
+    expect(requests).toEqual(["https://example.com/image.png"]);
+    expect(outcome).toMatchObject({ missingCount: 1, degraded: true });
+    const archive = readStoredArchive(new Uint8Array(await deps.downloads[0]?.blob.arrayBuffer() ?? []));
+    expect(archive.entries).toHaveLength(2); // metadata and public image only
+  });
+
   it("clears the in-flight guard after a failure so the next click starts fresh", async () => {
     const inFlight = new Map<number, string>();
     let calls = 0;
@@ -142,7 +167,8 @@ describe("saveTab", () => {
       ["https://example.com/deep/leaf.js", { data: new TextEncoder().encode("export const x = 1;"), mime: "application/javascript" }],
     ]);
     const deps = stubDeps({
-      fetchResource: async (url) => {
+      fetchResource: async (url, source) => {
+        expect(source).toBe(payload().pageUrl);
         const hit = modules.get(url);
         if (!hit) throw new ResourceFetchError(url, "bad-status", "HTTP 404");
         return hit;
@@ -172,7 +198,8 @@ describe("saveTab", () => {
       ["https://example.com/side.js", { data: new TextEncoder().encode("window.__side = true;"), mime: "application/javascript" }],
     ]);
     const deps = stubDeps({
-      fetchResource: async (url) => {
+      fetchResource: async (url, source) => {
+        expect(source).toBe(payload().pageUrl);
         const hit = modules.get(url);
         if (!hit) throw new ResourceFetchError(url, "bad-status", "HTTP 404");
         return hit;

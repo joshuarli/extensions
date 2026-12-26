@@ -237,7 +237,8 @@ function postText(post: Post): string {
       placeholders.push(markdownLink(link.display_url || link.expanded_url, link.expanded_url));
       return LINK_PLACE;
     }).join("");
-  return escapeLines(text).replaceAll(LINK_PLACE, () => placeholders.shift() ?? "");
+  return escapeLines(text).replaceAll(/(!)?\u{F0000}/gu, (_match, bang: string | undefined) =>
+    `${bang ? "\\!" : ""}${placeholders.shift() ?? ""}`);
 }
 
 const LINK_PLACE = "\u{F0000}";

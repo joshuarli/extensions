@@ -1,3 +1,4 @@
+import { fetchCheckedResource, requireResourceUrl } from "../../../lib/resource-fetch.ts";
 import type { CapturePayload } from "../message-contract.ts";
 import { capturePolicy } from "../policy.ts";
 
@@ -432,7 +433,8 @@ export async function captureDocument(
       nodeMap: new Map(),
       resources: [],
       unresolved: [],
-      fetcher,
+      fetcher: (input, init) => fetchCheckedResource(fetcher, input instanceof Request ? input.url : String(input), init,
+        (target) => requireResourceUrl(target, baseUrl)),
       ownerDoc: doc,
     },
     resolveBase = doc.baseURI || baseUrl,

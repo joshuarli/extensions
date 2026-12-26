@@ -1,3 +1,4 @@
+import { fetchCheckedResource, requireResourceUrl, ResourcePolicyError } from "../../lib/resource-fetch.ts";
 import { ResourceFetchError } from "./errors.ts";
 import { capturePolicy } from "./policy.ts";
 
@@ -10,6 +11,7 @@ const mimePattern = /[^/]+\/[^;]+/u;
 
 function toFetchError(url: string, error: unknown): ResourceFetchError {
   if (error instanceof ResourceFetchError) return error;
+  if (error instanceof ResourcePolicyError) return new ResourceFetchError(url, "blocked", error.message);
   if (error instanceof DOMException && error.name === "TimeoutError") {
     return new ResourceFetchError(url, "timeout", `Timed out fetching ${url}.`);
   }
@@ -61,12 +63,14 @@ const boundFetch: typeof fetch = (...args: Parameters<typeof fetch>) => globalTh
 export async function fetchResourceBytes(
   url: string,
   fetcher: typeof fetch = boundFetch,
+  pageUrl?: string,
 ): Promise<FetchedResource> {
   let lastError: ResourceFetchError | null = null;
   for (let attempt = 0; attempt <= capturePolicy.fetchRetryAttempts; attempt++) {
     if (attempt > 0) await sleep(capturePolicy.fetchRetryBackoffMs * attempt);
     try {
-      const response = await fetcher(url, { signal: AbortSignal.timeout(capturePolicy.fetchTimeoutMs) });
+      const response = await fetchCheckedResource(fetcher, url, { signal: AbortSignal.timeout(capturePolicy.fetchTimeoutMs) },
+        (target) => requireResourceUrl(target, pageUrl));
       if (!response.ok) {
         lastError = new ResourceFetchError(url, "bad-status", `HTTP ${response.status} for ${url}.`);
         continue;
@@ -82,7 +86,7 @@ export async function fetchResourceBytes(
       return { data: new Uint8Array(buffer), mime: sniffMime(url, response.headers.get("content-type")) };
     } catch (error) {
       lastError = toFetchError(url, error);
-      if (lastError.reason === "too-large") throw lastError;
+      if (lastError.reason === "too-large" || lastError.reason === "blocked") throw lastError;
     }
   }
   throw lastError ?? new ResourceFetchError(url, "network", `Could not fetch ${url}.`);

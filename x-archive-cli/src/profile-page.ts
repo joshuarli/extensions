@@ -31,7 +31,7 @@ export async function writeProfilePage(snapshot: ProfileSnapshot, options: Profi
   let pictures = 0, missingPictures = 0;
   const readImage: ReadImage = async (url) => {
     const fetched = options.offline || options.signal.aborted
-      ? null : await fetchResourceBytes(pictureUrl(url)).catch(() => null);
+      ? null : await fetchResourceBytes(pictureUrl(url), undefined, "https://x.com/").catch(() => null);
     const picture = fetched ?? savedPicture(savedPaths.get(url));
     if (picture) pictures += 1;
     else missingPictures += 1;

@@ -11,16 +11,6 @@ Next: 64
 - **Fix with:** root-cause
 - **Effort:** M
 
-### EXT-59 · P3 · Saving a page to Tansu or Onefile fetches loopback addresses the page names
-
-- **Area:** Tansu import, Onefile / untrusted input
-- **Where:** extension-tansu/src/page-images.ts:36-90; extension-tansu/src/manifest.fragment.ts:3; extension-tansu/src/x-bookmarks-source.ts; onefile-core/src/fetch-resource.ts
-- **Problem:** copyPageImages requests every image URL in the Markdown, and the manifest grants the worker http://127.0.0.1 and http://localhost. A saved page can therefore make the extension send a GET to a service on the owner's machine and copy the response into the note. In a bookmarked post, an exclamation mark directly before a link turns the link into an image, so the hourly import does this without a click. Reproduced: a post linking to a loopback server produced one request and one upload. The attacker cannot read the response, so the exposure is limited to unwanted GET requests. Onefile has the same behavior: saving a page that names a loopback image produced one request and put the response in the local archive, which leaks only if the owner shares that file.
-- **Recommendation:** Skip image URLs whose host is loopback, private or link-local unless the saved page has the same origin. Escape an exclamation mark that precedes a generated link. Apply the same host rule in Onefile's resource fetch.
-- **Acceptance:** Tests show that neither Tansu nor Onefile requests a loopback image URL from a remote page, and that post text ending in an exclamation mark before a link stays a link.
-- **Fix with:** none
-- **Effort:** S
-
 ### EXT-60 · P3 · Remaining X and Apple Notes dependencies cross CLI and extension boundaries
 
 - **Area:** Module boundaries

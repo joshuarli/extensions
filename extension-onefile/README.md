@@ -33,3 +33,14 @@ Onefile has no settings of its own; it is launched from the suite popup. Anythin
 - Cross-origin subresources the page grant cannot read stay unresolved.
 - Closed shadow roots are invisible to page scripts and are kept as plain elements.
 - See [UPSTREAM.md](UPSTREAM.md) for provenance and [ARCHITECTURE.md](ARCHITECTURE.md) for the pipeline.
+
+
+### Resource copy boundaries
+
+Onefile checks the actual saved page's HTTP(S) origin before copying a resource.
+Cross-origin loopback, private and link-local IP literals (including normalized IPv4 and
+IPv6 forms), localhost and local-only names are refused before a request, including
+stylesheet imports and readable redirect destinations. Same-origin local pages
+can still save their own resources. A browser may conceal a manual redirect's
+destination; Onefile records that resource as missing rather than following it.
+This URL-level rule is not a DNS-resolution, rebinding or proxy guarantee.
