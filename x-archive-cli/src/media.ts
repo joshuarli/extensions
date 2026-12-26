@@ -4,7 +4,6 @@ import {
   copyFileSync,
   createReadStream,
   existsSync,
-  fsyncSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -21,6 +20,7 @@ import { join } from "node:path";
 import { type MediaJob } from "../../x-archive-core/src/media.ts";
 import { type MediaExportResult, type MediaExportProgress } from "../../x-archive-core/src/export-types.ts";
 import { formatMediaSize, isErrorContentType } from "../../lib/media.ts";
+import { writeAtomicFile } from "../../lib/storage.ts";
 
 const CONCURRENCY = 4;
 const MIN_BYTES = 512;
@@ -76,20 +76,7 @@ function loadMediaIndex(folder: string): MediaIndex {
 }
 
 function saveMediaIndex(folder: string, index: MediaIndex): void {
-  const temporary = join(folder, MEDIA_INDEX_NAME + ".tmp." + process.pid + "." + randomUUID());
-  const descriptor = openSync(temporary, "w", 0o644);
-  try {
-    writeSync(descriptor, Buffer.from(JSON.stringify(index) + "\n", "utf8"));
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
-  }
-  try {
-    renameSync(temporary, join(folder, MEDIA_INDEX_NAME));
-  } catch (error) {
-    try { rmSync(temporary, { force: true }); } catch { /* best effort */ }
-    throw error;
-  }
+  writeAtomicFile(join(folder, MEDIA_INDEX_NAME), JSON.stringify(index) + "\n", 0o644);
 }
 
 async function hashFile(path: string): Promise<string> {

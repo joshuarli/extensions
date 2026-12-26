@@ -1,4 +1,4 @@
-import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { writeAtomicFile } from "../../lib/storage.ts";
 import { InstagramRequestFailure, MediaTooLarge, type InstagramClient } from "../../instagram-client-core/src/index.ts";
 import type { ResearchStore } from "./store.ts";
 import type { ResearchPost } from "./types.ts";
@@ -32,16 +32,13 @@ export async function downloadPostImages(post: ResearchPost, deps: DownloadDeps)
       skipped++;
       continue;
     }
-    const temporary = path + ".part";
     try {
       const bytes = await client.mediaBytes(images[index]!.url, signal, maxBytes);
       if (bytes.length === 0) throw new Error("empty response body");
-      writeFileSync(temporary, bytes);
-      renameSync(temporary, path);
+      writeAtomicFile(path, bytes, 0o666);
       downloaded++;
       onImage(downloaded);
     } catch (error) {
-      rmSync(temporary, { force: true });
       if (error instanceof MediaTooLarge) {
         skipped++;
       } else if (error instanceof InstagramRequestFailure) {

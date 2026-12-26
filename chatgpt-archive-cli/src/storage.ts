@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { writeAtomicFile } from "../../lib/storage.ts";
 
 export interface ArchiveFs {
   mkdir(path: string): void;
@@ -64,19 +64,7 @@ export function createNodeArchiveFs(): ArchiveFs {
       writeFileSync(path, text, { mode: 0o600 });
     },
     writeAtomicText(path, text) {
-      mkdirSync(dirname(path), { recursive: true });
-      const part = path + ".part";
-      try {
-        writeFileSync(part, text, { mode: 0o600 });
-        renameSync(part, path);
-      } catch (error) {
-        try {
-          unlinkSync(part);
-        } catch (cleanupError) {
-          if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT") throw cleanupError;
-        }
-        throw error;
-      }
+      writeAtomicFile(path, text, 0o600);
     },
     listDirs(path) {
       try {

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,6 +38,8 @@ describe("media repair", () => {
     const store = new ResearchStore(root);
     store.init();
     store.appendPost(post);
+    const foreign = store.imagePath("ABC123", 1) + ".part";
+    writeFileSync(foreign, "foreign repair stage");
 
     const client = {
       mediaBytes: async (url: string) => {
@@ -63,5 +65,8 @@ describe("media repair", () => {
     expect(store.isDownloaded(store.imagePath("ABC123", 0))).toBe(true);
     expect(store.isDownloaded(store.imagePath("ABC123", 1))).toBe(true);
     expect(readFileSync(store.postsPath, "utf8")).toContain("fresh.jpg");
+    expect(readFileSync(foreign, "utf8")).toBe("foreign repair stage");
+    expect(readFileSync(store.imagePath("ABC123", 1))).toEqual(Buffer.from([1, 2, 3]));
+    expect(statSync(store.imagePath("ABC123", 1)).mode & 0o777).toBe(0o666 & ~process.umask());
   });
 });
