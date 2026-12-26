@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { createInterruptController, dieBySignal, UsageError } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import {
@@ -14,7 +15,7 @@ import { compactMedia, MediaStore } from "./media-store.ts";
 import { buildSite } from "./build.ts";
 import { createArchiveFs } from "./fs.ts";
 import { getTarget } from "./get.ts";
-import { assertRunnable, clearJob, parkJob } from "./job.ts";
+import { assertRunnable, clearJob, jobPath, parkJob } from "./job.ts";
 import { inspectArchive } from "./info.ts";
 import { listFollowing } from "./following.ts";
 import { scanTarget } from "./scan.ts";
@@ -69,16 +70,23 @@ async function connectForArchive(options: CommandOptions, signal: AbortSignal, e
   }
 }
 
+function assertOnlineRunnable(options: CommandOptions, fs: ReturnType<typeof createArchiveFs>): void {
+  const path = jobPath(options.outRoot), marker = lstatSync(path, { throwIfNoEntry: false });
+  if (marker && !marker.isFile()) throw new UsageError("Instagram parked job must be a regular file: " + path);
+  assertRunnable(fs, options.outRoot, options.resume);
+}
+
 async function run(options: CommandOptions, signal: AbortSignal): Promise<number> {
   const fs = createArchiveFs();
   if (options.command === "build" || options.command === "compact" || options.command === "info") {
     return runLockedArchive(options, signal, fs);
   }
 
-  // Reject mismatches and ambiguous ownership before a mutable database open or archive lock.
-  assertRunnable(fs, options.outRoot, options.resume);
-  const writing = options.command !== "following";
-  const client = await connectForArchive(options, signal, expectedArchiveAccount(options, writing));
+  // Reject ambiguous ownership before reading even a legacy job marker.
+  const writing = options.command !== "following",
+    expected = expectedArchiveAccount(options, writing);
+  assertOnlineRunnable(options, fs);
+  const client = await connectForArchive(options, signal, expected);
   try {
     if (options.command === "following") {
       assertAccount(options, expectedArchiveAccount(options, false), client.accountId);
@@ -100,9 +108,13 @@ async function runLockedArchive(
 ): Promise<number> {
   const unlock = lockArchive(options.outRoot);
   try {
-    assertRunnable(fs, options.outRoot, options.resume);
     // Another command may have bound the archive while the browser connection was opening.
-    if (client) assertAccount(options, expectedArchiveAccount(options, true), client.accountId);
+    if (client) {
+      assertAccount(options, expectedArchiveAccount(options, true), client.accountId);
+      assertOnlineRunnable(options, fs);
+    } else {
+      assertRunnable(fs, options.outRoot, options.resume);
+    }
     const db = openArchiveDb(fs, options.outRoot);
     try {
       return await runArchive(options, signal, fs, db, client);

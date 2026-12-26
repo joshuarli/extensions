@@ -267,6 +267,37 @@ describe("Instagram archive account ownership", () => {
     }
   });
 
+  it("checks ambiguous job markers before reading them, and preserves regular parked-job resume", async () => {
+    const stderr = quiet(), fs = createArchiveFs(), target = join(root, "outside");
+    const job = join(out, "job.json");
+    fs.writeText(target, "not a parked job");
+    mkdirSync(out);
+    symlinkSync(target, job, "file");
+    const marker = snapshotArchive();
+    expect(await main(["scan", "--saved", "--out", out])).toBe(2);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("predates account ownership"));
+    expect(await main(["scan", "--saved", "--out", out, "--expected-account-id", "owner-A"])).toBe(2);
+    expect(await main(["following", "--out", out])).toBe(2);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("parked job must be a regular file"));
+    expect(connect).not.toHaveBeenCalled();
+    expect(snapshotArchive()).toEqual(marker);
+    expect(readFileSync(target, "utf8")).toBe("not a parked job");
+
+    rmSync(job);
+    fs.writeText(job, JSON.stringify({
+      reason: "auth", message: "fixture", operation: "saved", collection: "account-saved", lastCompleted: null, parkedAt: "2026-11-25T00:00:00Z",
+    }));
+    const parked = snapshotArchive();
+    expect(await main(["scan", "--saved", "--out", out, "--expected-account-id", "owner-A"])).toBe(1);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining("Pass --resume"));
+    expect(connect).not.toHaveBeenCalled();
+    expect(snapshotArchive()).toEqual(parked);
+    mockAccount("owner-A", ["a"]);
+    expect(await main(["scan", "--saved", "--out", out, "--expected-account-id", "owner-A", "--resume"])).toBe(0);
+    expect(dbState()).toEqual({ version: 2, account: ["owner-A"], posts: ["a"] });
+    expect(existsSync(job)).toBe(false);
+  });
+
   it("retains an explicitly selected archive root directory symlink", async () => {
     quiet();
     const actualRoot = join(root, "actual-archive");

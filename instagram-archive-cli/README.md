@@ -41,7 +41,10 @@ owner is ambiguous, even if a marker is a symlink or orphaned file. No account
 is inferred from the collection's username, directory name or current browser.
 Connected commands require a regular `archive.db` file if one exists; a
 symlinked database leaf is refused. A deliberately selected archive root
-directory may itself be reached via a symlink.
+directory may itself be reached via a symlink. Online commands also refuse a
+symlinked or nonregular parked-job file rather than reading it. The archive
+lock serializes cooperating commands; these path/identity checks are not a
+guarantee against a hostile concurrent filesystem replacement.
 If you know its original owner ID, explicitly bind it on the next online write:
 
 ```
