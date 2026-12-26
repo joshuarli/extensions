@@ -1,13 +1,13 @@
 Prefix: EXT
 Next: 64
 
-### EXT-55 · P2 · dl x discover follow can follow an account and then report failure after a 10 second busy loop, or fail and exit 0
+### EXT-55 · P2 · A stale discovery ledger lock holder can remove its successor lock
 
 - **Area:** X discovery / follow ledger
-- **Where:** x-discovery-core/src/ledger.ts:25-45; x-discovery-cli/src/follow.ts:32,69-79; x-discovery-cli/src/main.ts:65-83
-- **Problem:** withLock treats every mkdir error as contention and retries without sleeping. When the ledger's directory does not exist, as on a fresh project or a new --ledger path, it spins for 10 seconds and throws "Timed out waiting for the ledger lock". markFollowed runs after X has accepted the follow, so the account is followed, the command says it failed, and the ledger does not record it. Measured with the real function: 10,004 ms elapsed and 6,828 ms of CPU. The follow command also exits 0 when every handle fails. The lock carries no owner token, so a holder paused for more than 60 seconds can delete its successor's lock.
-- **Recommendation:** Create the ledger directory before locking, rethrow any error other than EEXIST, and wait between retries. Reuse lockArchiveFile from lib/archive-lock.ts if its semantics fit. Exit 1 from follow when any handle fails.
-- **Acceptance:** Tests show that markFollowed works when the directory is missing, that a permission error surfaces immediately, and that follow exits non-zero when a handle fails.
+- **Where:** `x-discovery-core/src/ledger.ts` (`withLock`); `lib/archive-lock.ts` (existing lock helper).
+- **Problem:** The missing ledger directory, busy-loop and follow failure-exit defects were fixed by #69 and #70, with the existing synthetic filesystem and CLI controls passing; #76 also shares atomic ledger publication. The lock still removes a directory older than 60 seconds and unconditionally removes the path in the holder's `finally` block. A paused holder can therefore delete a successor's lock after stale replacement, allowing another writer to enter. This remaining ownership race is source-confirmed, not a demonstrated live-account incident.
+- **Recommendation:** Establish and preserve the lock owner's identity during stale replacement and release so an old holder cannot remove its successor; evaluate the existing `lockArchiveFile` helper only if its semantics fit. Keep the missing-parent, immediate-permission-error, contention-wait and follow-exit behavior intact.
+- **Acceptance:** A disposable synthetic stale-holder/successor test shows that old-holder cleanup cannot remove the current lock; the existing missing-directory, permission-error, contention and non-zero follow-failure tests still pass.
 - **Fix with:** root-cause
 - **Effort:** S
 
@@ -31,23 +31,23 @@ Next: 64
 - **Fix with:** none
 - **Effort:** S
 
-### EXT-60 · P3 · Client libraries import the CLIs that use them
+### EXT-60 · P3 · Remaining X and Apple Notes dependencies cross CLI and extension boundaries
 
 - **Area:** Module boundaries
-- **Where:** chatgpt-client-core/src/client.ts:3; instagram-client-core/src/client.ts:3; x-client-core/src/client.ts:5-9; x-archive-cli/src/main.ts:5; x-discovery-cli/src/observe.ts:4; apple-notes-cli/src/import.ts:2-3
-- **Problem:** Each client-core package imports its backend settings from the matching archive CLI, and x-client-core also imports credential capture and state files from x-archive-cli. The result is three package cycles: ChatGPT, Instagram, and x-client-core with x-archive-cli and x-discovery-cli. apple-notes-cli also imports the Tansu client from inside extension-tansu. A change to a CLI's flags or state layout can break a library and its other users, and nothing rejects a new edge. No file-level import cycle exists today.
-- **Recommendation:** Move the three small backend modules into the client-core packages that need them, and move X credential capture and state paths below both X CLIs. Then add a test that fails when a core package or lib imports a CLI or extension package.
-- **Acceptance:** The import-direction test passes, and fails when a core package imports from a CLI.
+- **Where:** `x-client-core/src/client.ts`; `x-archive-cli/src/main.ts`; `x-discovery-cli/src/observe.ts`; `apple-notes-cli/src/import.ts`; `extension-tansu/src/client.ts` and `markdown.ts`.
+- **Problem:** The three backend resolvers now live in their matching client-core packages, with compatibility reexports from the old CLI paths (#73, #85). The remaining X client imports credential capture and state helpers from x-archive-cli, X discovery imports its state writer, and x-archive-cli imports the discovery CLI. Apple Notes imports the Tansu client types and Markdown helpers from inside extension-tansu. The whole-tree import-direction guard is still missing.
+- **Recommendation:** Finish moving the remaining shared X and Tansu/client helpers below their CLI and extension consumers, preserving existing credential/state and runtime contracts. Add the import-direction test that rejects a core package or lib importing CLI or extension packages.
+- **Acceptance:** The import-direction test passes on the real tree and fails when a core package imports from a CLI or extension package; existing client and CLI behavior stays qualified.
 - **Fix with:** api-surface-and-module-boundaries
 - **Effort:** M
 
-### EXT-61 · P3 · The shared atomic-write helper has no callers while six packages keep their own versions
+### EXT-61 · P3 · Some small-file writers still bypass shared atomic publication
 
 - **Area:** Storage / duplicated logic
-- **Where:** lib/storage.ts:69-89; oedo-researcher/src/store.ts:40-55; oedo-researcher/src/media.ts:36; instagram-archive-cli/src/fs.ts:32-45; chatgpt-archive-cli/src/storage.ts:64-72; x-discovery-core/src/ledger.ts:47-57; x-archive-cli/src/state.ts:104-120; x-archive-core/src/render.ts:355-363
-- **Problem:** writeAtomicFile in lib/storage.ts uses a unique temporary file and syncs the file and directory, but only its test imports it. The rest of the module is also unused outside tests. The live copies disagree: some skip fsync, and some use a fixed .tmp or .part name that two processes can share. A durability fix has to be made in each package, and readers of lib/storage.ts will assume it is in force. Other code with no production caller found in the same pass: x-archive-core/src/thread-media.ts, x-archive-core/src/thread-render.ts, and scripts/knip.json.
-- **Recommendation:** Move the small-file writers to writeAtomicFile and delete the unused parts of lib/storage.ts, thread-media.ts, thread-render.ts and knip.json. Leave streaming media writers as they are.
-- **Acceptance:** Every small-file atomic write goes through lib/storage.ts, and no export in that module is used only by tests.
+- **Where:** `lib/storage.ts` (`writeAtomicFile`); `chatgpt-archive-cli/src/storage.ts` (`writeAtomicText`); `x-archive-cli/src/state.ts` (`writeJsonFile`); `x-archive-core/src/render.ts`; `oedo-researcher/src/media.ts`; `instagram-archive-cli/src/fs.ts` (`writeAtomicBytes`).
+- **Problem:** The shared writer now has production callers for Oedo small-file metadata, Instagram text and X discovery ledger publication (#74, #76, #83, #85). Unused storage exports and the obsolete Knip config were removed (#84, #86), and the old thread-media and thread-render files are absent. ChatGPT atomic text still uses a fixed `.part`, X state JSON uses `.tmp.<pid>`, and X rendered profile assets, Oedo image bytes and Instagram atomic bytes use fixed stage paths. These remaining writers differ in staging, durability and cleanup; their media and state contracts must be examined separately.
+- **Recommendation:** Consolidate the remaining small-file atomic writers into `writeAtomicFile` while preserving each path's bytes, modes, replacement/cleanup behavior and existing state and media contracts. Review the buffered media paths individually; leave streaming media writers unchanged.
+- **Acceptance:** Every small-file atomic write goes through `lib/storage.ts`, existing writer-specific behavior and failing-publication controls pass, streaming media writers remain unchanged, and no export in the shared module is used only by tests.
 - **Fix with:** single-source-of-truth
 - **Effort:** M
 
