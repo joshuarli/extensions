@@ -24,6 +24,8 @@ export interface ArchiveFs {
   exists(path: string): boolean;
   writeBytes(path: string, bytes: Uint8Array): void;
   rename(from: string, to: string): void;
+  /** Publish a derived file, replacing any previous version. */
+  replace(from: string, to: string): void;
   remove(path: string): void;
 }
 
@@ -102,6 +104,9 @@ export function createNodeArchiveFs(): ArchiveFs {
         throw error;
       }
       unlinkSync(from);
+    },
+    replace(from, to) {
+      renameSync(from, to);
     },
     remove(path) {
       try {

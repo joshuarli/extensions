@@ -63,11 +63,11 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       filesByName.delete(path);
     },
     rename(from, to) {
+      if (bytesByName.has(to) || filesByName.has(to)) {
+        throw new Error("Refusing to overwrite existing media file: " + to);
+      }
       const data = bytesByName.get(from);
       if (data !== undefined) {
-        if (bytesByName.has(to) || filesByName.has(to)) {
-          throw new Error("Refusing to overwrite existing media file: " + to);
-        }
         bytesByName.delete(from);
         bytesByName.set(to, data);
       } else {
@@ -76,6 +76,21 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
           filesByName.delete(from);
           filesByName.set(to, text);
         }
+      }
+      renames.push([from, to]);
+    },
+    replace(from, to) {
+      const data = bytesByName.get(from);
+      const text = filesByName.get(from);
+      if (data === undefined && text === undefined) throw new Error("Missing file: " + from);
+      bytesByName.delete(to);
+      filesByName.delete(to);
+      if (data !== undefined) {
+        bytesByName.delete(from);
+        bytesByName.set(to, data);
+      } else if (text !== undefined) {
+        filesByName.delete(from);
+        filesByName.set(to, text);
       }
       renames.push([from, to]);
     },

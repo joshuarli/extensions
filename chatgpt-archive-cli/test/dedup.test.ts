@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createNodeArchiveFs } from "../src/storage.ts";
 import type { ArchivedRecord } from "../../chatgpt-archive-core/src/index.ts";
 import { createMemoryFs } from "./fakes.ts";
 import { buildDedupIndex } from "../src/dedup.ts";
@@ -87,5 +91,64 @@ describe("buildDedupIndex", () => {
     const summary = await buildDedupIndex(fs, "archive", decode);
     expect(summary.nodes).toBe(2);
     expect(fs.files.get("archive/nodes.jsonl")).toBe(first);
+  });
+
+  it("rebuilds real files with new records and keeps media publication exclusive", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-dedup-"));
+    const fs = createNodeArchiveFs();
+    const records = join(dir, "records.jsonl");
+    try {
+      const first = encode(makeRecord("c1", "one")) + "\n";
+      fs.writeText(records, "bad line\n" + first);
+      expect(await buildDedupIndex(fs, dir, decode)).toEqual({ nodes: 2, versions: 1, quarantined: 1 });
+      const index = fs.readText(join(dir, "nodes.jsonl"));
+      fs.appendText(records, encode(makeRecord("c2", "two")) + "\nsecond bad line\n");
+      const original = fs.readText(records);
+      expect(await buildDedupIndex(fs, dir, decode)).toEqual({ nodes: 3, versions: 2, quarantined: 2 });
+      expect(fs.readText(records)).toBe(original);
+      expect(fs.readText(join(dir, "nodes.jsonl"))).not.toBe(index);
+      expect(fs.readText(join(dir, "quarantine.jsonl"))).toContain("bad line");
+      expect(fs.readText(join(dir, "quarantine.jsonl"))).toContain("second bad line");
+      expect(readdirSync(dir).filter(name => name.endsWith(".part"))).toEqual([]);
+
+      fs.writeText(join(dir, "media"), "original");
+      fs.writeText(join(dir, "media.part"), "replacement");
+      expect(() => fs.rename(join(dir, "media.part"), join(dir, "media"))).toThrow("Refusing to overwrite");
+      expect(fs.readText(join(dir, "media"))).toBe("original");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps prior indexes on an interrupted read and removes all parts", async () => {
+    const fs = createMemoryFs({ "archive/records.jsonl": encode(makeRecord("c1", "one")) + "\n" });
+    await buildDedupIndex(fs, "archive", decode);
+    const nodes = fs.files.get("archive/nodes.jsonl");
+    const versions = fs.files.get("archive/versions.jsonl");
+    const broken = {
+      ...fs,
+      async *readLines() {
+        yield encode(makeRecord("c2", "two"));
+        throw new Error("injected read failure");
+      },
+    };
+    await expect(buildDedupIndex(broken, "archive", decode)).rejects.toThrow("injected read failure");
+    expect(fs.files.get("archive/nodes.jsonl")).toBe(nodes);
+    expect(fs.files.get("archive/versions.jsonl")).toBe(versions);
+    expect([...fs.files.keys()].filter(name => name.endsWith(".part"))).toEqual([]);
+  });
+
+  it("cleans up temporary files if derived publication fails", async () => {
+    const fs = createMemoryFs({ "archive/records.jsonl": encode(makeRecord("c1", "one")) + "\n" });
+    await buildDedupIndex(fs, "archive", decode);
+    const nodes = fs.files.get("archive/nodes.jsonl");
+    const versions = fs.files.get("archive/versions.jsonl");
+    await expect(buildDedupIndex({
+      ...fs,
+      replace() { throw new Error("injected publication failure"); },
+    }, "archive", decode)).rejects.toThrow("injected publication failure");
+    expect(fs.files.get("archive/nodes.jsonl")).toBe(nodes);
+    expect(fs.files.get("archive/versions.jsonl")).toBe(versions);
+    expect([...fs.files.keys()].filter(name => name.endsWith(".part"))).toEqual([]);
   });
 });
