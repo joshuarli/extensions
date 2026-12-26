@@ -14,7 +14,7 @@ function fsyncDirectory(path: string): void {
   } catch { /* directory fsync is unsupported on some filesystems */ }
 }
 
-function writeAllSync(descriptor: number, bytes: Buffer): void {
+function writeAllSync(descriptor: number, bytes: Uint8Array): void {
   let offset = 0;
   while (offset < bytes.length) {
     const written = writeSync(descriptor, bytes, offset, bytes.length - offset);
@@ -25,18 +25,22 @@ function writeAllSync(descriptor: number, bytes: Buffer): void {
 
 /**
  * Atomic file publication: write to a unique sibling temp file, fsync,
- * then rename over the destination. The temp file is removed on every
- * failure path, and the parent directory is fsynced after the rename.
- * Unlike the per-package variants this fsyncs the file and uses a unique
- * temp name so concurrent writers do not clobber each other's staging.
+ * then rename over the destination. Only an exclusively created stage
+ * is cleaned on failure, and the parent directory is fsynced after rename.
+ * A collision or concurrent writer cannot clobber another writer's staging.
  */
 export function writeAtomicFile(path: string, data: Uint8Array | string, mode = 0o600): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp.${process.pid}.${randomUUID()}`;
-  const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(data);
-  let descriptor: number | undefined;
+  // A normal view is safe to write synchronously without copying its payload.
+  // Preserve the prior snapshot copy for backing memory shared with another worker.
+  const bytes = typeof data === "string" ? Buffer.from(data, "utf8")
+    : data.buffer instanceof SharedArrayBuffer ? Buffer.from(data) : data;
+  let descriptor: number | undefined,
+    ownsTemporary = false;
   try {
-    descriptor = openSync(temporary, "w", mode);
+    descriptor = openSync(temporary, "wx", mode);
+    ownsTemporary = true;
     writeAllSync(descriptor, bytes);
     fsyncSync(descriptor);
     closeSync(descriptor);
@@ -46,7 +50,9 @@ export function writeAtomicFile(path: string, data: Uint8Array | string, mode = 
     if (descriptor !== undefined) {
       try { closeSync(descriptor); } catch { /* already closed */ }
     }
-    try { rmSync(temporary, { force: true }); } catch { /* best effort */ }
+    if (ownsTemporary) {
+      try { rmSync(temporary, { force: true }); } catch { /* best effort */ }
+    }
     throw error;
   }
   fsyncDirectory(dirname(path));

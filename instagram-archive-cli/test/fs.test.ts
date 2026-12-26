@@ -64,12 +64,26 @@ describe("Instagram archive text publication", () => {
     expect(readdirSync(root).sort()).toEqual(["occupied", "occupied.part"]);
   });
 
+  it("preserves foreign media staging and original error when byte publication fails", () => {
+    const fs = createArchiveFs(), target = join(root, "occupied.jpg"), foreign = target + ".part";
+    mkdirSync(target);
+    writeFileSync(join(target, "keep"), "directory contents");
+    writeFileSync(foreign, "other writer");
+    expect(() => fs.writeAtomicBytes(target, new Uint8Array([1, 2]))).toThrow(expect.objectContaining({ code: "EISDIR" }));
+    expect(readFileSync(join(target, "keep"), "utf8")).toBe("directory contents");
+    expect(readFileSync(foreign, "utf8")).toBe("other writer");
+    expect(readdirSync(root).sort()).toEqual(["occupied.jpg", "occupied.jpg.part"]);
+  });
+
   it("continues to publish byte payloads through the existing media path", () => {
     const fs = createArchiveFs(), target = join(root, "media", "photo.jpg");
-    const bytes = new Uint8Array([0, 255, 224, 1]);
+    const bytes = new Uint8Array([99, 0, 255, 224, 1, 88]).subarray(1, 5);
+    fs.writeAtomicBytes(target, bytes);
+    writeFileSync(target + ".part", "foreign media stage");
     fs.writeAtomicBytes(target, bytes);
     expect([...readFileSync(target)]).toEqual([...bytes]);
     expect(statSync(target).mode & 0o777).toBe(0o600 & ~process.umask());
-    expect(readdirSync(join(root, "media"))).toEqual(["photo.jpg"]);
+    expect(readFileSync(target + ".part", "utf8")).toBe("foreign media stage");
+    expect(readdirSync(join(root, "media")).sort()).toEqual(["photo.jpg", "photo.jpg.part"]);
   });
 });

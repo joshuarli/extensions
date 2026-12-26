@@ -89,12 +89,16 @@ describe("media dedupe", () => {
 
 describe("media dedupe hardening", () => {
   it("does not link to a peer whose contents changed after indexing", async () => {
+    const indexPath = join(root, "media-index.json"), foreign = indexPath + ".tmp.foreign";
+    writeFileSync(foreign, "other index writer");
     const first = await downloadPostsMedia([
       job("a.jpg", baseUrl + "/small"),
     ], { folder: root, maxBytes: 0, signal: new AbortController().signal });
     expect(first.downloaded).toBe(1);
     const digest = createHash("sha256").update(Buffer.alloc(1024, 7)).digest("hex");
-    expect(JSON.parse(readFileSync(join(root, "media-index.json"), "utf8"))).toMatchObject({ bySha256: { [digest]: "a.jpg" } });
+    expect(readFileSync(indexPath, "utf8")).toBe(JSON.stringify({ bySha256: { [digest]: "a.jpg" } }) + "\n");
+    expect(lstatSync(indexPath).mode & 0o777).toBe(0o644 & ~process.umask());
+    expect(readFileSync(foreign, "utf8")).toBe("other index writer");
     // Tamper with the indexed peer, then download identical fresh bytes.
     writeFileSync(join(root, "media", "a.jpg"), Buffer.alloc(1024, 9));
     const second = await downloadPostsMedia([

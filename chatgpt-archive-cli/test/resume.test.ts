@@ -129,12 +129,17 @@ describe("real filesystem recovery", () => {
       expect(formatSummary(first)).toContain("1 undecodable record line(s) kept");
       expect(realFs.readText(manifest)).toContain('"total": 1');
       expect(atomicManifestWrites).toBe(1);
-      expect(readdirSync(dir).filter(name => name.endsWith(".part"))).toEqual([]);
+      // The legacy fixed-name stage may belong to another writer; only our unique stage is cleaned.
+      expect(readdirSync(dir).filter(name => name.endsWith(".part"))).toEqual(["manifest.json.part"]);
+      expect(realFs.readText(manifest + ".part")).toBe("{");
+      expect(readdirSync(dir).filter(name => name.includes(".tmp."))).toEqual([]);
       const before = realFs.readText(records);
       const next = await runDownload({ options: options({ outRoot, noMedia: true }) },
         { archive, fs, reporter: createReporter(), now: () => NOW });
       expect(next).toMatchObject({ written: 0, skipped: 1, total: 1, undecodable: 1 });
       expect(realFs.readText(records)).toBe(before);
+      expect(realFs.readText(manifest + ".part")).toBe("{");
+      expect(readdirSync(dir).filter(name => name.includes(".tmp."))).toEqual([]);
     } finally { rmSync(outRoot, { recursive: true, force: true }); }
   });
 

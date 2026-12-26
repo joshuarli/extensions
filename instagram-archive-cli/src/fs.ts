@@ -30,22 +30,6 @@ function enoent(error: unknown): boolean {
   return error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
-function atomicWriteBytes(path: string, bytes: Uint8Array): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const part = path + ".part";
-  try {
-    writeFileSync(part, bytes, { mode: 0o600 });
-    renameSync(part, path);
-  } catch (error) {
-    try {
-      unlinkSync(part);
-    } catch (cleanupError) {
-      if (!enoent(cleanupError)) throw cleanupError;
-    }
-    throw error;
-  }
-}
-
 export function createArchiveFs(): ArchiveFs {
   return {
     mkdir(path) {
@@ -74,7 +58,9 @@ export function createArchiveFs(): ArchiveFs {
     writeAtomicText(path, text) {
       writeAtomicFile(path, text, 0o600);
     },
-    writeAtomicBytes: atomicWriteBytes,
+    writeAtomicBytes(path, bytes) {
+      writeAtomicFile(path, bytes, 0o600);
+    },
     listDirs(path) {
       try {
         return readdirSync(path, { withFileTypes: true })

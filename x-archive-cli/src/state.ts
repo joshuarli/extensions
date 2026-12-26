@@ -3,6 +3,7 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rm
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { downloadRoot } from "../../lib/download-root.ts";
+import { writeAtomicFile } from "../../lib/storage.ts";
 
 export function stateRoot(): string {
   const base = process.env["X_ARCHIVE_STATE"] ?? process.env["XDG_STATE_HOME"] ?? join(homedir(), ".local", "state");
@@ -102,25 +103,7 @@ export function readJsonFile(path: string): unknown {
 }
 
 export function writeJsonFile(path: string, value: unknown, mode: number = 0o600): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp.${process.pid}`;
-  const descriptor = openSync(temporary, "w", mode);
-  try {
-    writeSync(descriptor, JSON.stringify(value, null, 2) + "\n");
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
-  }
-  try {
-    renameSync(temporary, path);
-  } catch (error) {
-    try {
-      unlinkSync(temporary);
-    } catch (cleanupError) {
-      console.warn("Could not remove staging file " + temporary, cleanupError);
-    }
-    throw error;
-  }
+  writeAtomicFile(path, JSON.stringify(value, null, 2) + "\n", mode);
 }
 
 export function readRawFile(path: string): Buffer | null {

@@ -64,15 +64,19 @@ it("leaves the old archive and the staged bytes intact when the rename fails", (
     expect(readFileSync(join(path, "previous.json"), "utf8")).toBe(oldBytes);
     const staging = `${path}.tmp.${process.pid}`;
     expect(existsSync(staging)).toBe(false);
+    writeFileSync(staging, "foreign staging");
+    expect(() => writeJsonFile(path, { count: 4 })).toThrow(expect.objectContaining({ code: "EISDIR" }));
+    expect(readFileSync(staging, "utf8")).toBe("foreign staging");
+    expect(readdirSync(dir).sort()).toEqual(["archive.json", "archive.json.tmp." + process.pid]);
 
     rmSync(path, { recursive: true, force: true });
     writeJsonFile(path, { count: 3 });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ count: 3 });
-    expect(existsSync(staging)).toBe(false);
+    expect(readFileSync(staging, "utf8")).toBe("foreign staging");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-it("overwrites staging bytes left by an interrupted write before committing", () => {
+it("preserves an unrelated legacy PID stage while still committing", () => {
   const dir = mkdtempSync(join(tmpdir(), "state-staging-"));
   try {
     const path = join(dir, "archive.json");
@@ -80,7 +84,8 @@ it("overwrites staging bytes left by an interrupted write before committing", ()
     writeFileSync(`${path}.tmp.${process.pid}`, "{interrupted");
     writeJsonFile(path, { count: 2 });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ count: 2 });
-    expect(existsSync(`${path}.tmp.${process.pid}`)).toBe(false);
+    expect(readFileSync(`${path}.tmp.${process.pid}`, "utf8")).toBe("{interrupted");
+    expect(readdirSync(dir).sort()).toEqual(["archive.json", "archive.json.tmp." + process.pid]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

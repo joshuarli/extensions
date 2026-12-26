@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { writeAtomicFile } from "../../lib/storage.ts";
 import {
   CSS,
   ICON_BOOKMARK,
@@ -355,11 +356,8 @@ function cachedAsset(mediaDir: string, base: string): string | null {
 function assetFromBytes(mediaDir: string, base: string, url: string, payload: Uint8Array, fallback: string): string {
   let extension = extFromUrl(url, fallback);
   if (!IMAGE_EXTENSIONS.has(extension)) extension = fallback;
-  mkdirSync(mediaDir, { recursive: true });
-  const target = join(mediaDir, `${base}.${extension}`),
-    temporary = `${target}.part`;
-  writeFileSync(temporary, payload);
-  renameSync(temporary, target);
+  const target = join(mediaDir, `${base}.${extension}`);
+  writeAtomicFile(target, payload, 0o666);
   return target;
 }
 

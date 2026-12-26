@@ -24,6 +24,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Shared extension-page helpers and delayed action-state guards live in `lib/`; domain logic stays in its feature package.
 - Keep extension UI in native TypeScript, DOM, and CSS.
 - Use Effect 4 for extension I/O and typed failures; use Schema at network, storage, and message boundaries.
+- Publish bounded in-memory text/bytes that replace an existing file through `lib/storage.ts` (`writeAtomicFile`), keeping the caller's creation mode. Streaming, no-overwrite, hardlink publication and whole-directory cache rebuilds (such as `lib/assets.ts`) have different contracts; don't replace them with this helper or reuse fixed staging names for bounded overwrite writers. This does not qualify concurrent cache rebuilds.
 - Do not run pre-commit hooks.
 
 ## Topics

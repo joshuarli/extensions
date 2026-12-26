@@ -1,12 +1,42 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderArchive } from "../src/render.ts";
 
 const scratchRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".work", "tmp");
 
 describe("renderArchive", () => {
+  it("publishes a mocked profile asset at the existing public mode without consuming its foreign stage", async () => {
+    mkdirSync(scratchRoot, { recursive: true });
+    const folder = mkdtempSync(join(scratchRoot, "x-render-profile-asset-")),
+      media = join(folder, "media"), target = join(media, "profile.jpg"),
+      foreign = target + ".part", bytes = new Uint8Array([0, 255, 1]);
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      expect(String(input)).toBe("https://fixture.example/profile_400x400.jpg");
+      return new Response(bytes);
+    });
+    try {
+      mkdirSync(media);
+      writeFileSync(foreign, "other profile writer");
+      writeFileSync(join(media, "cover.jpg"), "cached cover");
+      writeFileSync(join(folder, "posts.json"), JSON.stringify({
+        posts: [{ tweet_id: "1", full_text: "fixture" }],
+        profile: { name: "Fixture", screen_name: "fixture", profile_image_url: "https://fixture.example/profile_normal.jpg" },
+        export_metadata: { exported_at: "2026-01-01" },
+      }));
+      await renderArchive({ folder });
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect([...readFileSync(target)]).toEqual([...bytes]);
+      expect(statSync(target).mode & 0o777).toBe(0o666 & ~process.umask());
+      expect(readFileSync(foreign, "utf8")).toBe("other profile writer");
+    } finally {
+      fetcher.mockRestore();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+
   it("writes a static archive page with UTC dates and offline thread context", async () => {
     mkdirSync(scratchRoot, { recursive: true });
     const folder = mkdtempSync(join(scratchRoot, "x-render-"));
