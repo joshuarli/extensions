@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { Schema } from "effect";
+import { writeAtomicFile } from "../../lib/storage.ts";
 
 export const FindStatusSchema = Schema.Literals(["seen", "followed"]);
 export type FindStatus = Schema.Schema.Type<typeof FindStatusSchema>;
@@ -62,15 +62,7 @@ function withLock<T>(path: string, work: () => T): T {
 }
 
 function atomicWrite(path: string, records: readonly FindRecord[]): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = path + "." + randomUUID() + ".tmp";
-  try {
-    writeFileSync(temporary, records.map((record) => JSON.stringify(record)).join("\n") + "\n", { mode: 0o644 });
-    renameSync(temporary, path);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  writeAtomicFile(path, records.map((record) => JSON.stringify(record)).join("\n") + "\n", 0o644);
 }
 
 export function readLedger(path: string): FindRecord[] {
