@@ -1,16 +1,6 @@
 Prefix: EXT
 Next: 64
 
-### EXT-58 · P3 · Instagram archives do not record or check which account they belong to
-
-- **Area:** Instagram archive / account identity
-- **Where:** instagram-archive-cli/src/main.ts:33-38,86-92; instagram-client-core/src/client.ts:357-363; instagram-client-core/README.md:26-34; instagram-archive-cli/src/archive-db.ts:88-120
-- **Problem:** connectInstagram can refuse a changed account, and its README describes that guard, but the CLI never passes expectedAccountId and archive.db stores no account. Signing in to another account and scanning Saved again adds that account's posts to the first account's collection with no warning. The ChatGPT and X discovery CLIs already pass the guard. Confirmed by reading every caller; not exercised against a live session.
-- **Recommendation:** Store the account id in archive.db on the first scan, pass it to both connect calls, and stop on a mismatch with a message that names --out.
-- **Acceptance:** A test opens an archive created by account A, connects as account B, and sees a refusal before any write.
-- **Fix with:** root-cause
-- **Effort:** M
-
 ### EXT-60 · P3 · Remaining X and Apple Notes dependencies cross CLI and extension boundaries
 
 - **Area:** Module boundaries

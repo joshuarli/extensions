@@ -105,6 +105,19 @@ function fakeClient(pages: readonly (readonly unknown[])[]): InstagramClient {
 const POST = { code: "abc", image_versions2: { candidates: [{ url: "https://cdn/x.jpg", width: 10, height: 10 }] } };
 
 describe("parseArgs", () => {
+  it("accepts an explicit opaque account ID only for Instagram-connected commands", () => {
+    for (const command of ["scan", "get", "update", "following"]) {
+      const parsed = parseArgs([command, "--expected-account-id=fixture-account"]);
+      expect(parsed.kind === "run" && parsed.options.expectedAccountId).toBe("fixture-account");
+    }
+    for (const command of ["build", "compact", "info"]) {
+      expect(() => parseArgs([command, "--expected-account-id", "fixture-account"])).toThrow(UsageError);
+    }
+    expect(() => parseArgs(["scan", "--expected-account-id="])).toThrow(UsageError);
+    expect(() => parseArgs(["scan", "--expected-account-id", "id with spaces"])).toThrow(UsageError);
+  });
+
+
   it("admits and advertises only working commands and options", () => {
     expect(COMMANDS).toEqual(["scan", "get", "update", "build", "compact", "info", "following"]);
     for (const command of COMMANDS) {

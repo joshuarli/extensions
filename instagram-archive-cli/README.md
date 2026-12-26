@@ -21,12 +21,37 @@ pnpm dl ig <command> [options] [@username ...]
 | `following` | Print the logged-in account's following list. |
 
 Options: `--saved`, `--tagged`, `--out DIR`, `--media-dir DIR`, `--pause-ms N`,
-`--max-media-size SIZE`, `--limit N`, `--resume`,
+`--max-media-size SIZE`, `--limit N`, `--expected-account-id ID`, `--resume`,
 `--backend`, `--session`, `--cdp-url`, `--help`, `--version`. Run
 `pnpm dl ig --help` for the full text.
 
 The default backend attaches to Helium on `127.0.0.1:9222`. Sign in to Instagram
 once in that browser. No cookies, tokens, or headers are written to disk.
+
+### One account per archive
+
+`scan`, `get` and `update` verify the signed-in account before opening the archive
+for mutation, and verify the expected owner again under the archive lock. A new,
+empty archive records only the opaque account ID in `archive.db` at its first
+valid account-authenticated write. Later commands refuse an account mismatch
+before recording posts, modifying media or clearing a parked job.
+
+An existing archive with content but no recorded owner is ambiguous: no account
+is inferred from the collection's username, directory name or current browser.
+If you know its original owner ID, explicitly bind it on the next online write:
+
+```
+pnpm dl ig scan --saved --out /path/to/archive --expected-account-id KNOWN_OWNER_ID
+```
+
+This verifies the supplied ID against the actual connected account. If you
+cannot establish the original account, keep that archive offline and choose a
+new `--out`. Do not change the signed-in account during a running command; the
+identity guard qualifies connection admission, not a continuous browser account
+monitor. On an owned archive, `following` also requires the matching account;
+on an unbound archive it may list the current account as before, without creating,
+migrating or binding any storage. Supplying `--expected-account-id` to
+`following` checks the connection but never binds it.
 
 To archive a profile's Saved tab, pass the profile with `--saved`:
 `pnpm dl ig update --saved @example_saved_profile`. Without a target, `--saved` uses
@@ -51,7 +76,7 @@ media file at a time.
 The archive root is `$DL_ROOT/ig` (`~/.local/share/dl/ig` when unset). Set
 `INSTAGRAM_ARCHIVE_DOWNLOADS` or pass `--out DIR` to select another root.
 `archive.db` stores posts in capture order, collection membership, and scan
-checkpoints. Each archive root accepts one archive command at a time. A scan
+checkpoints. Each archive root accepts one writing command at a time. A scan
 commits each page and its cursor together. Resolved media
 and completion updates touch only the affected post. Replayed scan pages keep
 existing records and their resolved media.
@@ -64,6 +89,10 @@ index and each collection's HTML and JSON. Pass the same relative
 Stop older Instagram CLI processes before upgrading. The first archive command
 imports legacy `state.json` and `records.jsonl` into SQLite in one transaction.
 The original files stay in place as a snapshot and receive no further updates.
+Offline commands retain the unowned version-1 schema; the first admitted online
+binding atomically records the ID and moves to schema version 2. Existing
+posts, membership, checkpoints and media are preserved. Older CLI binaries
+refuse version 2; upgrade before using a bound archive.
 Run `pnpm dl ig build` to refresh the HTML and move any legacy `images/`
 directory to `media/`. A collection with both directories reports a conflict
 and keeps both intact.
