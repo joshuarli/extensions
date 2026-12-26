@@ -26,6 +26,7 @@
   "include": [
     "extension-*/src/**/*.ts",
     "extension-*/test/**/*.ts",
+    "tansu-core/src/**/*.ts",
     "lib/**/*.ts",
     "apple-notes-cli/src/**/*.ts",
     "apple-notes-cli/test/**/*.ts",

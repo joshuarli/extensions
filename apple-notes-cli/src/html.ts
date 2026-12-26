@@ -1,5 +1,5 @@
 import { parseHTML } from "linkedom";
-import { escapeInline, isWebAddress, markdownLink } from "../../extension-tansu/src/markdown.ts";
+import { escapeInline, isWebAddress, markdownLink } from "../../tansu-core/src/markdown.ts";
 
 const LIST_TAGS = new Set(["UL", "OL"]),
   HEADING_PREFIXES = new Map([["H1", "##"], ["H2", "###"], ["H3", "####"], ["H4", "#####"], ["H5", "######"], ["H6", "######"]]),

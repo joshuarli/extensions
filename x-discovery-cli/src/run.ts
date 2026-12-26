@@ -3,8 +3,7 @@ import { Schema } from "effect";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectX, operationForFeed } from "../../x-client-core/src/client.ts";
-import { writeJsonFile } from "../../x-archive-cli/src/state.ts";
-import { downloadsRoot } from "../../x-archive-cli/src/state.ts";
+import { downloadsRoot, writeJsonFile } from "../../x-client-core/src/state.ts";
 import {
   collectHomeTimeline,
   AccountFindingSchema,

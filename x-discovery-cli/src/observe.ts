@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import { Schema } from "effect";
 import { join } from "node:path";
-import { writeJsonFile } from "../../x-archive-cli/src/state.ts";
+import { writeJsonFile } from "../../x-client-core/src/state.ts";
 import { deriveRecipe, type Observation } from "../../x-client-core/src/recipe.ts";
 import { delay } from "../../x-archive-core/src/collector.ts";
 

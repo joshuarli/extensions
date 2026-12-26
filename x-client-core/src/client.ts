@@ -5,8 +5,8 @@ import { cookieSession, readBrowserSession, type XSession } from "../../lib/x-se
 import { resolveBackend } from "./backend.ts";
 import type { Backend } from "../../lib/cli.ts";
 import type { GraphqlRequestDeps } from "../../x-archive-core/src/collector.ts";
-import { readCapturedCredentials, type RequiredCaptures } from "../../x-archive-cli/src/deps.ts";
-import { credentialsCachePath, readJsonFile, writeJsonFile } from "../../x-archive-cli/src/state.ts";
+import { readCapturedCredentials, type RequiredCaptures } from "./credentials.ts";
+import { credentialsCachePath, readJsonFile, writeJsonFile } from "./state.ts";
 import { delay, requestWithRetry } from "../../x-archive-core/src/collector.ts";
 import { RequestFailure } from "../../x-archive-core/src/api.ts";
 import {

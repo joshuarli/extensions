@@ -22,6 +22,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Service workers are ES modules; scripts injected into pages are classic bundles.
 - Feature packages expose background handlers and manifest fragments; only the suite registers global Chrome listeners and owns the manifest, popup, and options page.
 - Shared extension-page helpers and delayed action-state guards live in `lib/`; domain logic stays in its feature package.
+- Production `*-core/src` and `lib` modules must not import CLI or extension packages. Compose CLI routes in `cli/src`; browser-only storage, permissions and UI stay in extension packages. The AST-based `cli/test/import-direction.test.ts` checks relative/absolute ESM imports, reexports and literal dynamic/type edges (not bare aliases, CommonJS, runtime-computed imports or cross-package integration tests).
 - Keep extension UI in native TypeScript, DOM, and CSS.
 - Use Effect 4 for extension I/O and typed failures; use Schema at network, storage, and message boundaries.
 - Publish bounded in-memory text/bytes that replace an existing file through `lib/storage.ts` (`writeAtomicFile`), keeping the caller's creation mode. Streaming, no-overwrite, hardlink publication and whole-directory cache rebuilds (such as `lib/assets.ts`) have different contracts; don't replace them with this helper or reuse fixed staging names for bounded overwrite writers. This does not qualify concurrent cache rebuilds.
@@ -38,7 +39,7 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Allow Right-Click architecture: [docs/allow-right-click.md](docs/allow-right-click.md)
 - YouTube user and message API: [extension-youtube-transcript/README.md](extension-youtube-transcript/README.md)
 - YouTube transcript domain and CLI: [youtube-transcript-core](youtube-transcript-core/README.md), [youtube-transcript-cli](youtube-transcript-cli/README.md)
-- Tansu import (pages and videos to notes): [extension-tansu/README.md](extension-tansu/README.md)
+- Shared Tansu client, connection schema and Markdown: [tansu-core](tansu-core/src); Tansu import (pages and videos to notes): [extension-tansu/README.md](extension-tansu/README.md)
 - Apple Notes import into Tansu (macOS CLI): [apple-notes-cli/README.md](apple-notes-cli/README.md)
 - X thread and profile downloads (suite feature) and credential capture for the CLI: [extension-x-archive/README.md](extension-x-archive/README.md)
 - Onefile terminal CLI: [onefile-cli/README.md](onefile-cli/README.md)

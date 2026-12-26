@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
 import { captureRequest, mergeCapture, mergeCredentials, type Credentials } from "../../x-archive-core/src/capture.ts";
-import { credentialCapturePlan } from "../../x-archive-cli/src/deps.ts";
+import { credentialCapturePlan } from "../src/credentials.ts";
 import { connectX } from "../src/client.ts";
 
 const session = { userId: "172", cookies: [{ name: "ct0", value: "csrf" }] };
