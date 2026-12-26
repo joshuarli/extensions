@@ -10,7 +10,7 @@ import {
   type ObservedRequest,
 } from "./browser.ts";
 import { captureProfileQuery, captureTaggedQuery, queryBody, type ProfileSession } from "./capture.ts";
-import { InstagramRequestFailure, parksJob } from "./failures.ts";
+import { InstagramAccountMismatch, InstagramRequestFailure, parksJob } from "./failures.ts";
 import { FeedConnectionSchema, GraphQLDataSchema, GraphQLResponseSchema } from "./graphql.ts";
 import { parseDashTracks, shortcodeToMediaId } from "./hq.ts";
 import { parsePostMedia, PostMediaUnavailable, type PageMedia } from "./post-media.ts";
@@ -366,9 +366,7 @@ export async function connectInstagram(options: ConnectInstagramOptions = {}): P
   try {
     session = sessionFromCookies(await deps.cookies());
     if (options.expectedAccountId !== undefined && session.accountId !== options.expectedAccountId) {
-      throw new InstagramRequestFailure("auth",
-        "The signed-in Instagram account changed. Expected " + options.expectedAccountId
-        + " but found " + session.accountId + ". No data was saved.", "session");
+      throw new InstagramAccountMismatch(options.expectedAccountId, session.accountId);
     }
   } catch (error) {
     await connection?.close().catch(() => {});

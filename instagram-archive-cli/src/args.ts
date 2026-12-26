@@ -43,6 +43,7 @@ Options:
   --pause-ms N         wait N ms between posts and pages (default: 1500)
   --max-media-size SIZE  skip media over SIZE (default: 512MB, 0 for unlimited)
   --limit N            stop after N posts in this run
+  --expected-account-id ID  verify an account, explicitly bind an older unowned archive when writing
   --resume             deliberately resume a parked job
   --backend NAME       helium (default) or bctl
   --session NAME       bctl session name
@@ -73,6 +74,7 @@ export interface CommandOptions {
   readonly maxMediaBytes: number;
   readonly limit: number | null;
   readonly resume: boolean;
+  readonly expectedAccountId?: string | undefined;
   readonly backend: string | undefined;
   readonly session: string | undefined;
   readonly cdpUrl: string | undefined;
@@ -85,7 +87,7 @@ export type ParsedCommand =
   | { readonly kind: "run"; readonly options: CommandOptions };
 
 const schema: ArgSchema = {
-  values: ["out", "media-dir", "pause-ms", "max-media-size", "limit", "backend", "session", "cdp-url"],
+  values: ["out", "media-dir", "pause-ms", "max-media-size", "limit", "backend", "session", "cdp-url", "expected-account-id"],
   flags: ["saved", "tagged", "resume"],
   maxPositionals: 64,
 };
@@ -120,6 +122,14 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
   if (parsed.flags.has("saved") && parsed.flags.has("tagged")) {
     throw new UsageError("--saved and --tagged cannot be combined.\n\n" + USAGE);
   }
+  const expectedAccountId = parsed.values.get("expected-account-id");
+  if (expectedAccountId !== undefined &&
+      (expectedAccountId === "" || expectedAccountId.trim() !== expectedAccountId || /[\s\u0000-\u001f]/u.test(expectedAccountId))) {
+    throw new UsageError("--expected-account-id must be a nonempty account ID.\n\n" + USAGE);
+  }
+  if (expectedAccountId !== undefined && (command === "build" || command === "compact" || command === "info")) {
+    throw new UsageError("--expected-account-id applies only to commands that connect to Instagram.\n\n" + USAGE);
+  }
   const limit = parsed.values.get("limit");
   const maxMediaSize = parsed.values.get("max-media-size");
   const mediaDir = parsed.values.get("media-dir") ?? DEFAULT_MEDIA_DIRECTORY;
@@ -137,6 +147,7 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
       maxMediaBytes: maxMediaSize === undefined ? DEFAULT_MAX_MEDIA_BYTES : parseMaxMediaSize(maxMediaSize),
       limit: limit === undefined ? null : positive(limit, "limit", 1),
       resume: parsed.flags.has("resume"),
+      expectedAccountId,
       backend: parsed.values.get("backend"),
       session: parsed.values.get("session"),
       cdpUrl: parsed.values.get("cdp-url"),

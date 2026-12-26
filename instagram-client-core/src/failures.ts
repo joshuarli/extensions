@@ -26,6 +26,18 @@ export class InstagramRequestFailure extends Schema.TaggedError<InstagramRequest
   }
 }
 
+export class InstagramAccountMismatch extends InstagramRequestFailure {
+  readonly expected: string;
+  readonly actual: string;
+
+  constructor(expected: string, actual: string) {
+    super("auth", "The signed-in Instagram account changed. Expected " + expected
+      + " but found " + actual + ". No data was saved.", "session");
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
 const PARKING_KINDS: readonly InstagramFailureKind[] = ["auth", "rate_limit", "checkpoint", "warning", "unrecognized"];
 
 export function parksJob(failure: InstagramRequestFailure): boolean {

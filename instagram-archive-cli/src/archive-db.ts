@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
@@ -17,7 +17,8 @@ import { collectionDir } from "./store.ts";
 
 type Checkpoint = Pick<CollectionState, "key" | "kind" | "cursor" | "complete">;
 
-const VERSION = 1;
+const LEGACY_VERSION = 1;
+const OWNED_VERSION = 2;
 const APPLICATION_ID = 0x444c4947;
 const decodeLegacyPost = Schema.decodeUnknownSync(Schema.fromJsonString(PostSchema));
 const decodePost = Schema.decodeUnknownSync(PostSchema);
@@ -55,6 +56,53 @@ function openPrivateDatabase(path: string): DatabaseSync {
   return new DatabaseSync(path);
 }
 
+function archiveVersion(db: DatabaseSync): 0 | typeof LEGACY_VERSION | typeof OWNED_VERSION {
+  const version = db.prepare("PRAGMA user_version").get()?.["user_version"],
+    applicationId = db.prepare("PRAGMA application_id").get()?.["application_id"];
+  if (applicationId === APPLICATION_ID && (version === LEGACY_VERSION || version === OWNED_VERSION)) return version;
+  if (applicationId === 0 && version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) return 0;
+  throw new Error("Unrecognized Instagram archive.db format or schema version: " + String(version));
+}
+
+function archiveAccountId(db: DatabaseSync, version: 0 | typeof LEGACY_VERSION | typeof OWNED_VERSION): string | undefined {
+  if (version !== OWNED_VERSION) return undefined;
+  const id = db.prepare("SELECT account_id FROM archive_identity WHERE singleton = 1").get()?.["account_id"];
+  if (typeof id !== "string" || id === "") throw new Error("Invalid Instagram archive account identity.");
+  return id;
+}
+
+function hasLegacyEntries(root: string, missingDatabase: boolean): boolean {
+  // Read names, not Dirent types or their targets. Even an orphaned or symlinked
+  // collection marker makes an unowned root ambiguous.
+  const names = lstatSync(root, { throwIfNoEntry: false }) ? readdirSync(root) : [];
+  if (missingDatabase && names.includes("archive.db")) throw new Error("Instagram archive.db changed during admission: " + root);
+  return names.some((name) => name.startsWith("@") || name.startsWith("ig-") || name === "collections" || name === "job.json");
+}
+
+/** Read admission state without creating, importing, migrating or writing the archive. */
+export function inspectArchiveIdentity(root: string): { accountId: string | undefined; historical: boolean } {
+  const path = join(root, "archive.db"),
+    leaf = lstatSync(path, { throwIfNoEntry: false });
+  if (!leaf) return { accountId: undefined, historical: hasLegacyEntries(root, true) };
+  if (!leaf.isFile()) throw new Error("Instagram archive.db must be a regular file: " + path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const version = archiveVersion(db),
+      accountId = archiveAccountId(db, version);
+    if (accountId !== undefined) return { accountId, historical: true };
+    const hasRows = version !== 0 && Boolean(db.prepare(`
+      SELECT 1 FROM collections
+      UNION ALL SELECT 1 FROM posts
+      UNION ALL SELECT 1 FROM membership
+      UNION ALL SELECT 1 FROM media_files
+      LIMIT 1
+    `).get());
+    return { accountId, historical: hasRows || hasLegacyEntries(root, false) };
+  } finally {
+    db.close();
+  }
+}
+
 export function lockArchive(root: string): () => void {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   try {
@@ -85,11 +133,10 @@ export class ArchiveDb {
     this.#db = openPrivateDatabase(path);
     try {
       this.#transaction(() => {
-        const version = this.#db.prepare("PRAGMA user_version").get()?.["user_version"];
-        const applicationId = this.#db.prepare("PRAGMA application_id").get()?.["application_id"];
-        if (applicationId === APPLICATION_ID && version === VERSION) return;
-        if (applicationId !== 0 || version !== 0 || this.#db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get()) {
-          throw new Error("Unrecognized Instagram archive.db format or schema version: " + String(version));
+        const version = archiveVersion(this.#db);
+        if (version !== 0) {
+          archiveAccountId(this.#db, version);
+          return;
         }
         this.#db.exec(`
           CREATE TABLE collections (
@@ -133,7 +180,7 @@ export class ArchiveDb {
             this.#membershipInsert.run(state.key, record.shortcode, record.username, record.postType, record.capturedAt, Number(record.complete));
           }
         }
-        this.#db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${VERSION}`);
+        this.#db.exec(`PRAGMA application_id = ${APPLICATION_ID}; PRAGMA user_version = ${LEGACY_VERSION}`);
       });
     } catch (error) {
       this.#db.close();
@@ -169,6 +216,28 @@ export class ArchiveDb {
       INSERT INTO media_files (path, digest, fingerprint) VALUES (?, ?, ?)
       ON CONFLICT(path) DO UPDATE SET digest = excluded.digest, fingerprint = excluded.fingerprint
     `);
+  }
+
+  /** Call under the archive lock after verifying the actual account and legacy admission. */
+  bindAccount(accountId: string): void {
+    if (accountId === "") throw new Error("Missing Instagram account identity.");
+    this.#transaction(() => {
+      const version = archiveVersion(this.#db),
+        current = archiveAccountId(this.#db, version);
+      if (current !== undefined) {
+        if (current !== accountId) throw new Error("Instagram archive account identity changed before binding.");
+        return;
+      }
+      if (version !== LEGACY_VERSION) throw new Error("Invalid Instagram archive schema for account binding.");
+      this.#db.exec(`
+        CREATE TABLE archive_identity (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          account_id TEXT NOT NULL CHECK (length(account_id) > 0)
+        ) STRICT
+      `);
+      this.#db.prepare("INSERT INTO archive_identity (singleton, account_id) VALUES (1, ?)").run(accountId);
+      this.#db.exec(`PRAGMA user_version = ${OWNED_VERSION}`);
+    });
   }
 
   close(): void {

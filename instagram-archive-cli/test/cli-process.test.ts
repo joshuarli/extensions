@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -271,6 +271,25 @@ describe("instagram archive CLI process boundary", () => {
     expect(retry.status, retry.stderr).toBe(0);
     expect(retry.stdout).toContain("Compacted 1 duplicate media files (5 bytes)");
   });
+
+  it.skipIf(process.platform === "win32")("refuses a historical FIFO job marker without opening it or connecting", () => {
+    const out = useTempRoot(), marker = join(out, "job.json");
+    expect(spawnSync("mkfifo", [marker], { timeout: 5000 }).status).toBe(0);
+    const invoke = (args: readonly string[]) => spawnSync(process.execPath,
+      [cli, ...args, "--out", out, "--backend", "unsupported-test-backend"],
+      { encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" });
+    // A deliberately unsupported backend prevents a real connection even if admission regresses.
+    const historical = invoke(["scan", "--saved"]);
+    expect(historical.status, historical.stderr).toBe(2);
+    expect(historical.stderr).toContain("predates account ownership");
+    for (const args of [["scan", "--saved", "--expected-account-id", "owner-A"], ["following"]]) {
+      const refused = invoke(args);
+      expect(refused.status, refused.stderr).toBe(2);
+      expect(refused.stderr).toContain("parked job must be a regular file");
+    }
+    expect(existsSync(join(out, "archive.db"))).toBe(false);
+    expect(lstatSync(marker).isFIFO()).toBe(true);
+  }, 35_000);
 
   it("refuses work on a parked job until --resume is passed", () => {
     const out = useTempRoot();

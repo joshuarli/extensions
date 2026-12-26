@@ -89,12 +89,18 @@ function harnessWithoutFetchBytes(): Omit<InstagramClientDeps, "fetchBytes"> {
 
 describe("connectInstagram", () => {
   it("guards the signed-in account before any archive request", async () => {
+    const fetch = vi.fn(async () => outcome(200, {})),
+      navigate = vi.fn(async () => {}),
+      runQuery = vi.fn(async () => page([], null, false));
     const client = connectInstagram({
       cdpUrl: "http://unused",
       expectedAccountId: "acct-other",
-      dependencies: harness(),
+      dependencies: harness({ fetch, navigate, runQuery }),
     });
-    await expect(client).rejects.toMatchObject({ kind: "auth", message: /account changed/i });
+    await expect(client).rejects.toMatchObject({ kind: "auth", message: /account changed/i, expected: "acct-other", actual: "acct-1" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(runQuery).not.toHaveBeenCalled();
   });
 
   it("fails with auth when the browser is signed out", async () => {
