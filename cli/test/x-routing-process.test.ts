@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "../..");
 
+// Node 22 reports the experimental SQLite warning with the child PID.
+// Keep that warning and all other diagnostics; only its nondeterministic PID differs.
+function normalizedStderr(stderr: string): string {
+  return stderr.replace(/^\(node:\d+\)(?= ExperimentalWarning: SQLite is an experimental feature and might change at any time\r?$)/gmu, "(node:PID)");
+}
+
 function run(entry: string, args: readonly string[]) {
   const result = spawnSync(process.execPath, [resolve(root, entry), ...args], {
     cwd: root,
@@ -11,10 +17,16 @@ function run(entry: string, args: readonly string[]) {
     timeout: 15_000,
   });
   if (result.error) throw result.error;
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  return { status: result.status, stdout: result.stdout, stderr: normalizedStderr(result.stderr) };
 }
 
 describe("X CLI composition", () => {
+  it("normalizes only the process ID on the known Node SQLite warning", () => {
+    const warning = "(node:12345) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n";
+    const other = "(node:12345) ExperimentalWarning: another feature\nCLI failure: (node:12345)\n";
+    expect(normalizedStderr(warning + other)).toBe(warning.replace("12345", "PID") + other);
+  });
+
   it("keeps archive help and version identical through standalone x and dl x", () => {
     for (const args of [["--help"], ["--version"]]) {
       const direct = run("x-archive-cli/src/cli.ts", args);
