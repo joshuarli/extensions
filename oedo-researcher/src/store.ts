@@ -1,6 +1,7 @@
-import { appendFileSync, closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Schema } from "effect";
+import { writeAtomicFile } from "../../lib/storage.ts";
 import { decodeRecord, ResearchPostSchema, ResearchStateSchema, VendorSchema } from "./schema.ts";
 import type { ResearchPost, ResearchState, Vendor } from "./types.ts";
 
@@ -38,20 +39,7 @@ async function readJsonl<T>(path: string, schema: Schema.Schema<T>): Promise<T[]
 }
 
 export function writeAtomic(path: string, text: string): void {
-  const temporary = path + ".tmp";
-  const descriptor = openSync(temporary, "w");
-  try {
-    writeFileSync(descriptor, text);
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
-  }
-  try {
-    renameSync(temporary, path);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  writeAtomicFile(path, text, 0o666);
 }
 
 export class ResearchStore {
