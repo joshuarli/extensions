@@ -1,5 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
 import { newRun } from "../src/observation.ts";
@@ -172,5 +174,88 @@ describe("DiscoveryStore", () => {
     store.finishRun(run.runId, "budget_reached");
     expect(store.runs(run.accountId)[0]).toMatchObject({ stopReason: "budget_reached", budgetPages: 2 });
     expect(store.runs(run.accountId)[0]?.endedAt).not.toBeNull();
+  });
+});
+
+describe("raw page storage migration", () => {
+  function legacyDatabase(path: string): DatabaseSync {
+    const db = new DatabaseSync(path);
+    db.exec("CREATE TABLE raw_pages (run_id TEXT NOT NULL, page INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, page))");
+    return db;
+  }
+
+  function rawPageType(path: string): string | undefined {
+    const db = new DatabaseSync(path);
+    try {
+      const columns = db.prepare("PRAGMA table_info(raw_pages)").all() as Array<{ name: string; type: string }>;
+      return columns.find((column) => column.name === "json")?.type;
+    } finally {
+      db.close();
+    }
+  }
+
+  it("migrates an empty legacy table before writing compressed pages", () => {
+    const path = join(directory, "empty-legacy.db");
+    legacyDatabase(path).close();
+    const run = newRun("9000000000000000000", "profile", 1);
+    const payload = { page: [1, 2, "new"] };
+    const initial = new DiscoveryStore(path);
+    try {
+      initial.beginRun(run);
+      initial.commitPage({
+        runId: run.runId,
+        accountId: run.accountId,
+        feed: run.feed,
+        page: 1,
+        data: payload,
+        posts: [],
+        cursor: null,
+        accounting: { total: 0, posts: 0, cursors: 0, nonPost: 0, unavailable: 0, unsupported: 0, postBearingUnsupported: 0, modulePosts: 0 },
+      });
+      expect(initial.rawPage(run.runId, 1)).toEqual(payload);
+    } finally {
+      initial.close();
+    }
+    for (let reopen = 0; reopen < 2; reopen++) {
+      const reopened = new DiscoveryStore(path);
+      try {
+        expect(reopened.rawPage(run.runId, 1)).toEqual(payload);
+      } finally {
+        reopened.close();
+      }
+    }
+    expect(rawPageType(path)).toBe("BLOB");
+  });
+
+  it("preserves both legacy text and already compressed rows without recompressing", () => {
+    const path = join(directory, "mixed-legacy.db");
+    const legacy = legacyDatabase(path);
+    const original = { page: ["legacy text"] };
+    const existing = { page: ["already compressed"] };
+    const packed = deflateSync(JSON.stringify(existing));
+    try {
+      const put = legacy.prepare("INSERT INTO raw_pages (run_id, page, json) VALUES (?, ?, ?)");
+      put.run("legacy-run", 1, JSON.stringify(original));
+      put.run("legacy-run", 2, packed);
+    } finally {
+      legacy.close();
+    }
+    for (let reopen = 0; reopen < 2; reopen++) {
+      const migrated = new DiscoveryStore(path);
+      try {
+        expect(migrated.rawPage("legacy-run", 1)).toEqual(original);
+        expect(migrated.rawPage("legacy-run", 2)).toEqual(existing);
+      } finally {
+        migrated.close();
+      }
+    }
+    expect(rawPageType(path)).toBe("BLOB");
+    const db = new DatabaseSync(path);
+    try {
+      const row = db.prepare("SELECT json FROM raw_pages WHERE run_id = ? AND page = ?").get("legacy-run", 2) as { json: Uint8Array };
+      expect(Buffer.from(row.json)).toEqual(packed);
+    } finally {
+      db.close();
+    }
   });
 });
