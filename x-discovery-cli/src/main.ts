@@ -24,7 +24,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     const { args } = command;
     const project = loadProject(args.project);
     const status = (message: string): void => { process.stderr.write(message + "\n"); };
-    const finish = (): number | Promise<never> => interrupt.stopped() ? dieBySignal(interrupt) : 0;
+    const finish = (status = 0): number | Promise<never> => interrupt.stopped() ? dieBySignal(interrupt) : status;
     if (command.kind === "collect") {
       const summary = await collectFeed({
         outDir: args.outDir,
@@ -79,7 +79,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write("followed=" + result.followed.join(",") + " already=" + result.alreadyFollowing.join(",")
         + " dry=" + result.skipped.join(",") + " failures=" + result.failures.length + "\n");
       for (const failure of result.failures) process.stderr.write(failure + "\n");
-      return finish();
+      return finish(result.failures.length > 0 ? 1 : 0);
     }
     if (command.kind === "enrich") {
       const result = await enrichCandidates({

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { basename, join } from "node:path";
-import { parseArgs, UsageError } from "../src/args.ts";
+import { COMMANDS, parseArgs, USAGE, UsageError } from "../src/args.ts";
 import { buildSite } from "../src/build.ts";
 import type { ArchiveFs } from "../src/fs.ts";
 import { getTarget } from "../src/get.ts";
@@ -105,6 +105,23 @@ function fakeClient(pages: readonly (readonly unknown[])[]): InstagramClient {
 const POST = { code: "abc", image_versions2: { candidates: [{ url: "https://cdn/x.jpg", width: 10, height: 10 }] } };
 
 describe("parseArgs", () => {
+  it("admits and advertises only working commands and options", () => {
+    expect(COMMANDS).toEqual(["scan", "get", "update", "build", "compact", "info", "following"]);
+    for (const command of COMMANDS) {
+      const parsed = parseArgs([command, "--out", "/archive"]);
+      expect(parsed.kind === "run" && parsed.options.command).toBe(command);
+      expect(USAGE).toMatch(new RegExp("^  " + command + "\\s", "m"));
+    }
+    for (const command of ["follow", "get-post"]) {
+      expect(() => parseArgs([command])).toThrow(/Unknown command/);
+      expect(USAGE).not.toMatch(new RegExp("^  " + command + "\\s", "m"));
+    }
+    for (const flag of ["--refresh", "--dry-run"]) {
+      expect(() => parseArgs(["info", flag])).toThrow(/Unknown option/);
+      expect(USAGE).not.toContain(flag);
+    }
+  });
+
   it("parses a scan target and options", () => {
     const parsed = parseArgs(["scan", "@alice", "--out", "/archive", "--limit", "2", "--saved"]);
     expect(parsed.kind).toBe("run");

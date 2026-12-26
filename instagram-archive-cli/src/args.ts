@@ -18,7 +18,7 @@ export function parseMaxMediaSize(value: string): number {
   }
 }
 
-export const COMMANDS = ["scan", "get", "update", "build", "compact", "info", "following", "follow", "get-post"] as const;
+export const COMMANDS = ["scan", "get", "update", "build", "compact", "info", "following"] as const;
 export type CommandName = (typeof COMMANDS)[number];
 
 export const USAGE = `dl ig — archive Instagram posts and reels to your machine
@@ -34,8 +34,6 @@ Commands:
   compact     hard-link identical media within the archive
   info        summarize the archive
   following   print the logged-in account's following list
-  follow      follow one or more accounts (the only state-changing command)
-  get-post    archive one shortcode or post URL
 
 Options:
   --saved              target the logged-in account's saved collection
@@ -46,8 +44,6 @@ Options:
   --max-media-size SIZE  skip media over SIZE (default: 512MB, 0 for unlimited)
   --limit N            stop after N posts in this run
   --resume             deliberately resume a parked job
-  --refresh            fetch a fresh following list
-  --dry-run            preview remove/follow without changing state
   --backend NAME       helium (default) or bctl
   --session NAME       bctl session name
   --cdp-url URL        attach to an existing CDP endpoint
@@ -77,8 +73,6 @@ export interface CommandOptions {
   readonly maxMediaBytes: number;
   readonly limit: number | null;
   readonly resume: boolean;
-  readonly refresh: boolean;
-  readonly dryRun: boolean;
   readonly backend: string | undefined;
   readonly session: string | undefined;
   readonly cdpUrl: string | undefined;
@@ -92,7 +86,7 @@ export type ParsedCommand =
 
 const schema: ArgSchema = {
   values: ["out", "media-dir", "pause-ms", "max-media-size", "limit", "backend", "session", "cdp-url"],
-  flags: ["saved", "tagged", "resume", "refresh", "dry-run"],
+  flags: ["saved", "tagged", "resume"],
   maxPositionals: 64,
 };
 
@@ -143,8 +137,6 @@ export function parseArgs(argv: readonly string[]): ParsedCommand {
       maxMediaBytes: maxMediaSize === undefined ? DEFAULT_MAX_MEDIA_BYTES : parseMaxMediaSize(maxMediaSize),
       limit: limit === undefined ? null : positive(limit, "limit", 1),
       resume: parsed.flags.has("resume"),
-      refresh: parsed.flags.has("refresh"),
-      dryRun: parsed.flags.has("dry-run"),
       backend: parsed.values.get("backend"),
       session: parsed.values.get("session"),
       cdpUrl: parsed.values.get("cdp-url"),

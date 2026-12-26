@@ -84,13 +84,6 @@ async function runArchive(
     onStatus: (message) => process.stderr.write(message + "\n"),
   });
   try {
-    if (options.command === "follow") {
-      throw new UsageError("follow is not available in this port. Archiving commands only read the account.\n\n" + USAGE);
-    }
-    if (options.command === "get-post") {
-      throw new UsageError("get-post is not available in this port. Use scan @username instead.\n\n" + USAGE);
-    }
-
     const targets = targetsFor(options, db);
     if (targets.length === 0) throw new UsageError("No targets. Pass @username, --saved, or --tagged @username.\n\n" + USAGE);
     const now = () => Date.now();

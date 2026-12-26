@@ -54,6 +54,9 @@ describe("instagram archive CLI process boundary", () => {
     const help = run(["--help"]);
     expect(help.status).toBe(0);
     expect(help.stdout).toContain("dl ig <command>");
+    expect(help.stdout).not.toMatch(/^  (?:follow|get-post)\s/m);
+    expect(help.stdout).not.toContain("--refresh");
+    expect(help.stdout).not.toContain("--dry-run");
 
     const version = run(["--version"]);
     expect(version.status).toBe(0);
@@ -64,6 +67,32 @@ describe("instagram archive CLI process boundary", () => {
       expect(bad.status).toBe(2);
       expect(bad.stderr.length).toBeGreaterThan(0);
     }
+  });
+
+  it("rejects retired commands and flags as usage errors before creating an archive", () => {
+    const root = useTempRoot();
+    for (const [args, error] of [
+      [["follow", "@fixture"], 'Unknown command "follow"'],
+      [["get-post", "fixture"], 'Unknown command "get-post"'],
+      [["following", "--refresh"], "Unknown option: --refresh"],
+      [["build", "--dry-run"], "Unknown option: --dry-run"],
+    ] as const) {
+      const out = join(root, args.join("-"));
+      const result = run([...args, "--out", out]);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(error);
+      expect(existsSync(out)).toBe(false);
+    }
+  });
+
+  it("rejects retired follow through dl before creating the shared archive", () => {
+    const root = useTempRoot();
+    const env = { ...process.env, DL_ROOT: root, INSTAGRAM_ARCHIVE_DOWNLOADS: "" };
+    const result = spawnSync(process.execPath, [dl, "ig", "follow", "@fixture"], { env, encoding: "utf8", timeout: 30_000 });
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stderr).toContain('Unknown command "follow"');
+    expect(existsSync(join(root, "ig"))).toBe(false);
   });
 
   it("builds and inspects an archive without opening a browser", () => {
