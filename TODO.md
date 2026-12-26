@@ -11,16 +11,6 @@ Next: 64
 - **Fix with:** root-cause
 - **Effort:** S
 
-### EXT-57 · P3 · X discovery corrupts stored raw pages when a legacy database had none
-
-- **Area:** X discovery / schema migration
-- **Where:** x-discovery-core/src/store.ts:163-181,310,424-447
-- **Problem:** migrateRawPages returns early when the table is empty and leaves the old TEXT column in place. New pages are then stored compressed in that table, and the next open compresses them a second time. Reproduced with the real store: rawPage returned the page after commit and threw a JSON error after reopening. It needs a database created before the BLOB change that never saved a page. Raw pages have no CLI reader today, so the damage appears only when they are needed for re-parsing.
-- **Recommendation:** Rebuild the table whenever the column type is not BLOB, including when it is empty, and compress only rows whose stored value is a string.
-- **Acceptance:** A test opens an empty legacy table, commits a page, reopens twice, and reads the same page back.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### EXT-58 · P3 · Instagram archives do not record or check which account they belong to
 
 - **Area:** Instagram archive / account identity
@@ -60,16 +50,6 @@ Next: 64
 - **Acceptance:** Every small-file atomic write goes through lib/storage.ts, and no export in that module is used only by tests.
 - **Fix with:** single-source-of-truth
 - **Effort:** M
-
-### EXT-62 · P3 · CLI process tests fail on a busy machine because five process starts share a 5 second limit
-
-- **Area:** Tests / reliability
-- **Where:** instagram-archive-cli/test/cli-process.test.ts:53-68; vitest.config.ts:3-7
-- **Problem:** The Instagram process test starts the CLI five times under Vitest's default 5 second limit. It timed out twice during this review, once in the full run and once alone, and passed later on the same machine. A single start took 0.3 seconds with a load average of 66, so the CLI itself is not slow. Commit 2495147 raised the limit for the same reason in the X archive tests only, so each new process test can bring the failure back.
-- **Recommendation:** Give process-spawning tests one shared, larger limit, for example a separate Vitest project for *-process.test.ts files, and remove the per-test exception.
-- **Acceptance:** Every *-process.test.ts file takes its limit from one setting, and the Instagram file passes while the full suite runs in parallel.
-- **Fix with:** test-audit
-- **Effort:** S
 
 ### EXT-63 · P3 · dl ig advertises follow and get-post, which attach to the browser and then refuse
 
