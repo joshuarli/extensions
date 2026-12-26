@@ -1,16 +1,6 @@
 Prefix: EXT
 Next: 64
 
-### EXT-54 · P2 · dl chatgpt dedup works once per archive and then always fails
-
-- **Area:** ChatGPT archive / dedup index
-- **Where:** chatgpt-archive-cli/src/dedup.ts:78-85; chatgpt-archive-cli/src/storage.ts:95-101; chatgpt-archive-cli/test/fakes.ts:65; chatgpt-archive-cli/test/dedup.test.ts:84
-- **Problem:** The index is published with ArchiveFs.rename, which refuses to replace an existing file. Any rebuild therefore fails with "Refusing to overwrite existing media file: .../nodes.jsonl" and leaves the .part files behind. The archive is append-only, so the index goes stale after the next download and cannot be refreshed without deleting it by hand. Reproduced on a real directory with two calls. The existing test for rebuilding passes only because the in-memory fake overwrites. The usage text also never mentions dedup, so dl chatgpt dedup --help prints help for download only.
-- **Recommendation:** Add a replacing rename to ArchiveFs and use it for the three index files. Make the fake's rename refuse an existing file as the real one does. Add dedup to the usage text.
-- **Acceptance:** A test on a real temporary directory builds the index twice, gets the updated content the second time, and finds no .part files. dl chatgpt --help lists dedup.
-- **Fix with:** root-cause
-- **Effort:** S
-
 ### EXT-55 · P2 · dl x discover follow can follow an account and then report failure after a 10 second busy loop, or fail and exit 0
 
 - **Area:** X discovery / follow ledger
@@ -18,16 +8,6 @@ Next: 64
 - **Problem:** withLock treats every mkdir error as contention and retries without sleeping. When the ledger's directory does not exist, as on a fresh project or a new --ledger path, it spins for 10 seconds and throws "Timed out waiting for the ledger lock". markFollowed runs after X has accepted the follow, so the account is followed, the command says it failed, and the ledger does not record it. Measured with the real function: 10,004 ms elapsed and 6,828 ms of CPU. The follow command also exits 0 when every handle fails. The lock carries no owner token, so a holder paused for more than 60 seconds can delete its successor's lock.
 - **Recommendation:** Create the ledger directory before locking, rethrow any error other than EEXIST, and wait between retries. Reuse lockArchiveFile from lib/archive-lock.ts if its semantics fit. Exit 1 from follow when any handle fails.
 - **Acceptance:** Tests show that markFollowed works when the directory is missing, that a permission error surfaces immediately, and that follow exits non-zero when a handle fails.
-- **Fix with:** root-cause
-- **Effort:** S
-
-### EXT-56 · P3 · A crash during a ChatGPT archive write blocks later runs or hides the next record
-
-- **Area:** ChatGPT archive / durable state
-- **Where:** chatgpt-archive-cli/src/download.ts:147,197; chatgpt-archive-cli/src/storage.ts:58-72; chatgpt-archive-cli/src/state.ts:18-50; chatgpt-archive-cli/src/main.ts:16
-- **Problem:** manifest.json is written in place, while state.json beside it is written atomically. A crash or full disk that truncates the manifest makes every later download stop with "The archive manifest is unreadable" until someone deletes the file. records.jsonl is appended without checking that it ends in a newline, so after a torn write the next complete record joins the torn line and every reader skips both without a message. The next run fetches the chat again. Both were reproduced with the real filesystem adapter.
-- **Recommendation:** Write the manifest with writeAtomicText. Before the first append of a run, add a newline if the file does not end in one. Report the number of undecodable lines in the summary.
-- **Acceptance:** Tests on a real directory show that a record appended after a torn line is readable and that the summary counts the torn line. The manifest goes through the atomic write path.
 - **Fix with:** root-cause
 - **Effort:** S
 
