@@ -122,15 +122,20 @@ Live capture still uses agent-browser. Keep the TypeScript suite and CLI
 available until real coverage and fixture comparisons justify any cutover.
 
 - First target only, GeoffreyHuntley (14961859). At the start X reported
-  16,158 posts. The initial originals run reached bottom on page 136.
-  Resume replies and reposts independently. Reconcile the distinct author
-  IDs and post IDs against the count, dates and unavailable entries.
-  If timelines end short, investigate historical coverage in bounded date
-  windows. Record unexplained differences even if all three feeds terminate.
-- Require an offline replay from the saved responses, a resumed run without
-  duplicates, and a media manifest covering every attachment. Separate
-  recorded 16 MB skips from missing files and failed requests. Confirm
-  Chromium opens the archive without remote dependencies.
+  16,158 posts. All three feeds returned bottom termination on December 26,
+  2026 (136 originals pages, 505 replies, 105 reposts). The first pass yielded
+  15,853 distinct posts. Parent lookups added 11. X returned no post for
+  249 referenced IDs. Keep those separate from the 294-post difference
+  against the initial counter. X reported 16,163 during collection.
+  The archive covers the observed feeds, with historical completeness open.
+  Next, compare bounded date windows against the saved IDs before spending
+  more requests on a wider backfill. The pre-August 6, 2021 search returned
+  two IDs already present.
+- Offline replay and the Shadowdriver check reached 15,864 distinct articles.
+  Of 5,193 distinct media URLs, 4,993 were saved and 192 exceeded 16 MB.
+  Four posters redirected to takedown notices and their four videos returned
+  HTTP 403. Keep the unavailable references visible. Count distinct files
+  by name in assets.ndjson because several posts can share an attachment.
 - Before broader use, compare both parsers against shared synthetic fixtures,
   qualify the Shadowdriver live transport and test account changes, expired
   cursors and interruption. No production CLI routing changes in this pilot.

@@ -42,6 +42,27 @@ On HTTP failure, GraphQL errors, stalls, or unfamiliar data, inspect the
 failure and resume from the saved cursor. A zero exit can mean the page
 budget ran out. Check each `User*Timeline.json` for `ended`.
 
+## Reconcile missing parents
+
+After all three feeds end, check the reply chains. Any reply in the saved
+pages can identify a missing parent by this account, including a reply by
+another user. Lookups follow further links from recovered posts.
+Open a public status in the dedicated session to observe TweetDetail.
+Use a small batch first.
+
+```sh
+agent-browser --session "$s" open https://x.com/GeoffreyHuntley/status/1890689341917155474
+xsh x-profile/download.xsh -- "$d" "$s" TweetDetail 5
+```
+
+Each lookup saves only the requested ID after checking the author. A
+tombstone or empty result for the specific entry writes JSON null in
+`parents/<id>.json`. A missing entry or an error stops the run. The command
+stops with three requests left in the quota. Repeat after reset and export
+again to include recovered posts.
+Remove an individual null marker only to request a fresh availability check.
+The archive never treats an unavailable reference as a recovered post.
+
 ## Offline export and media
 
 Run one export at a time. Keep the previous snapshot until its replacement

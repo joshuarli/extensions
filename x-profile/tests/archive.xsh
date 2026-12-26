@@ -18,6 +18,7 @@ test pins_and_context {
   ]""")
   let rows = profile.entries(body)?
   assert json.get(profile.posts(rows[0])?, [0,"rest_id"])? == "11"
+  assert profile.tweets(rows[1])?.len() == 2
   let owned = profile.posts(rows[1])?
   assert owned.len() == 1 and json.get(owned, [0,"rest_id"])? == "12"
   let initial = profile.Head(page: 0, cursor: "", ended: false)
@@ -58,4 +59,17 @@ test untrusted_media_is_rejected {
 test default_media_limit_matches_the_archive_cli {
   assert !assets.oversized(16777216)
   assert assets.oversized(16777217)
+}
+
+test parent_lookup_excludes_other_conversation_entries {
+  let body = json.decode("""{"data":{"threaded_conversation_with_injections_v2":{"instructions":[{"entries":[
+    {"entryId":"tweet-10","content":{"entryType":"TimelineTimelineItem","itemContent":{"itemType":"TimelineTweet","tweet_results":{"result":{"rest_id":"10","legacy":{"user_id_str":"14961859"}}}}}},
+    {"entryId":"tweet-11","content":{"entryType":"TimelineTimelineItem","itemContent":{"itemType":"TimelineTweet","tweet_results":{"result":{"rest_id":"11","legacy":{"user_id_str":"999"}}}}}},
+    {"entryId":"tweet-12","content":{"itemContent":{"itemType":"TimelineTweet","tweet_results":{}}}}
+  ]}]}}}""")?
+  let raw = profile.focal(body, "10")? ?? ""
+  assert json.get(json.decode(raw)?, ["rest_id"])? == "10"
+  assert profile.focal(body, "11") is Err(_)
+  assert profile.focal(body, "12")? == null
+  assert profile.focal(body, "13") is Err(_)
 }
