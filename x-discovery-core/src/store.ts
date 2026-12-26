@@ -161,16 +161,22 @@ export class DiscoveryStore {
   }
 
   private migrateRawPages(): void {
-    const column = this.db.prepare("PRAGMA table_info(raw_pages)").all() as Array<{ type: string }>;
-    if (column.some((entry) => entry.type.toUpperCase() === "BLOB")) return;
-    const rows = this.db.prepare("SELECT run_id, page, json FROM raw_pages").all() as Array<{ run_id: string; page: number; json: string }>;
-    if (rows.length === 0) return;
+    const compressed = () => {
+      const columns = this.db.prepare("PRAGMA table_info(raw_pages)").all() as Array<{ name: string; type: string }>;
+      return columns.some((column) => column.name === "json" && column.type.toUpperCase() === "BLOB");
+    };
+    if (compressed()) return;
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      if (compressed()) {
+        this.db.exec("COMMIT");
+        return;
+      }
+      const rows = this.db.prepare("SELECT run_id, page, json FROM raw_pages").all() as Array<{ run_id: string; page: number; json: string | Uint8Array }>;
       this.db.exec("ALTER TABLE raw_pages RENAME TO raw_pages_legacy");
       this.db.exec("CREATE TABLE raw_pages (run_id TEXT NOT NULL, page INTEGER NOT NULL, json BLOB NOT NULL, PRIMARY KEY (run_id, page))");
       const insert = this.db.prepare("INSERT INTO raw_pages (run_id, page, json) VALUES (?, ?, ?)");
-      for (const row of rows) insert.run(row.run_id, row.page, deflateSync(row.json));
+      for (const row of rows) insert.run(row.run_id, row.page, typeof row.json === "string" ? deflateSync(row.json) : row.json);
       this.db.exec("DROP TABLE raw_pages_legacy");
       this.db.exec("COMMIT");
     } catch (error) {
