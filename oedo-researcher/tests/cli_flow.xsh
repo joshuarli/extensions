@@ -643,7 +643,7 @@ test torn_line_held_lock_and_stale_lock { |ctx|
   assert !(lock_out / "run.lock").exists()?
 }
 
-proc waiting_on_pagination(ctx: TestContext, b: Bench, qfile: Path) -> Result[ProcessHandle, Error] {
+proc waiting_on_pagination(b: Bench, qfile: Path) -> Result[ProcessHandle, Error] {
   let page1: List[Any] = [image_item("p1", "u1", "nobody", "Nobody", "Just a photo", "https://127.0.0.1:1/p1.jpg")]
   let page2: List[Any] = [image_item("p2", "u1", "nobody", "Nobody", "Second photo", "https://127.0.0.1:1/p2.jpg")]
   let _ = set_search_page(b, "first", page1, true, "cursor-2")?
@@ -661,13 +661,14 @@ proc waiting_on_pagination(ctx: TestContext, b: Bench, qfile: Path) -> Result[Pr
 test ctrl_c_saves_progress_and_resume_continues { |ctx|
   let b = bench(ctx)?
   let qfile = query_file(b, ["oedo antique market"])?
-  let handle = waiting_on_pagination(ctx, b, qfile)?
+  let handle = waiting_on_pagination(b, qfile)?
   time.sleep(150ms)
   process.kill_group(handle.pid, signal: "INT")
   let ended = wait handle?
   assert ended.signaled()
   assert ended.signal_number()? == 2
   assert !(b.out / "job.json").exists()?
+  assert !(b.out / "run.lock").exists()?
   let store_ = seed_store(b)?
   assert (b.out / "posts.jsonl").read_lines()?.len() == 1
   let state = store.load_state(store_)?
@@ -688,7 +689,7 @@ test ctrl_c_saves_progress_and_resume_continues { |ctx|
 test killed_run_locks_out_another_and_recovers { |ctx|
   let b = bench(ctx)?
   let qfile = query_file(b, ["oedo antique market"])?
-  let handle = waiting_on_pagination(ctx, b, qfile)?
+  let handle = waiting_on_pagination(b, qfile)?
   let competing = go_main(b, ["research", "--queries", qfile.display()])?
   assert competing.code == 1, competing.out + competing.err
   assert "oedo research failed: Another oedo research run is active (pid " in competing.err, competing.err

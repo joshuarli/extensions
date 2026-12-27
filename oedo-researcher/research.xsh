@@ -74,12 +74,12 @@ export type ResearchReport = {posts: Int, images: Int, skipped_videos: Int, vend
 ## Counts from downloading one post's images.
 export type DownloadSummary = {downloaded: Int, skipped: Int, failed: Int}
 
-type PacerStep = {current: Int, successes: Int}
-type QueryStep = {ok: Bool, data: Map[Any], failure: Error?, current: Int, successes: Int}
+type Pacer = {current: Int, successes: Int}
+type QueryStep = {ok: Bool, data: Map[Any], failure: Error?, pacer: Pacer}
 type KeywordSession = {initial: store.CapturedQuery, pagination: store.CapturedQuery?}
-type ScanResult = {added: Int, images: Int, scanned: Int, current: Int, successes: Int}
-type OpenResult = {session: browser.ProfileSession?, current: Int, successes: Int}
-type PageResult = {page: browser.Page, current: Int, successes: Int}
+type ScanResult = {added: Int, images: Int, scanned: Int, pacer: Pacer}
+type OpenResult = {session: browser.ProfileSession?, pacer: Pacer}
+type PageResult = {page: browser.Page, pacer: Pacer}
 
 ## Print one research progress line and the matching progress bar line.
 export proc report(run_: control.Run, message: Str) -> Result[Unit, Error] {
@@ -89,20 +89,21 @@ export proc report(run_: control.Run, message: Str) -> Result[Unit, Error] {
   Ok(())
 }
 
-pure pacer_rate_limit(current: Int, retry_after_ms: Int) -> Int {
-  let doubled = current * 2
+pure pacer_rate_limit(pacer: Pacer, retry_after_ms: Int) -> Pacer {
+  let doubled = pacer.current * 2
   let target = if doubled > retry_after_ms { doubled } else { retry_after_ms }
-  if target > 300000 { 300000 } else { target }
+  let current = if target > 300000 { 300000 } else { target }
+  Pacer(current: current, successes: 0)
 }
 
-pure pacer_success(current: Int, base: Int, successes: Int) -> PacerStep {
-  let next_successes = successes + 1
+pure pacer_success(pacer: Pacer, base: Int) -> Pacer {
+  let next_successes = pacer.successes + 1
   if next_successes >= 20 {
-    let decayed = (current.float() * 0.8).floor() ?? current
+    let decayed = (pacer.current.float() * 0.8).floor() ?? pacer.current
     let next_current = if decayed < base { base } else { decayed }
-    PacerStep(current: next_current, successes: 0)
+    Pacer(current: next_current, successes: 0)
   } else {
-    PacerStep(current: current, successes: next_successes)
+    Pacer(current: pacer.current, successes: next_successes)
   }
 }
 
@@ -127,44 +128,24 @@ proc rate_limit_ms(error: Error) -> Int {
   }
 }
 
+proc wait_for_rate_limit(error: Error, pacer: Pacer, attempt: Int, retries: Int, run_: control.Run) -> Result[Pacer?, Error] {
+  if !is_rate_limit(error) or attempt >= retries { return null }
+  let next_pacer = pacer_rate_limit(pacer, rate_limit_ms(error))
+  let seconds = (next_pacer.current.float() / 1000.0 + 0.5).floor() ?? 0
+  report(run_, "rate limited; waiting " + f"{seconds}" + "s")?
+  control.pause(run_, next_pacer.current)?
+  next_pacer
+}
+
 proc is_request_failure(error: Error) -> Bool {
-  match error {
-    failures.Failure.Auth {..} => true
-    failures.Failure.RateLimit {..} => true
-    failures.Failure.Checkpoint {..} => true
-    failures.Failure.Warning {..} => true
-    failures.Failure.Unrecognized {..} => true
-    failures.Failure.Transport {..} => true
-    failures.Failure.Shape {..} => true
-    failures.Failure.Stopped {..} => true
-    failures.Failure.AccountMismatch {..} => true
-    else => false
-  }
+  failures.failure_info(error) != null or is_stopped(error)
 }
 
 proc failure_must_rethrow(error: Error) -> Bool {
-  match error {
-    failures.Failure.Unrecognized {..} => false
-    failures.Failure.Shape {..} => false
-    failures.Failure.Auth {..} => true
-    failures.Failure.RateLimit {..} => true
-    failures.Failure.Checkpoint {..} => true
-    failures.Failure.Warning {..} => true
-    failures.Failure.Transport {..} => true
-    failures.Failure.Stopped {..} => true
-    failures.Failure.AccountMismatch {..} => true
-    else => false
-  }
-}
-
-proc numeric_any(value: Any) -> Float? {
-  match value.require(Int) {
-    Ok(found) => found.float()
-    Err(_) => match value.require(Float) {
-      Ok(found) => found
-      Err(_) => null
-    }
-  }
+  if is_stopped(error) { return true }
+  let info = failures.failure_info(error)
+  if info == null { return false }
+  info?.kind not in ["unrecognized", "shape"]
 }
 
 proc to_captured(form: Map[Str], friendly: Str) -> store.CapturedQuery? {
@@ -184,7 +165,7 @@ proc to_captured(form: Map[Str], friendly: Str) -> store.CapturedQuery? {
 }
 
 proc capture_keyword_session(tab: browser.Tab, query: Str, run_: control.Run) -> Result[KeywordSession, Error] {
-  let forms = browser.capture_forms(tab, parse.search_url(query), [parse.KEYWORD_INITIAL_QUERY, parse.KEYWORD_PAGINATION_QUERY], [parse.KEYWORD_PAGINATION_QUERY], true, null, run_)?
+  let forms = browser.capture_forms(tab, parse.search_url(query), [parse.KEYWORD_INITIAL_QUERY, parse.KEYWORD_PAGINATION_QUERY], [parse.KEYWORD_PAGINATION_QUERY], true, 15000, null, run_)?
   let initial = match forms.get(parse.KEYWORD_INITIAL_QUERY) {
     Ok(form) => to_captured(form, parse.KEYWORD_INITIAL_QUERY)
     Err(_) => null
@@ -200,7 +181,7 @@ proc capture_keyword_session(tab: browser.Tab, query: Str, run_: control.Run) ->
 }
 
 proc capture_profile_session(tab: browser.Tab, username: Str, run_: control.Run) -> Result[store.CapturedQuery, Error] {
-  let forms = browser.capture_forms(tab, parse.profile_url(username), [parse.PROFILE_PAGE_QUERY], [parse.PROFILE_PAGE_QUERY], false, null, run_)?
+  let forms = browser.capture_forms(tab, parse.profile_url(username), [parse.PROFILE_PAGE_QUERY], [parse.PROFILE_PAGE_QUERY], false, 15000, null, run_)?
   let form = match forms.get(parse.PROFILE_PAGE_QUERY) {
     Ok(found) => found
     Err(_) => {
@@ -225,33 +206,24 @@ proc page_variables(session: store.CapturedQuery, cursor: Str?, first: Bool) -> 
   variables
 }
 
-proc query_with_retry(tab: browser.Tab, active: store.CapturedQuery, variables: Map[Any], operation: Str, pacer_current_in: Int, pacer_base: Int, pacer_successes_in: Int, retries: Int, run_: control.Run) -> Result[QueryStep, Error] {
-  var current = pacer_current_in
-  var successes = pacer_successes_in
+proc query_with_retry(tab: browser.Tab, active: store.CapturedQuery, variables: Map[Any], operation: Str, pacer_in: Pacer, pacer_base: Int, retries: Int, run_: control.Run) -> Result[QueryStep, Error] {
+  var pacer = pacer_in
   var attempt = 0
   let empty: Map[Any] = {}
   var step: QueryStep? = null
   while step == null {
-    match try {
-      let outcome = browser.query_outcome(tab, active.doc_id, variables, active.friendly, operation, run_)?
-      browser.query_data(outcome, operation)?
-    } {
+    match try { browser.query(tab, active.doc_id, variables, active.friendly, operation, run_)? } {
       Ok(data) => {
-        let next = pacer_success(current, pacer_base, successes)
-        step = QueryStep(ok: true, data: data, failure: null, current: next.current, successes: next.successes)
+        pacer = pacer_success(pacer, pacer_base)
+        step = QueryStep(ok: true, data: data, failure: null, pacer: pacer)
       }
       Err(e) => {
-        if is_rate_limit(e) and attempt < retries {
-          current = pacer_rate_limit(current, rate_limit_ms(e))
-          successes = 0
-          let seconds = (current.float() / 1000.0 + 0.5).floor() ?? 0
-          report(run_, "rate limited; waiting " + f"{seconds}" + "s")?
-          match try { control.pause(run_, current)? } {
-            Ok(_) => { attempt += 1 }
-            Err(pause_error) => { return Err(pause_error) }
-          }
+        let waited = wait_for_rate_limit(e, pacer, attempt, retries, run_)?
+        if waited == null {
+          step = QueryStep(ok: false, data: empty, failure: e, pacer: pacer)
         } else {
-          step = QueryStep(ok: false, data: empty, failure: e, current: current, successes: successes)
+          pacer = waited?
+          attempt += 1
         }
       }
     }
@@ -261,7 +233,7 @@ proc query_with_retry(tab: browser.Tab, active: store.CapturedQuery, variables: 
 }
 
 ## Download up to max_images photos for one post, skipping existing files.
-export proc download_images(tab: browser.Tab, store_: store.ResearchStore, post: store.Post, max_bytes: Int, max_images: Int, run_: control.Run) -> Result[DownloadSummary, Error] {
+export proc download_images(store_: store.ResearchStore, post: store.Post, max_bytes: Int, max_images: Int, run_: control.Run) -> Result[DownloadSummary, Error] {
   var downloaded = 0
   var skipped = 0
   var failed = 0
@@ -276,28 +248,13 @@ export proc download_images(tab: browser.Tab, store_: store.ResearchStore, post:
       skipped += 1
       continue
     }
-    match try {
-      let bytes = browser.media_bytes(post.images[index].url, max_bytes, run_)?
-      if bytes.len() == 0 { fail "empty response body" }
-      store.write_atomic_bytes(path, bytes)?
-    } {
-      Ok(_) => { downloaded += 1 }
-      Err(e) => {
-        match e {
-          failures.Failure.MediaTooLarge {..} => { skipped += 1 }
-          failures.Failure.Stopped {..} => { return Err(e) }
-          failures.Failure.Auth {..} => { return Err(e) }
-          failures.Failure.RateLimit {..} => { return Err(e) }
-          failures.Failure.Checkpoint {..} => { return Err(e) }
-          failures.Failure.Warning {..} => { return Err(e) }
-          failures.Failure.Unrecognized {..} => { return Err(e) }
-          failures.Failure.Transport {..} => { return Err(e) }
-          failures.Failure.Shape {..} => { return Err(e) }
-          failures.Failure.AccountMismatch {..} => { return Err(e) }
-          failures.Failure.MediaUnavailable {..} => { return Err(e) }
-          else => { failed += 1 }
-        }
-      }
+    let result = store.fetch_photo(post.images[index].url, path, max_bytes, run_)?
+    if result.status == "downloaded" {
+      downloaded += 1
+    } else if result.status == "skipped" {
+      skipped += 1
+    } else {
+      failed += 1
     }
   }
   DownloadSummary(downloaded: downloaded, skipped: skipped, failed: failed)
@@ -325,100 +282,48 @@ proc set_query_state(state: store.ResearchState, query: Str, value: store.QueryS
   store.ResearchState(queries: entries, profile_query: state.profile_query, posts: state.posts, images: state.images, skipped_videos: state.skipped_videos, vendors: state.vendors)
 }
 
-proc score_before(left: store.Vendor, right: store.Vendor) -> Bool {
-  left.score > right.score
-}
-
-proc merge_vendors(left: List[store.Vendor], right: List[store.Vendor]) -> List[store.Vendor] {
-  var out: List[store.Vendor] = []
-  var i = 0
-  var j = 0
-  while i < left.len() and j < right.len() {
-    if score_before(right[j], left[i]) {
-      out += [right[j]]
-      j += 1
-    } else {
-      out += [left[i]]
-      i += 1
-    }
-  }
-  while i < left.len() {
-    out += [left[i]]
-    i += 1
-  }
-  while j < right.len() {
-    out += [right[j]]
-    j += 1
-  }
-  out
-}
-
-proc sort_by_score(items: List[store.Vendor]) -> List[store.Vendor] {
-  if items.len() <= 1 { return items }
-  let middle = items.len() / 2
-  merge_vendors(sort_by_score(items[..middle]), sort_by_score(items[middle..]))
-}
-
-proc first_vendors(items: List[store.Vendor], limit: Int) -> List[store.Vendor] {
-  if limit <= 0 { return [] }
-  if items.len() <= limit { return items }
-  items[..limit]
-}
-
-proc open_profile_retry(tab: browser.Tab, username: Str, options: ResearchOptions, current_in: Int, successes_in: Int, run_: control.Run) -> Result[OpenResult, Error] {
-  var current = current_in
-  var successes = successes_in
+proc open_profile_retry(tab: browser.Tab, username: Str, options: ResearchOptions, pacer_in: Pacer, run_: control.Run) -> Result[OpenResult, Error] {
+  var pacer = pacer_in
   var attempt = 0
   var running = true
   while running {
     match try { browser.open_profile(tab, username, "profile", run_)? } {
       Ok(found) => {
-        let next = pacer_success(current, options.pause_ms, successes)
-        return OpenResult(session: found, current: next.current, successes: next.successes)
+        pacer = pacer_success(pacer, options.pause_ms)
+        return OpenResult(session: found, pacer: pacer)
       }
       Err(e) => {
-        if is_rate_limit(e) and attempt < options.rate_limit_retries {
-          current = pacer_rate_limit(current, rate_limit_ms(e))
-          successes = 0
-          let seconds = (current.float() / 1000.0 + 0.5).floor() ?? 0
-          report(run_, "rate limited; waiting " + f"{seconds}" + "s")?
-          match try { control.pause(run_, current)? } {
-            Ok(_) => { attempt += 1 }
-            Err(pause_error) => { return Err(pause_error) }
-          }
+        let waited = wait_for_rate_limit(e, pacer, attempt, options.rate_limit_retries, run_)?
+        if waited != null {
+          pacer = waited?
+          attempt += 1
         } else if failure_must_rethrow(e) {
           return Err(e)
         } else {
           report(run_, "could not open @" + username + ": " + e.message)?
-          return OpenResult(session: null, current: current, successes: successes)
+          return OpenResult(session: null, pacer: pacer)
         }
       }
     }
   }
-  OpenResult(session: null, current: current, successes: successes)
+  OpenResult(session: null, pacer: pacer)
 }
 
-proc profile_page_retry(tab: browser.Tab, session: browser.ProfileSession, cursor: Str?, options: ResearchOptions, current_in: Int, successes_in: Int, run_: control.Run) -> Result[PageResult, Error] {
-  var current = current_in
-  var successes = successes_in
+proc profile_page_retry(tab: browser.Tab, session: browser.ProfileSession, cursor: Str?, options: ResearchOptions, pacer_in: Pacer, run_: control.Run) -> Result[PageResult, Error] {
+  var pacer = pacer_in
   var attempt = 0
   var running = true
   while running {
     match try { browser.profile_page(tab, session, cursor, run_)? } {
       Ok(found) => {
-        let next = pacer_success(current, options.pause_ms, successes)
-        return PageResult(page: found, current: next.current, successes: next.successes)
+        pacer = pacer_success(pacer, options.pause_ms)
+        return PageResult(page: found, pacer: pacer)
       }
       Err(e) => {
-        if is_rate_limit(e) and attempt < options.rate_limit_retries {
-          current = pacer_rate_limit(current, rate_limit_ms(e))
-          successes = 0
-          let seconds = (current.float() / 1000.0 + 0.5).floor() ?? 0
-          report(run_, "rate limited; waiting " + f"{seconds}" + "s")?
-          match try { control.pause(run_, current)? } {
-            Ok(_) => { attempt += 1 }
-            Err(pause_error) => { return Err(pause_error) }
-          }
+        let waited = wait_for_rate_limit(e, pacer, attempt, options.rate_limit_retries, run_)?
+        if waited != null {
+          pacer = waited?
+          attempt += 1
         } else {
           return Err(e)
         }
@@ -436,25 +341,22 @@ proc fetch_profile_details(tab: browser.Tab, active: store.CapturedQuery, vendor
     variables = {...active.variables}
     variables["id"] = vendor.id
   }
-  let outcome = browser.query_outcome(tab, active.doc_id, variables, active.friendly, "profile.details", run_)?
-  browser.query_data(outcome, "profile.details")
+  browser.query(tab, active.doc_id, variables, active.friendly, "profile.details", run_)
 }
 
-proc scan_vendor_profiles(tab: browser.Tab, store_: store.ResearchStore, options: ResearchOptions, vendor_list: List[store.Vendor], pacer_current_in: Int, pacer_successes_in: Int, run_: control.Run) -> Result[ScanResult, Error] {
+proc scan_vendor_profiles(tab: browser.Tab, store_: store.ResearchStore, options: ResearchOptions, vendor_list: List[store.Vendor], pacer_in: Pacer, run_: control.Run) -> Result[ScanResult, Error] {
   let loaded = store.load_posts(store_)?
   var known: Map[Bool] = {}
   for post in loaded { known[post.shortcode] = true }
-  var current = pacer_current_in
-  var successes = pacer_successes_in
+  var pacer = pacer_in
   var added = 0
   var images = 0
-  let targets = first_vendors(vendor_list, options.vendor_limit)
+  let targets = vendors.first_vendors(vendor_list, options.vendor_limit)
   for vendor in targets {
     if control.interrupted(run_)? { break }
     report(run_, "vendor feed: @" + vendor.username)?
-    let opened = open_profile_retry(tab, vendor.username, options, current, successes, run_)?
-    current = opened.current
-    successes = opened.successes
+    let opened = open_profile_retry(tab, vendor.username, options, pacer, run_)?
+    pacer = opened.pacer
     let session_option = opened.session
     if session_option == null { continue }
     let active_session = session_option?
@@ -462,9 +364,8 @@ proc scan_vendor_profiles(tab: browser.Tab, store_: store.ResearchStore, options
     var fetched = 0
     while fetched < options.vendor_posts {
       if control.interrupted(run_)? { break }
-      let page_result = profile_page_retry(tab, active_session, cursor, options, current, successes, run_)?
-      current = page_result.current
-      successes = page_result.successes
+      let page_result = profile_page_retry(tab, active_session, cursor, options, pacer, run_)?
+      pacer = page_result.pacer
       let current_page = page_result.page
       if current_page.posts.is_empty() { break }
       for raw in current_page.posts {
@@ -486,8 +387,8 @@ proc scan_vendor_profiles(tab: browser.Tab, store_: store.ResearchStore, options
           let media = model.object(media_item)
           if (model.as_text(json.get(media, ["kind"], null)) ?? "") != "image" { continue }
           let url = model.as_text(json.get(media, ["url"], null)) ?? ""
-          let width = numeric_any(media.get("width") ?? null) ?? 0.0
-          let height = numeric_any(media.get("height") ?? null) ?? 0.0
+          let width = model.numeric(media.get("width") ?? null) ?? 0.0
+          let height = model.numeric(media.get("height") ?? null) ?? 0.0
           refs += [store.ImageRef(url: url, width: width, height: height)]
         }
         if refs.is_empty() { continue }
@@ -509,28 +410,28 @@ proc scan_vendor_profiles(tab: browser.Tab, store_: store.ResearchStore, options
           caption: caption,
           hashtags: parse.extract_hashtags(caption),
           mentions: parse.extract_mentions(caption),
-          taken_at: numeric_any(node.get("taken_at") ?? null),
-          like_count: numeric_any(node.get("like_count") ?? null) ?? 0.0,
-          comment_count: numeric_any(node.get("comment_count") ?? null) ?? 0.0,
+          taken_at: model.numeric(node.get("taken_at") ?? null),
+          like_count: model.numeric(node.get("like_count") ?? null) ?? 0.0,
+          comment_count: model.numeric(node.get("comment_count") ?? null) ?? 0.0,
           post_type: if refs.len() > 1 { "carousel" } else { "photo" },
           images: refs,
           source_query: "vendor:" + vendor.username,
         )
-        let result = download_images(tab, store_, post, options.max_bytes, options.max_images_per_post, run_)?
+        let result = download_images(store_, post, options.max_bytes, options.max_images_per_post, run_)?
         images += result.downloaded
         let appended = store.append_post(store_, post, known)?
         if appended {
           known[shortcode] = true
           added += 1
         }
-        control.pause(run_, current)?
+        control.pause(run_, pacer.current)?
       }
       if !current_page.has_next or current_page.cursor == null { break }
       cursor = current_page.cursor
-      control.pause(run_, current)?
+      control.pause(run_, pacer.current)?
     }
   }
-  ScanResult(added: added, images: images, scanned: targets.len(), current: current, successes: successes)
+  ScanResult(added: added, images: images, scanned: targets.len(), pacer: pacer)
 }
 
 ## Run the full research pass over keyword search, vendors and vendor feeds.
@@ -554,8 +455,7 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
   for post in loaded { known[post.shortcode] = true }
   var posts_count = loaded.len()
   let pacer_base = options.pause_ms
-  var pacer_current = options.pause_ms
-  var pacer_successes = 0
+  var pacer = Pacer(current: options.pause_ms, successes: 0)
   var images = state.images
   var skipped_videos = state.skipped_videos
   var all_posts = loaded
@@ -590,9 +490,8 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
         break
       }
       let active = active_raw?
-      let step = query_with_retry(tab, active, page_variables(active, cursor, first), "keyword.search", pacer_current, pacer_base, pacer_successes, options.rate_limit_retries, run_)?
-      pacer_current = step.current
-      pacer_successes = step.successes
+      let step = query_with_retry(tab, active, page_variables(active, cursor, first), "keyword.search", pacer, pacer_base, options.rate_limit_retries, run_)?
+      pacer = step.pacer
       var data: Map[Any] = {}
       if step.ok {
         data = step.data
@@ -606,9 +505,8 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
         let retry_active_raw: store.CapturedQuery? = if first { session.initial } else { session.pagination }
         if retry_active_raw == null { return Err(failure) }
         let retry_active = retry_active_raw?
-        let second = query_with_retry(tab, retry_active, page_variables(retry_active, cursor, first), "keyword.search", pacer_current, pacer_base, pacer_successes, options.rate_limit_retries, run_)?
-        pacer_current = second.current
-        pacer_successes = second.successes
+        let second = query_with_retry(tab, retry_active, page_variables(retry_active, cursor, first), "keyword.search", pacer, pacer_base, options.rate_limit_retries, run_)?
+        pacer = second.pacer
         if !second.ok { return Err(second.failure ?? error.failure("Request failed.")) }
         data = second.data
       }
@@ -620,8 +518,8 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
       var fresh = 0
       for post in page.posts {
         if post.shortcode in known { continue }
-        if fresh > 0 { control.pause(run_, pacer_current)? }
-        let result = download_images(tab, store_, post, options.max_bytes, options.max_images_per_post, run_)?
+        if fresh > 0 { control.pause(run_, pacer.current)? }
+        let result = download_images(store_, post, options.max_bytes, options.max_images_per_post, run_)?
         images += result.downloaded
         let appended = store.append_post(store_, post, known)?
         if appended {
@@ -644,7 +542,7 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
       report(run_, query + ": page " + f"{page_number}" + " +" + f"{fresh}" + " posts, " + f"{posts_count}" + " total, " + f"{images}" + " images")?
       if exhausted or capped or posts_count >= options.limit_posts { break }
       cursor = page.cursor
-      control.pause(run_, pacer_current)?
+      control.pause(run_, pacer.current)?
     }
     if posts_count >= options.limit_posts { break }
   }
@@ -674,7 +572,8 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
   var combined: List[store.Vendor] = []
   for vendor in ranked { combined += [vendor] }
   for vendor in mentioned { combined += [vendor] }
-  var ranked_sorted = first_vendors(sort_by_score(combined), options.limit_vendors)
+  let sorted_combined = combined |> sort-by(desc: true) .score |> collect()
+  var ranked_sorted = vendors.first_vendors(sorted_combined, options.limit_vendors)
 
   if ranked_sorted.len() > 0 and !control.interrupted(run_)? {
     var template: store.CapturedQuery? = state.profile_query
@@ -717,19 +616,19 @@ export proc run_research(tab: browser.Tab, store_: store.ResearchStore, options:
           enriched += [vendor]
         }
       }
-      control.pause(run_, pacer_current)?
+      control.pause(run_, pacer.current)?
     }
-    ranked_sorted = first_vendors(sort_by_score(enriched), options.limit_vendors)
+    let sorted_enriched = enriched |> sort-by(desc: true) .score |> collect()
+    ranked_sorted = vendors.first_vendors(sorted_enriched, options.limit_vendors)
   }
 
   if options.vendor_posts > 0 and ranked_sorted.len() > 0 {
     if !control.interrupted(run_)? {
-      let scan = scan_vendor_profiles(tab, store_, options, ranked_sorted, pacer_current, pacer_successes, run_)?
+      let scan = scan_vendor_profiles(tab, store_, options, ranked_sorted, pacer, run_)?
       images += scan.images
       report(run_, "vendor feeds: " + f"{scan.added}" + " new posts from " + f"{scan.scanned}" + " vendors")?
       all_posts = store.load_posts(store_)?
-      pacer_current = scan.current
-      pacer_successes = scan.successes
+      pacer = scan.pacer
     }
   }
 

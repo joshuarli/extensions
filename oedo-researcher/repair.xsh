@@ -3,6 +3,8 @@
 use browser
 use control
 use failures
+use fsutil
+use model
 use store
 
 ## Repair thresholds.
@@ -11,28 +13,6 @@ export type RepairOptions = {max_bytes: Int, max_images_per_post: Int, limit: In
 export type RepairFailure = {shortcode: Str, message: Str}
 ## The repair summary.
 export type RepairReport = {checked: Int, downloaded: Int, refreshed: Int, failed: Int, failures: List[RepairFailure], remaining: Int}
-
-type FetchResult = {status: Str, message: Str}
-
-proc object_map(value: Any) -> Map[Any] {
-  match value.require(Map[Any]) {
-    Ok(found) => found
-    Err(_) => {
-      let empty: Map[Any] = {}
-      empty
-    }
-  }
-}
-
-proc numeric_any(value: Any) -> Float? {
-  match value.require(Int) {
-    Ok(found) => found.float()
-    Err(_) => match value.require(Float) {
-      Ok(found) => found
-      Err(_) => null
-    }
-  }
-}
 
 proc missing_indexes(store_: store.ResearchStore, post: store.Post, max_images: Int) -> List[Int] {
   if max_images <= 0 { return [] }
@@ -47,34 +27,6 @@ proc missing_indexes(store_: store.ResearchStore, post: store.Post, max_images: 
 }
 
 proc stopped_error() -> Error { failures.Failure.Stopped(message: "Stopped by user.", operation: "media.repair") }
-
-proc fetch_to_path(tab: browser.Tab, url: Str, path: Path, max_bytes: Int, run_: control.Run) -> Result[FetchResult, Error] {
-  let outcome = match try {
-    let data = browser.media_bytes(url, max_bytes, run_)?
-    if data.len() == 0 { fail "empty response body" }
-    store.write_atomic_bytes(path, data)?
-    FetchResult(status: "downloaded", message: "")
-  } {
-    Ok(found) => found
-    Err(e) => {
-      match e {
-        failures.Failure.MediaTooLarge {..} => FetchResult(status: "skipped", message: "")
-        failures.Failure.Stopped {..} => { return Err(e) }
-        failures.Failure.Auth {..} => { return Err(e) }
-        failures.Failure.RateLimit {..} => { return Err(e) }
-        failures.Failure.Checkpoint {..} => { return Err(e) }
-        failures.Failure.Warning {..} => { return Err(e) }
-        failures.Failure.Unrecognized {..} => { return Err(e) }
-        failures.Failure.Transport {..} => { return Err(e) }
-        failures.Failure.Shape {..} => { return Err(e) }
-        failures.Failure.AccountMismatch {..} => { return Err(e) }
-        failures.Failure.MediaUnavailable {..} => { return Err(e) }
-        else => FetchResult(status: "failed", message: e.message)
-      }
-    }
-  }
-  outcome
-}
 
 ## Repair posts in place, returning the summary.
 export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options: RepairOptions, pause_ms: Int, run_: control.Run) -> Result[RepairReport, Error] {
@@ -96,7 +48,7 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
       if downloaded + failed > 0 { control.pause(run_, pause_ms)? }
       if index >= post.images.len() { continue }
       let ref = post.images[index]
-      let result = fetch_to_path(tab, ref.url, store.image_path(store_, post.shortcode, index), options.max_bytes, run_)?
+      let result = store.fetch_photo(ref.url, store.image_path(store_, post.shortcode, index), options.max_bytes, run_)?
       if result.status == "downloaded" {
         downloaded += 1
       } else if result.status == "failed" {
@@ -125,13 +77,13 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
     }
     var fresh: List[store.ImageRef] = []
     for entry_any in media {
-      let entry = object_map(entry_any)
+      let entry = model.object(entry_any)
       let kind = match (entry.get("kind") ?? null).require(Str) { Ok(found) => found, Err(_) => "" }
       if kind != "image" { continue }
       let url = match (entry.get("url") ?? null).require(Str) { Ok(found) => found, Err(_) => "" }
       if url == "" { continue }
-      let width = numeric_any(entry.get("width") ?? null) ?? 0.0
-      let height = numeric_any(entry.get("height") ?? null) ?? 0.0
+      let width = model.numeric(entry.get("width") ?? null) ?? 0.0
+      let height = model.numeric(entry.get("height") ?? null) ?? 0.0
       fresh += [store.ImageRef(url: url, width: width, height: height)]
     }
     if fresh.is_empty() {
@@ -152,7 +104,7 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
       let path = store.image_path(store_, post.shortcode, index)
       if store.is_downloaded(path) { continue }
       control.pause(run_, pause_ms)?
-      let result = fetch_to_path(tab, fresh[index].url, path, options.max_bytes, run_)?
+      let result = store.fetch_photo(fresh[index].url, path, options.max_bytes, run_)?
       if result.status == "downloaded" {
         downloaded += 1
       } else if result.status == "failed" {
@@ -169,7 +121,9 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
       let updated = updates.get(post.shortcode) ?? post
       lines += [store.encode_post(updated)]
     }
-    store.write_atomic_text(store_.posts_path, lines.join("\n") + "\n")?
+    let mask = fs.umask()?
+    let mode = (0o666).word_and((0o777).word_xor(mask))
+    fsutil.write_atomic_text(store_.posts_path, lines.join("\n") + "\n", mode: mode)?
   }
   let after = store.load_posts(store_)?
   var remaining = 0

@@ -1,5 +1,8 @@
 ##! Oedo researcher records, JSON codecs, archive files and locking.
 
+use browser
+use control
+use failures
 use fsutil
 
 ## One photo reference.
@@ -24,6 +27,8 @@ export type ResearchState = {queries: List[QueryEntry], profile_query: CapturedQ
 export type Job = {state: Str, reason: Str, message: Str, operation: Str, posts: Int, parked_at: Str, legacy: Bool}
 ## Paths and display text of one research output root.
 export type ResearchStore = {root_text: Str, root: Path, media_text: Str, media_dir: Path, posts_path: Path, vendors_path: Path, state_path: Path, job_path: Path, lock_path: Path}
+## The outcome of downloading one photo.
+export type PhotoFetch = {status: Str, message: Str}
 
 ## Trim text as JavaScript's String.prototype.trim.
 export pure trim_js(text: Str) -> Str {
@@ -110,22 +115,9 @@ export proc init_store(store: ResearchStore) -> Result[Unit, Error] {
   Ok(())
 }
 
-## Write text atomically with the reference's 0666-under-umask file mode.
-export proc write_atomic_text(path: Path, text: Str) -> Result[Unit, Error] {
-  path.write_atomic(text)?
+proc file_mode() -> Result[Int, Error] {
   let mask = fs.umask()?
-  path.chmod((0o666).word_and((0o777).word_xor(mask)))?
-  let _ = fs.fsync(path.parent())
-  Ok(())
-}
-
-## Write bytes atomically with the reference's 0666-under-umask file mode.
-export proc write_atomic_bytes(path: Path, data: Bytes) -> Result[Unit, Error] {
-  path.write_atomic(data)?
-  let mask = fs.umask()?
-  path.chmod((0o666).word_and((0o777).word_xor(mask)))?
-  let _ = fs.fsync(path.parent())
-  Ok(())
+  (0o666).word_and((0o777).word_xor(mask))
 }
 
 proc spaces(count: Int) -> Str { " ".repeat(count) ?? "" }
@@ -614,15 +606,13 @@ export proc write_vendors(store: ResearchStore, vendors: List[Vendor]) -> Result
   var lines: List[Str] = []
   for vendor in vendors { lines += [encode_vendor(vendor)] }
   let text = if lines.is_empty() { "" } else { lines.join("\n") + "\n" }
-  write_atomic_text(store.vendors_path, text)
+  fsutil.write_atomic_text(store.vendors_path, text, mode: file_mode()?)?
 }
 
 ## The default empty research state.
 export pure empty_state() -> ResearchState {
   ResearchState(queries: [], profile_query: null, posts: 0, images: 0, skipped_videos: 0, vendors: 0)
 }
-
-
 
 proc decode_state(value: Any, path: Str, query_order: List[Str], variable_order: List[Str]) -> Result[ResearchState, Error] {
   let map = need_map(value, path)?
@@ -679,7 +669,7 @@ export proc load_state(store: ResearchStore) -> Result[ResearchState, Error] {
 
 ## Atomically replace state.json.
 export proc save_state(store: ResearchStore, state: ResearchState) -> Result[Unit, Error] {
-  write_atomic_text(store.state_path, encode_state(state)?)
+  fsutil.write_atomic_text(store.state_path, encode_state(state)?, mode: file_mode()?)?
 }
 
 ## The media file path for one image index.
@@ -693,6 +683,27 @@ export proc is_downloaded(path: Path) -> Bool {
   match fs.stat(path) {
     Ok(meta) => meta.size > 0
     Err(_) => false
+  }
+}
+
+## Fetch one photo and store it atomically, classifying media failures.
+export proc fetch_photo(url: Str, path: Path, max_bytes: Int, run_: control.Run) -> Result[PhotoFetch, Error] {
+  match try {
+    let data = browser.media_bytes(url, max_bytes, run_)?
+    if data.len() == 0 { fail "empty response body" }
+    fsutil.write_atomic_bytes(path, data, mode: file_mode()?)?
+    PhotoFetch(status: "downloaded", message: "")
+  } {
+    Ok(found) => found
+    Err(e) => {
+      if e is failures.Failure.MediaTooLarge {..} {
+        PhotoFetch(status: "skipped", message: "")
+      } else if e is failures.Failure.Stopped {..} or e is failures.Failure.MediaUnavailable {..} or failures.failure_info(e) != null {
+        return Err(e)
+      } else {
+        PhotoFetch(status: "failed", message: e.message)
+      }
+    }
   }
 }
 
@@ -758,12 +769,12 @@ export proc release_lock(store: ResearchStore) -> Result[Unit, Error] {
 
 ## Replace job.json with a parked marker.
 export proc write_parked_job(store: ResearchStore, job: Job) -> Result[Unit, Error] {
-  write_atomic_text(store.job_path, encode_job_parked(job))
+  fsutil.write_atomic_text(store.job_path, encode_job_parked(job), mode: file_mode()?)?
 }
 
 ## Mark a resumed job as running.
 export proc write_running_job(store: ResearchStore, job: Job) -> Result[Unit, Error] {
-  write_atomic_text(store.job_path, encode_job_running(job))
+  fsutil.write_atomic_text(store.job_path, encode_job_running(job), mode: file_mode()?)?
 }
 
 ## Remove job.json if it exists.

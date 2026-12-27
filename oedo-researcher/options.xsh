@@ -1,6 +1,7 @@
 ##! Command line, help text and command dispatch of the Oedo researcher.
 
 use browser
+use cli_args
 use control
 use failures
 use store
@@ -129,48 +130,6 @@ proc value(parsed: Parsed, name: Str) -> Str? {
 
 proc has_flag(parsed: Parsed, name: Str) -> Bool { name in parsed.flags }
 
-pure float_to_integer(value: Float) -> Int? {
-  if value != value or value > 1.0e308 or value < -1.0e308 { return null }
-  let floored = value.floor() ?? 0
-  if floored.float() == value { floored } else { null }
-}
-
-proc js_number(text: Str) -> Float? {
-  let trimmed = store.trim_js(text)
-  if trimmed == "" { return 0.0 }
-  if rx"^0[xX][0-9a-fA-F]+$".matches(trimmed) {
-    var value = 0.0
-    for character in trimmed[2..] {
-      let digit = "0123456789abcdef".find(character.lower())
-      if digit == null { return null }
-      value = value * 16.0 + (digit ?? 0).float()
-    }
-    return value
-  }
-  if rx"^0[bB][01]+$".matches(trimmed) {
-    var value = 0.0
-    for character in trimmed[2..] {
-      let digit = if character == "1" { 1 } else { 0 }
-      value = value * 2.0 + digit.float()
-    }
-    return value
-  }
-  if rx"^0[oO][0-7]+$".matches(trimmed) {
-    var value = 0.0
-    for character in trimmed[2..] {
-      let digit = "01234567".find(character)
-      if digit == null { return null }
-      value = value * 8.0 + (digit ?? 0).float()
-    }
-    return value
-  }
-  if !rx"^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$".matches(trimmed) { return null }
-  match trimmed.parse_float() {
-    Ok(found) => if found == found { found } else { null }
-    Err(_) => null
-  }
-}
-
 proc positive(parsed: Parsed, name: Str) -> Result[Int, Error] {
   let raw = value(parsed, name)
   let fallback = match name {
@@ -183,15 +142,11 @@ proc positive(parsed: Parsed, name: Str) -> Result[Int, Error] {
   }
   if raw == null { return fallback }
   let text = raw?
-  let number = js_number(text)
-  if number == null {
+  let number = cli_args.parse_js_int(text)
+  if number == null or (number ?? 0) < 1 {
     return Err(Usage.Invalid(message: "oedo: --" + name + " must be a positive integer, got \"" + text + "\". Try 'dl oedo -h'."))
   }
-  let integer = float_to_integer(number?)
-  if integer == null or (integer ?? 0) < 1 {
-    return Err(Usage.Invalid(message: "oedo: --" + name + " must be a positive integer, got \"" + text + "\". Try 'dl oedo -h'."))
-  }
-  integer?
+  number?
 }
 
 proc nonnegative(parsed: Parsed, name: Str) -> Result[Int, Error] {
@@ -205,15 +160,11 @@ proc nonnegative(parsed: Parsed, name: Str) -> Result[Int, Error] {
   }
   if raw == null { return fallback }
   let text = raw?
-  let number = js_number(text)
-  if number == null {
+  let number = cli_args.parse_js_int(text)
+  if number == null or (number ?? -1) < 0 {
     return Err(Usage.Invalid(message: "oedo: --" + name + " must be non-negative, got \"" + text + "\". Try 'dl oedo -h'."))
   }
-  let integer = float_to_integer(number?)
-  if integer == null or (integer ?? -1) < 0 {
-    return Err(Usage.Invalid(message: "oedo: --" + name + " must be non-negative, got \"" + text + "\". Try 'dl oedo -h'."))
-  }
-  integer?
+  number?
 }
 
 proc parse_size(raw: Str?) -> Result[Int, Error] {
@@ -262,48 +213,6 @@ proc download_root() -> Result[Str, Error] {
   path.absolute(fp"{home}/.local/share/dl")?.display()
 }
 
-proc does_park(error: Error) -> Bool {
-  match error {
-    failures.Failure.Auth {..} => true
-    failures.Failure.RateLimit {..} => true
-    failures.Failure.Checkpoint {..} => true
-    failures.Failure.Warning {..} => true
-    failures.Failure.Unrecognized {..} => true
-    failures.Failure.Transport {..} => true
-    failures.Failure.Shape {..} => true
-    failures.Failure.AccountMismatch {..} => true
-    else => false
-  }
-}
-
-proc park_reason(error: Error) -> Str {
-  match error {
-    failures.Failure.Auth {..} => "auth"
-    failures.Failure.AccountMismatch {..} => "auth"
-    failures.Failure.RateLimit {..} => "rate_limit"
-    failures.Failure.Checkpoint {..} => "checkpoint"
-    failures.Failure.Warning {..} => "warning"
-    failures.Failure.Unrecognized {..} => "unrecognized"
-    failures.Failure.Transport {..} => "transport"
-    failures.Failure.Shape {..} => "shape"
-    else => "unknown"
-  }
-}
-
-proc park_operation(error: Error) -> Str {
-  match error {
-    failures.Failure.Auth {operation, ..} => operation
-    failures.Failure.RateLimit {operation, ..} => operation
-    failures.Failure.Checkpoint {operation, ..} => operation
-    failures.Failure.Warning {operation, ..} => operation
-    failures.Failure.Unrecognized {operation, ..} => operation
-    failures.Failure.Transport {operation, ..} => operation
-    failures.Failure.Shape {operation, ..} => operation
-    failures.Failure.AccountMismatch {..} => "session"
-    else => "session"
-  }
-}
-
 proc do_stats(store_: store.ResearchStore) -> Result[Int, Error] {
   let posts = store.load_posts(store_)?
   let vendors = store.load_vendors(store_)?
@@ -312,7 +221,7 @@ proc do_stats(store_: store.ResearchStore) -> Result[Int, Error] {
   0
 }
 
-proc do_build(parsed: Parsed, store_: store.ResearchStore, run_: control.Run) -> Result[Int, Error] {
+proc do_build(store_: store.ResearchStore) -> Result[Int, Error] {
   store.init_store(store_)?
   var lock_held = false
   defer { if lock_held { let _ = store.release_lock(store_) } }
@@ -411,11 +320,7 @@ proc do_research(parsed: Parsed, store_: store.ResearchStore, run_: control.Run)
   defer { if client_open { let _ = browser.close(client.tab) } }
   match research.run_research(client.tab, store_, options, run_) {
     Ok(report) => {
-      if control.interrupted(run_)? {
-        eprint "Interrupted. Progress is kept; re-run with --resume."
-        control.die(run_)
-        return 130
-      }
+      if control.interrupted(run_)? { return 130 }
       let posts = store.load_posts(store_)?
       let vendors = store.load_vendors(store_)?
       let pages = render.render_site(store_, posts, vendors)?
@@ -425,18 +330,16 @@ proc do_research(parsed: Parsed, store_: store.ResearchStore, run_: control.Run)
     }
     Err(e) => {
       var parked = false
-      if does_park(e) {
+      let info = failures.failure_info(e)
+      if info != null {
+        let found = info?
         let current_posts = store.load_posts(store_)?
         let parked_at = control.now()?
-        let job_record = store.Job(state: "parked", reason: park_reason(e), message: e.message, operation: park_operation(e), posts: current_posts.len(), parked_at: parked_at, legacy: false)
+        let job_record = store.Job(state: "parked", reason: found.kind, message: e.message, operation: found.operation, posts: current_posts.len(), parked_at: parked_at, legacy: false)
         store.write_parked_job(store_, job_record)?
         parked = true
       }
-      if control.interrupted(run_)? {
-        eprint "Interrupted. Progress is kept; re-run with --resume."
-        control.die(run_)
-        return 130
-      }
+      if control.interrupted(run_)? { return 130 }
       if parked {
         eprint ("Instagram job parked: " + e.message + " Use --resume after resolving it.")
         return 3
@@ -453,7 +356,7 @@ proc run_command(command: Str, rest: List[Str], run_: control.Run) -> Result[Int
   let media_name = value(parsed, "media-dir") ?? "photos"
   let store_ = store.research_store(out_root, media_name)?
   if command == "stats" { return do_stats(store_)? }
-  if command == "build" { return do_build(parsed, store_, run_)? }
+  if command == "build" { return do_build(store_)? }
   if command == "repair" { return do_repair(parsed, store_, run_)? }
   do_research(parsed, store_, run_)
 }
@@ -479,24 +382,28 @@ export proc start(argv: List[Str], pace: Int) -> Result[Int, Error] {
     return 0
   }
   let run_ = control.start(pace)?
-  match run_command(first, rest, run_) {
-    Ok(code) => code
+  let outcome = match run_command(first, rest, run_) {
+    Ok(code) => Ok(code)
     Err(e) => {
       match e {
         Usage.Invalid {message} => {
           eprint $message
           return 2
         }
-        else => {
-          if control.interrupted(run_)? {
-            eprint "Interrupted. Progress is kept; re-run with --resume."
-            control.die(run_)
-            return 130
-          }
-          eprint ("oedo research failed: " + e.message)
-          1
-        }
+        else => Err(e)
       }
+    }
+  }
+  if control.interrupted(run_)? {
+    eprint "Interrupted. Progress is kept; re-run with --resume."
+    control.die(run_)
+    return 130
+  }
+  match outcome {
+    Ok(code) => code
+    Err(e) => {
+      eprint ("oedo research failed: " + e.message)
+      1
     }
   }
 }

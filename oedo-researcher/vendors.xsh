@@ -107,43 +107,8 @@ export pure score_evidence(evidence: VendorEvidence, details: store.ProfileDetai
   store.round_tenth(score)
 }
 
-proc vendor_before(left: store.Vendor, right: store.Vendor) -> Bool {
-  if left.score > right.score { return true }
-  if left.score < right.score { return false }
-  left.post_count > right.post_count
-}
-
-proc merge_vendors(left: List[store.Vendor], right: List[store.Vendor]) -> List[store.Vendor] {
-  var out: List[store.Vendor] = []
-  var i = 0
-  var j = 0
-  while i < left.len() and j < right.len() {
-    if vendor_before(right[j], left[i]) {
-      out += [right[j]]
-      j += 1
-    } else {
-      out += [left[i]]
-      i += 1
-    }
-  }
-  while i < left.len() {
-    out += [left[i]]
-    i += 1
-  }
-  while j < right.len() {
-    out += [right[j]]
-    j += 1
-  }
-  out
-}
-
-proc sort_vendors(items: List[store.Vendor]) -> List[store.Vendor] {
-  if items.len() <= 1 { return items }
-  let middle = items.len() / 2
-  merge_vendors(sort_vendors(items[..middle]), sort_vendors(items[middle..]))
-}
-
-proc first_vendors(items: List[store.Vendor], limit: Int) -> List[store.Vendor] {
+## Keep the top-ranked vendors up to limit.
+export proc first_vendors(items: List[store.Vendor], limit: Int) -> List[store.Vendor] {
   if limit <= 0 { return [] }
   if items.len() <= limit { return items }
   items[..limit]
@@ -166,7 +131,11 @@ export proc rank_vendors(posts: List[store.Post], limit: Int) -> List[store.Vend
     guard let first = authors.get(username) else { continue }
     vendors += [store.Vendor(username: username, id: first.author.id, full_name: first.author.full_name, score: score_evidence(evidence, null), reasons: evidence.reasons, post_count: evidence.post_count, total_likes: evidence.total_likes, sample_captions: evidence.sample_captions, booths: evidence.booths, hashtags: evidence.hashtags, details: null)]
   }
-  first_vendors(sort_vendors(vendors), limit)
+  let sorted = vendors
+    |> sort-by(desc: true) .post_count
+    |> sort-by(desc: true) .score
+    |> collect()
+  first_vendors(sorted, limit)
 }
 
 ## Raise a vendor record with decoded profile details and reasons.
@@ -188,40 +157,6 @@ export proc with_details(vendor: store.Vendor, details: store.ProfileDetails, po
   var full_name: Str? = vendor.full_name
   if details.full_name != null { full_name = details.full_name? }
   store.Vendor(username: vendor.username, id: vendor.id, full_name: full_name, score: score, reasons: unique(reasons), post_count: vendor.post_count, total_likes: vendor.total_likes, sample_captions: vendor.sample_captions, booths: vendor.booths, hashtags: vendor.hashtags, details: details)
-}
-
-proc candidate_before(left: MentionCandidate, right: MentionCandidate) -> Bool {
-  left.count > right.count
-}
-
-proc merge_candidates(left: List[MentionCandidate], right: List[MentionCandidate]) -> List[MentionCandidate] {
-  var out: List[MentionCandidate] = []
-  var i = 0
-  var j = 0
-  while i < left.len() and j < right.len() {
-    if candidate_before(right[j], left[i]) {
-      out += [right[j]]
-      j += 1
-    } else {
-      out += [left[i]]
-      i += 1
-    }
-  }
-  while i < left.len() {
-    out += [left[i]]
-    i += 1
-  }
-  while j < right.len() {
-    out += [right[j]]
-    j += 1
-  }
-  out
-}
-
-proc sort_candidates(items: List[MentionCandidate]) -> List[MentionCandidate] {
-  if items.len() <= 1 { return items }
-  let middle = items.len() / 2
-  merge_candidates(sort_candidates(items[..middle]), sort_candidates(items[middle..]))
 }
 
 type MentionEntry = {count: Int, captions: List[Str]}
@@ -253,7 +188,7 @@ export proc mention_candidates(posts: List[store.Post], minimum: Int = 2) -> Lis
     if entry.count < minimum { continue }
     candidates += [MentionCandidate(username: username, count: entry.count, captions: entry.captions)]
   }
-  sort_candidates(candidates)
+  candidates |> sort-by(desc: true) .count |> collect()
 }
 
 ## Turn a mention candidate into an unenriched vendor record.
