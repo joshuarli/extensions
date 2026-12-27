@@ -69,6 +69,8 @@ proc save(task: Task) -> Result[Got, Error] {
   Got(name: task.job.name, status: "failed", bytes: null, sha256: null, error: if problem.count_chars() > 160 { problem[..160] } else { problem })
 }
 
+pure absent(job: output.Job) -> Got { Got(name: job.name, status: "failed", bytes: null, sha256: null, error: "Not on disk, and --export-only downloads nothing.") }
+
 pure safe(name: Str) -> Bool { name not in ["", ".", ".."] and "/" not in name and "\\" not in name and "\0" not in name }
 
 proc read_index(file: Path) -> Result[Map[Str], Error] {
@@ -97,8 +99,8 @@ proc record(archive: store.Store, got: Got) {
   Ok(())
 }
 
-## Save every file that is not on disk yet. limit is in bytes; 0 means none.
-export proc save_all(run_: control.Run, archive: store.Store, limit: Int) -> Result[Tally, Error] {
+## Save every file that is not on disk yet, or only record it as failed when offline. limit is in bytes; 0 means none.
+export proc save_all(run_: control.Run, archive: store.Store, limit: Int, offline: Bool) -> Result[Tally, Error] {
   let folder = archive.dir / "media"
   folder.mkdir()
   for entry in fs.children(folder)? {
@@ -118,7 +120,7 @@ export proc save_all(run_: control.Run, archive: store.Store, limit: Int) -> Res
     }
     let end = if next + BATCH < wanted.len() { next + BATCH } else { wanted.len() }
     let tasks = [Task(job:, folder:, limit:) for job in wanted[next..end]]
-    let results = tasks |> par-map(jobs: JOBS) { |task| save(task)? } |> collect()
+    let results = if offline { [absent(task.job) for task in tasks] } else { tasks |> par-map(jobs: JOBS) { |task| save(task)? } |> collect() }
     for offset, got in results {
       let filename = wanted[next + offset].filename
       record(archive, got)

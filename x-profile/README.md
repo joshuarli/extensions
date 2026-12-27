@@ -77,7 +77,8 @@ deleted or hidden post never existed.
 - `posts.json` is compact, ordered newest first by post ID, and adds
   `collection.feeds`, `collection.search` and `stats.context_unchecked`.
 - `debug.json` no longer lists request features.
-- `--export-only` needs no browser.
+- `--export-only` needs no browser and downloads nothing. The TypeScript command
+  still fetched missing media; a run without the option does that.
 - On the bctl backend, X is asked from the guest's browser instead of from the host.
 
 ## Code

@@ -177,6 +177,10 @@ test media_is_saved_once_and_failures_are_reported { |ctx|
   assert json.get(report, ["media", "failed", 0, "filename"])? == "120_0.png"
   assert "error page" in json.get(report, ["media", "failed", 0, "error"])?.require(Str)?
   assert serve(b, listener, files, [])? == ["/look.png", "/look.png", "/look.png"]
+  (folder / "112_0.jpg").remove()
+  assert serve(b, listener, files, ["--export-only"])? == []
+  let rebuilt = json.read(b.out / "ada/debug.json")?
+  assert "downloads nothing" in json.get(rebuilt, ["media", "failed", 0, "error"])?.require(Str)?
 }
 
 test a_stop_signal_exports_what_was_saved_and_the_next_run_resumes { |ctx|

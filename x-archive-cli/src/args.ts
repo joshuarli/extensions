@@ -27,7 +27,8 @@ Press Ctrl-C once to stop after the current page; saved data is kept and the
 next run resumes. Press it again to force exit.
 
 Options:
-  --export-only   skip collection; rebuild JSON/media/render from saved data
+  --export-only   skip collection; rebuild JSON and HTML from saved data. For
+                  profiles nothing is downloaded; self still fetches missing media
   --collect-only  collect only; do not export
   --single-file   also write DIR/<handle>/<handle>.html: the whole profile with its
                   pictures in one file (videos link to X). With --export-only or

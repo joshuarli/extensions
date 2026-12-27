@@ -318,7 +318,7 @@ proc publish(run_: control.Run, archive: store.Store, name: Str, options: Option
   fail f"The local archive for @{name} under {archive.dir} is empty. Archive it without --export-only first." if totals["total"] == 0 and options.action is Export
   let limit = if options.limit > 0 { f"Skipping files over {size_text(options.limit)}." } else { "No size limit." }
   control.say(run_, "media", f"Media: {totals["media"]} items ({totals["missing"]} missing or unavailable). {limit}")
-  let tally = media.save_all(run_, archive, options.limit)?
+  let tally = media.save_all(run_, archive, options.limit, options.action is Export)?
   if tally.stopped { control.note(run_, "Media download stopped; saved media files are kept.") }
   let meta = metadata(archive, state, totals, name)?
   control.say(run_, "export", "Writing posts.json…")
