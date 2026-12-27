@@ -279,31 +279,13 @@ export proc start(argv: List[Str], pace: Int) -> Result[Int, Error] {
             control.die(run_)
             return 130
           }
-          match e {
-            failures.Failure.Auth {message, ..} => {
-              eprint f"Instagram job parked: {message} Use --resume after resolving it."
-              3
-            }
-            failures.Failure.RateLimit {message, ..} => {
-              eprint f"Instagram job parked: {message} Use --resume after resolving it."
-              3
-            }
-            failures.Failure.Checkpoint {message, ..} => {
-              eprint f"Instagram job parked: {message} Use --resume after resolving it."
-              3
-            }
-            failures.Failure.Warning {message, ..} => {
-              eprint f"Instagram job parked: {message} Use --resume after resolving it."
-              3
-            }
-            failures.Failure.Unrecognized {message, ..} => {
-              eprint f"Instagram job parked: {message} Use --resume after resolving it."
-              3
-            }
-            else => {
-              eprint f"instagram-archive failed: {e.message}"
-              1
-            }
+          let info = failures.failure_info(e)
+          if info != null and info?.kind in ["auth", "rate_limit", "checkpoint", "warning", "unrecognized"] {
+            eprint f"Instagram job parked: {e.message} Use --resume after resolving it."
+            3
+          } else {
+            eprint f"instagram-archive failed: {e.message}"
+            1
           }
         }
       }

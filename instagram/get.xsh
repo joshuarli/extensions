@@ -134,20 +134,13 @@ export proc get_target(db: SqliteDb, client: browser.Client, store: compact.Medi
                 }
               }
               Err(e) => {
-                match e {
-                  failures.Failure.MediaTooLarge {..} => {
-                    skipped += 1
-                    control.progress(run_, "media " + key, downloaded + skipped + failed, total, shortcode + " too large")?
-                  }
-                  failures.Failure.Stopped {..} => { Err(e)? }
-                  failures.Failure.Auth {..} => { Err(e)? }
-                  failures.Failure.RateLimit {..} => { Err(e)? }
-                  failures.Failure.Checkpoint {..} => { Err(e)? }
-                  failures.Failure.Warning {..} => { Err(e)? }
-                  failures.Failure.Unrecognized {..} => { Err(e)? }
-                  failures.Failure.Transport {..} => { Err(e)? }
-                  failures.Failure.Shape {..} => { Err(e)? }
-                  else => { failed += 1 }
+                if e is failures.Failure.MediaTooLarge {..} {
+                  skipped += 1
+                  control.progress(run_, "media " + key, downloaded + skipped + failed, total, shortcode + " too large")?
+                } else if e is failures.Failure.Stopped {..} or failures.failure_info(e) != null {
+                  Err(e)?
+                } else {
+                  failed += 1
                 }
               }
             }
@@ -183,17 +176,12 @@ export proc get_target(db: SqliteDb, client: browser.Client, store: compact.Medi
             last = shortcode
           }
           Err(e) => {
-            match e {
-              failures.Failure.MediaTooLarge {..} => { skipped += 1 }
-              failures.Failure.Stopped {..} => { Err(e)? }
-              failures.Failure.Auth {..} => { Err(e)? }
-              failures.Failure.RateLimit {..} => { Err(e)? }
-              failures.Failure.Checkpoint {..} => { Err(e)? }
-              failures.Failure.Warning {..} => { Err(e)? }
-              failures.Failure.Unrecognized {..} => { Err(e)? }
-              failures.Failure.Transport {..} => { Err(e)? }
-              failures.Failure.Shape {..} => { Err(e)? }
-              else => { failed += 1 }
+            if e is failures.Failure.MediaTooLarge {..} {
+              skipped += 1
+            } else if e is failures.Failure.Stopped {..} or failures.failure_info(e) != null {
+              Err(e)?
+            } else {
+              failed += 1
             }
           }
         }

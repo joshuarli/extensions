@@ -79,41 +79,10 @@ export proc assert_runnable(root: Path, resume: Bool) -> Result[Unit, Error] {
 
 ## Park the job for a typed failure that is not an interrupt or media skip.
 export proc park_typed(root: Path, error: Error, collection: Str, last_completed: Str?) -> Result[Bool, Error] {
+  let info = failures.failure_info(error)
+  if info == null { return false }
+  let found = info?
   let parked_at = control.now()?
-  match error {
-    failures.Failure.Auth {message, operation, ..} => {
-      park_job(root, "auth", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.AccountMismatch {message, ..} => {
-      park_job(root, "auth", message, "session", collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.RateLimit {message, operation, ..} => {
-      park_job(root, "rate_limit", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Checkpoint {message, operation, ..} => {
-      park_job(root, "checkpoint", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Warning {message, operation, ..} => {
-      park_job(root, "warning", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Unrecognized {message, operation, ..} => {
-      park_job(root, "unrecognized", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Transport {message, operation, ..} => {
-      park_job(root, "transport", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Shape {message, operation, ..} => {
-      park_job(root, "shape", message, operation, collection, last_completed, parked_at)?
-      return true
-    }
-    failures.Failure.Stopped {..} => false
-    else => false
-  }
+  park_job(root, found.kind, error.message, found.operation, collection, last_completed, parked_at)?
+  true
 }

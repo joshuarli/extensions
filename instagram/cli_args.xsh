@@ -75,7 +75,8 @@ pure get_value(values: Map[Str], name: Str) -> Str? {
   null
 }
 
-pure parse_js_int(value: Str) -> Int? {
+## Parse a JavaScript-style integer option value.
+export pure parse_js_int(value: Str) -> Int? {
   let trimmed = value.trim()
   if trimmed == "" { return 0 }
   if rx"^[+-]?[0-9]+$".matches(trimmed) {

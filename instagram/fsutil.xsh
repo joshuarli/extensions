@@ -94,22 +94,22 @@ export proc exists(path: Path) -> Result[Bool, Error] {
   }
 }
 
-## Write text atomically with mode 0600, replacing the destination by rename.
-export proc write_atomic_text(path: Path, text: Str) -> Result[Unit, Error] {
-  write_atomic_data(path, bytes.from_text(text))
+## Write text atomically with mode 0600 by default, replacing the destination by rename.
+export proc write_atomic_text(path: Path, text: Str, mode: Int = 0o600) -> Result[Unit, Error] {
+  write_atomic_data(path, bytes.from_text(text), mode)
 }
 
-## Write bytes atomically with mode 0600, replacing the destination by rename.
-export proc write_atomic_bytes(path: Path, data: Bytes) -> Result[Unit, Error] {
-  write_atomic_data(path, data)
+## Write bytes atomically with mode 0600 by default, replacing the destination by rename.
+export proc write_atomic_bytes(path: Path, data: Bytes, mode: Int = 0o600) -> Result[Unit, Error] {
+  write_atomic_data(path, data, mode)
 }
 
-proc write_atomic_data(path: Path, data: Bytes) -> Result[Unit, Error] {
+proc write_atomic_data(path: Path, data: Bytes, mode: Int) -> Result[Unit, Error] {
   path.parent().mkdir()?
   let staged = fs.temp_sibling(path)?
   var published = false
   defer { if !published { let _ = remove_if_exists(staged) } }
-  staged.write(data, mode: 0o600)?
+  staged.write(data, mode: mode)?
   fs.fsync(staged)?
   staged.rename(to: path, overwrite: true)?
   published = true

@@ -723,10 +723,10 @@ proc captured_session(form: Map[Str], username: Str, kind: Str, friendly: Str, c
 }
 
 ## Navigate to a URL and capture the page's own GraphQL POST forms for the named queries.
-## Polling waits until every wait_for query appears or 15s x pace passes, scrolling every 1.5s x pace.
-export proc capture_forms(tab: Tab, url: Str, names: List[Str], wait_for: List[Str], scroll: Bool, operation: Str?, run_: control.Run) -> Result[Map[Map[Str]], Error] {
+## Polling waits until every wait_for query appears or wait_ms x pace passes, scrolling every 1.5s x pace.
+export proc capture_forms(tab: Tab, url: Str, names: List[Str], wait_for: List[Str], scroll: Bool, wait_ms: Int, operation: Str?, run_: control.Run) -> Result[Map[Map[Str]], Error] {
   let landed = navigate(tab, url, [GRAPHQL_PATH], [], 40000)?
-  let deadline = time.now() + 15000 * run_.pace / 100
+  let deadline = time.now() + wait_ms * run_.pace / 100
   var captured: Map[Map[Str]] = {}
   var last_scroll = time.now()
   while true {
@@ -771,7 +771,7 @@ export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) 
   let connection_key = if kind == "tagged" { TAGGED_CONNECTION_KEY } else { PROFILE_CONNECTION_KEY }
   let encoded = fsutil.encode_uri_component(username)
   let url = origin_base() + "/" + encoded + "/" + (if kind == "tagged" { "tagged/" } else { "" })
-  let forms = capture_forms(tab, url, [friendly], [friendly], false, operation, run_)?
+  let forms = capture_forms(tab, url, [friendly], [friendly], false, 20000, operation, run_)?
   let form = match forms.get(friendly) {
     Ok(found) => found
     Err(_) => {
@@ -781,33 +781,10 @@ export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) 
   captured_session(form, username, kind, friendly, connection_key, operation)
 }
 
-## Run one captured query through the shared request policy and return its outcome.
-export proc query_outcome(tab: Tab, doc_id: Str, variables: Map[Any], friendly: Str, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
-  request_policy(tab, query_script(doc_id, variables, friendly)?, operation, run_)
-}
-
-## Decode the data object of one GraphQL query outcome.
-export proc query_data(outcome: Map[Any], operation: Str) -> Result[Map[Any], Error] {
-  let status = match json.get(outcome, ["status"], 0).require(Int) {
-    Ok(found) => found
-    Err(_) => 0
-  }
-  if status < 200 or status >= 300 {
-    return Err(failures.Failure.Unrecognized(message: f"Instagram {operation} returned HTTP {status}.", operation: operation))
-  }
-  let text = model.as_text(json.get(outcome, ["text"], null))
-  if text == null {
-    return Err(failures.Failure.Shape(message: f"Instagram {operation} returned a non-JSON response.", operation: operation))
-  }
-  let decoded = json.decode(text ?? "")
-  if decoded is Err(_) {
-    return Err(failures.Failure.Shape(message: f"Instagram {operation} returned a non-JSON response.", operation: operation))
-  }
-  let root = (decoded ?? null).require(Map[Any])
-  if root is Err(_) {
-    return Err(failures.Failure.Shape(message: f"Instagram {operation} returned a non-object response.", operation: operation))
-  }
-  let payload = root?
+## Run one captured query through the shared request policy and return its data object.
+export proc query(tab: Tab, doc_id: Str, variables: Map[Any], friendly: Str, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
+  let outcome = request_policy(tab, query_script(doc_id, variables, friendly)?, operation, run_)?
+  let payload = json_outcome(outcome, operation)?
   let errors_raw = json.get(payload, ["errors"], null)
   if errors_raw != null {
     let errors_result = errors_raw.require(List[Any])
@@ -842,7 +819,7 @@ export proc profile_page(tab: Tab, session: ProfileSession, cursor: Str?, run_: 
   vars = vars.remove("after")
   vars = vars.remove("before")
   if cursor != null { vars["after"] = cursor }
-  let outcome = query_outcome(tab, session.doc_id, vars, session.friendly, session.operation, run_)?
+  let outcome = request_policy(tab, query_script(session.doc_id, vars, session.friendly)?, session.operation, run_)?
   connection_page(outcome, session.operation, session.connection_key)
 }
 
