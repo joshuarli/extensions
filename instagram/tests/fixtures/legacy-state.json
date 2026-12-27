@@ -1,0 +1,24 @@
+{
+  "format": "instagram-archive-collection",
+  "version": 1,
+  "kind": "profile",
+  "key": "alice",
+  "cursor": "next-page",
+  "complete": false,
+  "membership": {
+    "img1": {
+      "shortcode": "img1",
+      "username": "alice",
+      "postType": "image",
+      "capturedAt": "2026-11-25T00:00:00Z",
+      "complete": true
+    },
+    "car1": {
+      "shortcode": "car1",
+      "username": "alice",
+      "postType": "carousel",
+      "capturedAt": "2026-11-25T00:00:00Z",
+      "complete": false
+    }
+  }
+}

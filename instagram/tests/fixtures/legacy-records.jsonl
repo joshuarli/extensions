@@ -1,0 +1,2 @@
+{"shortcode":"img1","username":"alice","postType":"image","caption":"hello <world> & \"quotes\"","media":[{"url":"https://cdn/big.jpg","kind":"image","width":800,"height":600}]}
+{"shortcode":"car1","username":"alice","postType":"carousel","caption":null,"media":[{"url":"https://cdn/1.jpg","kind":"image","width":10,"height":10},{"url":"https://cdn/2.mp4","kind":"video","width":20,"height":20}]}

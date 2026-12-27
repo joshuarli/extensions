@@ -1,0 +1,33 @@
+[
+  {
+    "code": "tag1",
+    "user": {
+      "username": "bob"
+    },
+    "media_type": 2,
+    "product_type": "clips",
+    "image_versions2": {
+      "candidates": [
+        {
+          "url": "https://cdn/thumb.jpg",
+          "width": 8,
+          "height": 8
+        }
+      ]
+    }
+  },
+  {
+    "code": "tag2",
+    "user": {
+      "username": "bob"
+    },
+    "carousel_media": [
+      {
+        "media_type": 1,
+        "image_versions2": {
+          "candidates": []
+        }
+      }
+    ]
+  }
+]
