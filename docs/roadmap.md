@@ -148,6 +148,19 @@ is one step of the Node build, which runs in CI without XSH.
 
 ## XSH profile archive
 
+**Paused 2026-12-26 by the owner. Make no live request to X from any tool here until
+the owner supplies a test account.** Month-by-month searches on the owner's own
+account were followed by X's bot check and an account block. Offline work on
+saved responses is fine. When it resumes, use only the test account, first add a
+search pace well below X's published limit, then:
+
+1. Search 2008-05 to 2022-02, and 2023-01 and 2023-02, which X left unfinished.
+2. Retry the two failed reply lookups, download media, export and check in Chromium.
+
+Where the qualification profile stands: 15,876 posts, all three feeds read to their
+end, and all 12 posts that only the pilot archive had. 35 month searches finished and
+matched 3,356 posts, of which one was missing.
+
 The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
 keeps browser programs with their hosts. [x-profile](../x-profile/README.md) is the
 port of the X profile archiver and the first one: `dl x download HANDLE` runs it,
