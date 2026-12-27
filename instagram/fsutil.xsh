@@ -110,7 +110,7 @@ proc write_atomic_data(path: Path, data: Bytes) -> Result[Unit, Error] {
   var published = false
   defer { if !published { let _ = remove_if_exists(staged) } }
   staged.write(data, mode: 0o600)?
-  let _ = fs.fsync(staged)
+  fs.fsync(staged)?
   staged.rename(to: path, overwrite: true)?
   published = true
   let _ = fs.fsync(path.parent())

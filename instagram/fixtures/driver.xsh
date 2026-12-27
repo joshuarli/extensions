@@ -6,6 +6,7 @@
 # their request bodies (capture/*.form is the single-response fallback),
 # profile-posts/ and profile-tagged/ hold saved GraphQL payloads by cursor key, and
 # answer .faults files spend one line per request before the saved answer is served.
+# A hold file stops one session answer: it is renamed to held until the test removes it.
 
 const ORIGIN = "https://www.instagram.com"
 
@@ -184,6 +185,11 @@ proc session_answer(dir: Path, place: Str) -> Result[Map[Any], Error] {
   let viewer_file = dir / "viewer"
   if viewer_file.exists()? { viewer = viewer_file.read_text()?.trim() }
   let challenged = (dir / "challenge").exists()?
+  let held = dir / "held"
+  if (dir / "hold").exists()? {
+    (dir / "hold").rename(to: held)?
+    while held.exists()? { time.sleep(20ms) }
+  }
   let text = page_text(dir)?
   let url = page_url(dir, place)?
   let out: Map[Any] = {

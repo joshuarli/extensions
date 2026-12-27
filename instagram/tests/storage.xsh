@@ -1,4 +1,5 @@
 use archive_db
+use build
 use compact
 use control
 use failures
@@ -191,6 +192,11 @@ test compact_hard_links_duplicates_and_resumes { |ctx|
     Err(e) => assert e.message == "Stopped by user.", e.message
     Ok(_) => fail "expected stopped compact"
   }
+  match try { build.build_site(db, captured, "media", stopped)? } {
+    Err(e) => assert e.message == "Stopped by user.", e.message
+    Ok(_) => fail "expected stopped build"
+  }
+  assert !(captured / "index.html").exists()?
   let resumed = support.run_main(ctx, ["compact", "--out", captured.display()])?
   assert resumed.code == 0 and resumed.out == "Compacted 1 duplicate media files (4 bytes)\n", resumed.out
   let _ = archive_db.close_db(db)?

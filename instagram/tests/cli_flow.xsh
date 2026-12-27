@@ -440,6 +440,38 @@ test interrupt_saves_progress_and_resume_continues { |ctx|
   assert "query PolarisProfilePostsQuery page2" in requests(b)?
 }
 
+test a_terminated_scan_keeps_its_page_and_ends_by_that_signal { |ctx|
+  let b = bench(ctx, "")?
+  let handle = waiting(b)?
+  process.kill(handle.pid, "TERM")
+  let ended = wait handle?
+  assert ended.signaled() and ended.signal_number()? == 15
+  let db = sqlite.open(b.out / "archive.db")?
+  assert db.query("SELECT cursor FROM collections WHERE key = 'alice'")?.rows[0][0].require(Str)? == "page2"
+  let _ = db.close()
+}
+
+test an_archive_bound_during_sign_in_refuses_the_other_account { |ctx|
+  let b = bench(ctx, "")?
+  fsutil.write_atomic_text(b.scenario / "viewer", "owner-A\n")?
+  fsutil.write_atomic_text(b.scenario / "hold", "")?
+  let first = process.spawn_duplex(plan(b, ["scan", "--saved"]), 120s)?
+  let held = b.scenario / "held"
+  for _ in range(400) {
+    break when held.exists()?
+    time.sleep(50ms)
+  }
+  assert held.exists()?
+  fsutil.write_atomic_text(b.scenario / "viewer", "owner-B\n")?
+  let second = go(b, ["scan", "--saved"])?
+  assert second.code == 0, second.err
+  let before = (b.out / "archive.db").read_bytes()?
+  held.remove()?
+  let refused = wait first?
+  assert refused.exit_code()? == 2
+  assert (b.out / "archive.db").read_bytes()? == before
+}
+
 test second_ctrl_c_ends_at_once { |ctx|
   let b = bench(ctx, "")?
   let handle = waiting(b)?
