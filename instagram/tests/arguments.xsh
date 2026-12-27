@@ -1,3 +1,4 @@
+use browser
 use cli_args
 use layout
 use support
@@ -125,6 +126,16 @@ test out_root_environment_rules { |ctx|
   env ({INSTAGRAM_ARCHIVE_DOWNLOADS: "", DL_ROOT: "", HOME: dir.display()}) {
     let parsed = options(["build"])?
     assert parsed.out_text == f"{dir.display()}/.local/share/dl/ig"
+  }
+}
+
+test browser_endpoint_prefers_the_flag_then_the_environment {
+  env ({INSTAGRAM_ARCHIVE_CDP_URL: "http://127.0.0.1:9333", INSTAGRAM_ARCHIVE_BACKEND: "helium"}) {
+    assert browser.endpoint(null, null, null)? == "http://127.0.0.1:9333"
+    assert browser.endpoint("bctl", null, null)? == "http://127.0.0.1:9333"
+    assert browser.endpoint(null, null, "http://127.0.0.1:9444")? == "http://127.0.0.1:9444"
+    let unknown = try { browser.endpoint("other", null, null)? }
+    assert unknown is Err(_)
   }
 }
 

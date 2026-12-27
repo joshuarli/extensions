@@ -334,6 +334,8 @@ export proc endpoint(backend: Str?, session: Str?, cdp_url: Str?) -> Result[Str,
   let kind = backend ?? e"INSTAGRAM_ARCHIVE_BACKEND" ?? "helium"
   fail f"Unknown backend \"{kind}\" (expected \"helium\" or \"bctl\")." if kind not in ["helium", "bctl"]
   if cdp_url != null { return cdp_url ?? "" }
+  let env_url = e"INSTAGRAM_ARCHIVE_CDP_URL" ?? ""
+  if env_url != "" { return env_url }
   if kind == "helium" { return "http://127.0.0.1:9222" }
   let name = session ?? e"INSTAGRAM_ARCHIVE_SESSION" ?? "instagram-archive"
   let up = bctl(["up", name, "--profile", name], 180s)?
@@ -880,7 +882,7 @@ export proc post_page(tab: Tab, shortcode: Str) -> Result[List[Map[Any]], Error]
 ## Fetch a media URL without session cookies, enforcing the size limit.
 export proc media_bytes(url: Str, max_bytes: Int, run_: control.Run) -> Result[Bytes, Error] {
   control.check(run_)?
-  let response = net.open({method: "GET", url: url, headers: [{name: "Accept", value: "*/*"}, {name: "Referer", value: "https://www.instagram.com/"}]})?
+  let response = net.open({method: "GET", url: url, headers: [{name: "Accept", value: "*/*"}, {name: "Referer", value: "https://www.instagram.com/"}], headers_timeout: 30s})?
   defer { let _ = response.close() }
   let status = response.status
   fail f"HTTP {status}" if status < 200 or status >= 300

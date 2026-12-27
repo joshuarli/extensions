@@ -54,6 +54,9 @@ Options: `--out DIR` (`$INSTAGRAM_ARCHIVE_DOWNLOADS`, else `$DL_ROOT/ig`, else
 512MB; suffixes `k`, `M`, `G`), `--limit N`, `--resume`,
 `--expected-account-id ID` (connected commands only), `--backend helium|bctl`,
 `--session NAME`, `--cdp-url URL`, `--tagged`, `--saved`, `--help`, `--version`.
+`$INSTAGRAM_ARCHIVE_BACKEND`, `$INSTAGRAM_ARCHIVE_SESSION` and
+`$INSTAGRAM_ARCHIVE_CDP_URL` stand in for the matching flags when they
+are absent.
 Exit status is `0` on success, `2` for usage or admission refusal, `1` for other
 failures, `3` for a parked job, and the process dies by `SIGINT` on Ctrl-C.
 
