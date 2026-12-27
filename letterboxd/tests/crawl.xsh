@@ -177,15 +177,15 @@ test lost_browser_keeps_saved_films_and_resume_finishes { |ctx|
   let fixtures = support.fixtures_of(ctx)?
   support.route_film(scenario, fixtures, "companion-2025")?
   support.route_film(scenario, fixtures, "missing-you-2025")?
-  support.add_fault(scenario, "fetch", support.sha("https://letterboxd.com/film/missing-you-2025/"), {error: "driver closed"})?
+  support.add_film_fault(scenario, "missing-you-2025", "error", "driver closed")?
   let list = slug_file(dir, "companion-2025\nmissing-you-2025\n")?
   let out = dir / "out"
-  let failed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
+  let failed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "1"])?
   assert failed.code == 1, failed.out
-  assert "The browser failed: driver closed" in failed.err, failed.err
+  assert "driver closed" in failed.err, failed.err
   assert support.archive_count(out)? == 1
-  let _ = (scenario / "fetch" / f"{support.sha("https://letterboxd.com/film/missing-you-2025/")}.faults").remove()
-  let resumed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
+  let _ = (scenario / "films" / f"{support.sha("https://letterboxd.com/film/missing-you-2025/")}.faults").remove()
+  let resumed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "1"])?
   assert resumed.code == 0, resumed.err
   assert support.archive_count(out)? == 2
 }
@@ -194,7 +194,7 @@ proc signal_scenario(dir: Path, fixtures: Path) -> Result[Unit, Error] {
   let scenario = dir / "scenario"
   support.route_film(scenario, fixtures, "companion-2025")?
   support.route_film(scenario, fixtures, "missing-you-2025")?
-  support.add_fault(scenario, "fetch", support.sha("https://letterboxd.com/film/missing-you-2025/"), {hang: true})?
+  support.hang_film(scenario, "missing-you-2025")?
   Ok(())
 }
 
@@ -228,14 +228,14 @@ printf 'exit=%s\n' "$?"
 cat "$scenario/stdout"
 cat "$scenario/stderr" >&2
 """
-    let ran = support.run_signal(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()], script.replace("SIGNAL", with: signal))?
+    let ran = support.run_signal(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "1"], script.replace("SIGNAL", with: signal))?
     assert ran.code == 0, ran.err
     assert f"exit={expected}" in ran.out, ran.out
     assert "Stopping after the current film. Saved metadata is kept; re-running resumes. Another stop signal forces exit." in ran.err, ran.err
     assert "Interrupted. Saved data is kept; re-running resumes." in ran.err, ran.err
     assert support.archive_count(out)? == 1, signal
-    let _ = (scenario / "fetch" / f"{support.sha("https://letterboxd.com/film/missing-you-2025/")}.faults").remove()
-    let resumed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
+    let _ = (scenario / "films" / f"{support.sha("https://letterboxd.com/film/missing-you-2025/")}.faults").remove()
+    let resumed = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "1"])?
     assert resumed.code == 0, resumed.err
     assert support.archive_count(out)? == 2
   }
@@ -269,9 +269,25 @@ printf 'exit=%s\n' "$?"
 cat "$scenario/stdout"
 cat "$scenario/stderr" >&2
 """
-  let ran = support.run_signal(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()], script)?
+  let ran = support.run_signal(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "1"], script)?
   assert ran.code == 0, ran.err
   assert "exit=130" in ran.out, ran.out
   assert "Stopping after the current film." in ran.err, ran.err
   assert !("Interrupted. Saved data is kept; re-running resumes." in ran.err), ran.err
+}
+
+test one_failed_index_page_does_not_discard_a_successful_page { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  let fixtures = support.fixtures_of(ctx)?
+  support.route_year(scenario, 2025)?
+  support.route_index_page(scenario, fixtures, 2025, 1, null)?
+  support.fault_index_error(scenario, 2025, 1, "Letterboxd returned HTTP 500 for page 1")?
+  support.route_custom_index(scenario, 2025, 2, ["companion-2025"])?
+  support.route_film(scenario, fixtures, "companion-2025")?
+  let out = dir / "out"
+  let ran = support.run_scenario(ctx, scenario, ["films", "--year", "2025", "--month", "1", "--out", out.display(), "--concurrency", "2"])?
+  assert ran.code == 1, ran.out
+  assert "Letterboxd returned HTTP 500 for page 1" in ran.err, ran.err
+  assert support.archive_count(out)? == 1
 }

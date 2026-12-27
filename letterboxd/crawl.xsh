@@ -4,11 +4,9 @@ use client
 use control
 use model
 use operations
-use parse
 use store
 
 type Unseen = {href: Str, known: Str?}
-type ChunkItem = {item: Unseen, film: model.FilmMetadata?}
 
 ## Create the in-memory crawl accumulator.
 export proc new_state() -> Result[SqliteDb, Error] {
@@ -60,6 +58,28 @@ export proc handle_film(archive: store.Store, state: SqliteDb, film: model.FilmM
   rotated(state)
 }
 
+proc failure(message: Str) -> Error { error.failure(message) }
+
+proc film_failure(result: model.FilmPageResult) -> Error {
+  let message = result.error ?? f"Letterboxd failed to read {result.url}"
+  failure(message)
+}
+
+proc index_failure(result: model.IndexPageResult) -> Error {
+  let message = result.error ?? f"Letterboxd failed to read {result.url}"
+  failure(message)
+}
+
+proc film_from_result(result: model.FilmPageResult) -> Result[model.FilmMetadata, Error] {
+  if let film = result.film { return Ok(film) }
+  fail f"Letterboxd returned no film record for {result.url}"
+}
+
+proc page_from_result(result: model.IndexPageResult) -> Result[model.ReleaseIndexPage, Error] {
+  if let page = result.page { return Ok(page) }
+  fail f"Letterboxd returned no release index record for {result.url}"
+}
+
 ## Scan one release year's earliest-release index, yielding films into the crawl accumulator.
 export proc scan_year(
   session: client.Client,
@@ -75,9 +95,6 @@ export proc scan_year(
 ) -> Result[Unit, Error] {
   let run_ = session.run_
   let concurrency = session.timing.film_concurrency
-  let delay_ms = session.timing.page_delay_ms
-  let release_url = operations.films_by_earliest_release_url(year)?
-  client.navigate(session, release_url)?
   var visited: Set[Str] = set.empty()
   var matched = 0
   var finished_month = false
@@ -89,29 +106,33 @@ export proc scan_year(
     control.check(run_)?
     var batch_pages: List[Int] = []
     for offset in range(concurrency) { batch_pages += [next_page + offset] }
-    var outcomes: List[Result[Str, Error]] = []
+    var index_urls: List[Str] = []
     for page_number in batch_pages {
-      let index_url = operations.films_by_earliest_release_index_url(year, page_number, scan_token)?
-      let outcome: Result[Str, Error] = try {
-        let text = client.fetch_text(session, index_url)?.text
-        text
-      }
-      outcomes += [outcome]
+      index_urls += [operations.films_by_earliest_release_index_url(year, page_number, scan_token)?]
     }
+    let page_results = client.read_index_pages(session, index_urls)?
     next_page += batch_pages.len()
-    for result_index in range(outcomes.len()) {
+    var batch_error: Error? = null
+    for result_index in range(page_results.len()) {
       break when scan_ended or finished_month
       let page_number = batch_pages[result_index]
-      let text = match outcomes[result_index] {
-        Ok(value) => value
-        Err(error) => { return Err(error) }
+      let result = page_results[result_index]
+      if result.kind != "ok" {
+        if batch_error == null { batch_error = index_failure(result) }
+        continue
       }
-      let listing = parse.parse_release_index_page(text)?
+      let listing = match page_from_result(result) {
+        Ok(found) => found
+        Err(error) => {
+          if batch_error == null { batch_error = error }
+          continue
+        }
+      }
       if listing.entries.is_empty() {
         scan_ended = true
         break
       }
-      parse.assert_complete_release_index_page(listing, page_number)?
+      operations.assert_complete_release_index_page(listing, page_number)?
       if !resume_validated {
         resume_validated = true
         let last_entry = listing.entries[listing.entries.len() - 1]
@@ -136,23 +157,62 @@ export proc scan_year(
         let chunk_end = if chunk_start + concurrency < unseen.len() { chunk_start + concurrency } else { unseen.len() }
         var chunk: List[Unseen] = []
         for index in range(chunk_start, chunk_end) { chunk += [unseen[index]] }
-        var fetched: List[ChunkItem] = []
-        for item in chunk {
-          if item.known != null {
-            fetched += [ChunkItem(item:, film: null)]
-          } else {
-            control.status_line(f"Reading {item.href}")?
-            let film = client.read_film(session, item.href)?
-            fetched += [ChunkItem(item:, film:)]
+        var fetch_urls: List[Str] = []
+        var fetch_positions: List[Int] = []
+        for index in range(chunk.len()) {
+          if chunk[index].known == null {
+            fetch_urls += [chunk[index].href]
+            fetch_positions += [index]
           }
         }
+        var chunk_results: List[model.FilmPageResult?] = []
+        for _item in chunk { chunk_results += [null] }
+        if !fetch_urls.is_empty() {
+          for href in fetch_urls { control.status_line(f"Reading {href}")? }
+          let captured_at = control.now()?
+          let films = client.read_films(session, fetch_urls, captured_at)?
+          for index in range(films.len()) {
+            if index < fetch_positions.len() { chunk_results[fetch_positions[index]] = films[index] }
+          }
+        }
+        var chunk_error: Error? = null
         var stopped_for_rotation = false
-        for entry in fetched {
+        for index in range(chunk.len()) {
+          let item = chunk[index]
           var release_date: Str? = null
-          if entry.item.known != null {
-            release_date = entry.item.known
-          } else if let film = entry.film {
+          if item.known != null {
+            release_date = item.known
+          } else {
+            let result = chunk_results[index]
+            if result == null {
+              if chunk_error == null { chunk_error = failure(f"Letterboxd returned no film result for {item.href}") }
+              continue
+            }
+            let found = result ?? model.FilmPageResult(url: item.href, kind: "error", film: null, error: null, challengeUrl: null, notes: [])
+            if found.kind != "ok" {
+              if chunk_error == null { chunk_error = film_failure(found) }
+              continue
+            }
+            let film = match film_from_result(found) {
+              Ok(value) => value
+              Err(error) => {
+                if chunk_error == null { chunk_error = error }
+                continue
+              }
+            }
             release_date = film.releaseDate
+            if after_month != null and release_date != null and (release_date ?? "") >= (after_month ?? "") {
+              finished_month = true
+              break
+            }
+            if month_start == null or (release_date != null and (release_date ?? "") >= (month_start ?? "")) {
+              matched += 1
+              if handle_film(archive, state, film, write_batch, rotation)? {
+                stopped_for_rotation = true
+                break
+              }
+            }
+            continue
           }
           if after_month != null and release_date != null and (release_date ?? "") >= (after_month ?? "") {
             finished_month = true
@@ -160,22 +220,10 @@ export proc scan_year(
           }
           if month_start == null or (release_date != null and (release_date ?? "") >= (month_start ?? "")) {
             matched += 1
-            if entry.item.known == null {
-              if let film = entry.film {
-                if handle_film(archive, state, film, write_batch, rotation)? {
-                  stopped_for_rotation = true
-                  break
-                }
-              }
-            }
           }
         }
+        if let error = chunk_error { return Err(error) }
         if stopped_for_rotation { return Ok(()) }
-        var fetched_any = false
-        for item in chunk { if item.known == null { fetched_any = true } }
-        if !finished_month and fetched_any and chunk_start + concurrency < unseen.len() {
-          control.pause(run_, delay_ms)?
-        }
         chunk_start += concurrency
       }
       var read = 0
@@ -184,11 +232,12 @@ export proc scan_year(
       control.status_line(f"Scanned {year} release index page {page_number}: {read} new, {known} known, {listing.entries.len()} entries")?
       let last_entry = listing.entries[listing.entries.len() - 1]
       flush_pending(archive, state)?
-      if save_resume {
+      if save_resume and batch_error == null {
         store.save_scan_position(archive, year, page_number, operations.letterboxd_url(last_entry.href)?)?
       }
       if !listing.hasNext { scan_ended = true }
     }
+    if let error = batch_error { return Err(error) }
   }
   if month_start != null and visited.len() == 0 {
     fail f"Letterboxd's release-date page returned no films for {year}."
@@ -208,17 +257,44 @@ export proc crawl_slugs(
   write_batch: Int,
   rotation: Int,
 ) -> Result[Unit, Error] {
-  for slug in slugs {
+  let concurrency = session.timing.film_concurrency
+  var index = 0
+  while index < slugs.len() {
     control.check(session.run_)?
-    let href = operations.film_url_for_slug(slug)?
+    let href = operations.film_url_for_slug(slugs[index])?
+    index += 1
     if store.known_release_date_by_href(archive, href)? != null {
       control.status_line(f"Skipping already archived {href}")?
       continue
     }
-    control.status_line(f"Reading {href}")?
-    let film = client.read_film(session, href)?
-    if handle_film(archive, state, film, write_batch, rotation)? { return Ok(()) }
-    control.pause(session.run_, session.timing.page_delay_ms)?
+    var urls: List[Str] = [href]
+    while urls.len() < concurrency and index < slugs.len() {
+      control.check(session.run_)?
+      let next_href = operations.film_url_for_slug(slugs[index])?
+      index += 1
+      if store.known_release_date_by_href(archive, next_href)? != null {
+        control.status_line(f"Skipping already archived {next_href}")?
+        continue
+      }
+      urls += [next_href]
+    }
+    for target in urls { control.status_line(f"Reading {target}")? }
+    let captured_at = control.now()?
+    let results = client.read_films(session, urls, captured_at)?
+    var first_error: Error? = null
+    for result in results {
+      if result.kind != "ok" {
+        if first_error == null { first_error = film_failure(result) }
+        continue
+      }
+      match film_from_result(result) {
+        Ok(film) => {
+          if handle_film(archive, state, film, write_batch, rotation)? { return Ok(()) }
+        }
+        Err(error) => if first_error == null { first_error = error }
+      }
+    }
+    if let error = first_error { return Err(error) }
   }
   Ok(())
 }

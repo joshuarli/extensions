@@ -1,10 +1,10 @@
-##! Letterboxd fetches, retries, session recovery, challenges and film reads.
+##! Letterboxd page fetches, challenge handling and XSH record validation.
 
 use browser
 use control
 use model
 use operations
-use parse
+use page
 
 ## Retry, pacing and wait rules for a run.
 export type Timing = {
@@ -35,14 +35,38 @@ export const DEFAULT_TIMING = Timing(
 )
 
 ## One connected Letterboxd browser session.
-export type Client = {tab: browser.Tab, run_: control.Run, timing: Timing, state: SqliteDb}
+export type Client = {tab: browser.Tab, run_: control.Run, timing: Timing, pace: Int}
 
-const CLOUDFLARE = rx"(?i)<title>\s*(?:just a moment|checking your browser)|id=[\x22'](?:challenge-form|cf-challenge-running)[\x22']"
-const AUTH_PATH = rx"^/(?:sign-in|login)/?$"
-const FILM_PATH = rx"^https://letterboxd\.com/film/([^/]+)/$"
-const NAVIGATION_ERROR = rx"(?i)navigat|context was destroyed"
+type FilmRequest = {
+  op: Str,
+  origin: Str,
+  base: Str,
+  capturedAt: Str,
+  films: List[Str],
+  rate: Int,
+  pause_ms: Int,
+  recovery: List[Int],
+  server_retries: Int,
+  server_backoff_ms: Int,
+  fetch_timeout_ms: Int,
+}
 
-pure seconds_text(ms: Int) -> Str {
+type IndexRequest = {
+  op: Str,
+  origin: Str,
+  base: Str,
+  pages: List[Str],
+  rate: Int,
+  pause_ms: Int,
+  recovery: List[Int],
+  server_retries: Int,
+  server_backoff_ms: Int,
+  fetch_timeout_ms: Int,
+}
+
+type ChallengeRequest = {op: Str, origin: Str, base: Str, url: Str, fetch_timeout_ms: Int}
+
+proc seconds_text(ms: Int) -> Str {
   let whole = ms / 1000
   let rem = ms % 1000
   if rem == 0 { return f"{whole}" }
@@ -51,8 +75,24 @@ pure seconds_text(ms: Int) -> Str {
   f"{whole}.{fraction}"
 }
 
-## Open the hidden tab and prepare pacing.
-export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TIMING) -> Result[Client, Error] {
+pure scaled(value: Int, pace: Int) -> Int { value * pace / 100 }
+
+pure scaled_list(values: List[Int], pace: Int) -> List[Int] { [scaled(value, pace) for value in values] }
+
+pure recovery_total(values: List[Int]) -> Int {
+  var total = 0
+  for value in values { total += value }
+  total
+}
+
+pure operation_timeout(client: Client, count: Int, capture_recovery: List[Int], server_backoff: Int, pause_ms: Int) -> Int {
+  let timing = client.timing
+  let attempts = timing.recovery.len() + timing.server_retries + 2
+  timing.fetch_timeout_ms * attempts + recovery_total(capture_recovery) + server_backoff * (timing.server_retries + 1) + pause_ms * count + 30000
+}
+
+## Open the hidden tab, reach the origin and prepare page.js requests.
+export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TIMING, pace: Int = 100) -> Result[Client, Error] {
   control.check(run_)?
   if timing.rate < 0 or timing.rate > 100 {
     fail "Request rate must be between 0 (unlimited) and 100 per second."
@@ -60,11 +100,18 @@ export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TI
   if timing.film_concurrency < 1 or timing.film_concurrency > 16 {
     fail "Film concurrency must be an integer between 1 and 16."
   }
-  let state = sqlite.memory()?
-  let _ = state.execute("CREATE TABLE rate (next_start INTEGER)")?
-  let _ = state.execute("INSERT INTO rate VALUES (0)")?
   let tab = browser.open(run_, browser.driver()?, cdp_url, operations.ORIGIN)?
-  Ok(Client(tab:, run_:, timing:, state:))
+  let reached = try {
+    let _ = browser.navigate(tab, operations.ORIGIN + "/films/", timing.navigation_timeout_ms)?
+    Ok(())
+  }
+  match reached {
+    Ok(_) => Ok(Client(tab:, run_:, timing:, pace:)),
+    Err(error) => {
+      let _ = browser.close(tab)
+      Err(error)
+    }
+  }
 }
 
 ## Close the hidden tab.
@@ -72,205 +119,190 @@ export proc close(client: Client) -> Result[Unit, Error] {
   browser.close(client.tab)
 }
 
-proc pace(client: Client, request_count: Int) -> Result[Unit, Error] {
-  let per_sec = client.timing.rate
-  if per_sec <= 0 { return Ok(()) }
-  let now = time.now()
-  let next_start = client.state.query("SELECT next_start FROM rate")?.rows[0][0].require(Int)?
-  let start = if now > next_start { now } else { next_start }
-  let step = (request_count * 1000 + per_sec - 1) / per_sec
-  let _ = client.state.execute("UPDATE rate SET next_start = ?", [start + step])?
-  let wait_ms = start - now
-  if wait_ms > 0 { control.pause(client.run_, wait_ms)? }
+proc print_notes(notes: List[Str]) -> Result[Unit, Error] {
+  for note in notes { control.status_line(note)? }
   Ok(())
 }
 
-## Whether a response is a Cloudflare challenge page.
-export pure is_cloudflare_challenge(response: model.FetchedText) -> Bool {
-  response.cfMitigated == "challenge" or CLOUDFLARE.matches(response.text)
-}
-
-## Whether a response means the browser session is unusable.
-export proc is_session_failure(response: model.FetchedText) -> Result[Bool, Error] {
-  if response.status == 429 { return true }
-  if is_cloudflare_challenge(response) { return true }
-  let origin = operations.url_origin_of(response.url)?
-  if origin != operations.ORIGIN { return false }
-  let path = operations.url_pathname(response.url)?
-  AUTH_PATH.matches(path)
-}
-
-## Reject a challenge, redirect or non-2xx response.
-export proc check_fetched(response: model.FetchedText) -> Result[Unit, Error] {
-  if is_cloudflare_challenge(response) {
-    fail "Letterboxd returned a Cloudflare challenge. Open the public site in the attached browser and retry."
-  }
-  let origin = operations.url_origin_of(response.url)?
-  if origin != operations.ORIGIN {
-    fail f"Letterboxd redirected outside {operations.ORIGIN}: {origin}"
-  }
-  let path = operations.url_pathname(response.url)?
-  if AUTH_PATH.matches(path) {
-    fail "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route."
-  }
-  if response.status < 200 or response.status >= 300 {
-    fail f"Letterboxd returned HTTP {response.status} for {response.url}"
-  }
-  Ok(())
-}
-
-proc raw_fetch_texts(client: Client, urls: List[Str]) -> Result[List[model.FetchedText], Error] {
-  control.check(client.run_)?
-  var targets: List[Str] = []
-  for url in urls { targets += [operations.letterboxd_url(url)?] }
-  browser.fetch_texts(client.tab, targets, client.timing.fetch_timeout_ms)
-}
-
-proc refresh_session(client: Client, backoff_ms: Int) -> Result[Unit, Error] {
-  control.status_line("Letterboxd session expired; refreshing browser clearance with a real navigation.")?
-  control.check(client.run_)?
-  let final_url = browser.navigate(client.tab, operations.ORIGIN + "/films/", client.timing.navigation_timeout_ms)?
-  if final_url == "" { fail "Letterboxd session refresh navigation returned no response." }
-  control.status_line(f"Waiting {seconds_text(backoff_ms)}s for the session to recover before retrying.")?
-  control.pause(client.run_, backoff_ms)
-}
-
-## Fetch a batch of Letterboxd URLs with session, server-error and rate handling.
-export proc fetch_texts(client: Client, urls: List[Str]) -> Result[List[model.FetchedText], Error] {
-  var session_attempts = 0
-  var server_retries = 0
-  while true {
-    pace(client, urls.len())?
-    let responses = raw_fetch_texts(client, urls)?
-    var session_failed = false
-    var server_failed = false
-    for response in responses {
-      if is_session_failure(response)? { session_failed = true }
-      if response.status >= 500 { server_failed = true }
-    }
-    if session_failed {
-      if session_attempts >= client.timing.recovery.len() {
-        for response in responses { check_fetched(response)? }
-        return Ok(responses)
-      }
-      refresh_session(client, client.timing.recovery[session_attempts])?
-      session_attempts += 1
-      continue
-    }
-    if server_failed and server_retries < client.timing.server_retries {
-      server_retries += 1
-      control.status_line(f"Letterboxd returned a server error; retrying in {seconds_text(client.timing.server_backoff_ms)}s.")?
-      control.pause(client.run_, client.timing.server_backoff_ms)?
-      continue
-    }
-    for response in responses { check_fetched(response)? }
-    return Ok(responses)
-  }
-  fail "unreachable"
-}
-
-## Fetch one Letterboxd URL.
-export proc fetch_text(client: Client, url: Str) -> Result[model.FetchedText, Error] {
-  let responses = fetch_texts(client, [url])?
-  if responses.is_empty() { fail f"Letterboxd fetch returned no response for {url}" }
-  Ok(responses[0])
-}
-
-proc load_via_navigation(client: Client, target: Str) -> Result[model.FetchedText, Error] {
-  let outcome = try {
-    let url = browser.navigate(client.tab, target, client.timing.navigation_timeout_ms)?
-    url
-  }
-  var final_url = ""
-  match outcome {
-    Ok(url) => final_url = url
-    Err(error) => {
-      if "unexpected origin" in error.message {
-        fail f"Letterboxd redirected outside {operations.ORIGIN}: unknown origin"
-      }
-      return Err(error)
-    }
-  }
-  if final_url == "" { fail f"Letterboxd navigation returned no response: {target}" }
-  let page = browser.page_content(client.tab)?
-  let status = if page.status > 0 { page.status } else { 200 }
-  Ok(model.FetchedText(status:, url: page.url, cfMitigated: null, text: page.html))
-}
-
-# shadowdriver-tab opens a hidden tab and has no activate command; showing the tab to a person needs one.
-proc await_challenge_clearance(client: Client) -> Result[Bool, Error] {
-  control.status_line(f"Letterboxd is showing a Cloudflare check. Complete it in the browser window; waiting up to {seconds_text(client.timing.challenge_wait_ms)}s.")?
-  let deadline = time.now() + client.timing.challenge_wait_ms
-  while time.now() < deadline {
-    control.pause(client.run_, client.timing.challenge_poll_ms)?
-    match browser.page_content(client.tab) {
-      Ok(page) => {
-        let response = model.FetchedText(status: 200, url: page.url, cfMitigated: null, text: page.html)
-        if !is_cloudflare_challenge(response) { return Ok(true) }
-      }
-      Err(error) => {
-        if NAVIGATION_ERROR.matches(error.message) { continue }
-        return Err(error)
-      }
-    }
-  }
-  Ok(false)
-}
-
-## Navigate the tab to a Letterboxd page and validate it.
-export proc navigate(client: Client, url: Str) -> Result[Unit, Error] {
-  control.check(client.run_)?
-  let target = operations.letterboxd_url(url)?
-  let loaded = load_via_navigation(client, target)?
-  if is_cloudflare_challenge(loaded) {
-    if await_challenge_clearance(client)? {
-      let reloaded = load_via_navigation(client, target)?
-      check_fetched(reloaded)?
-      return Ok(())
-    }
-  }
-  check_fetched(loaded)?
-  Ok(())
-}
-
-## Read one film page, its JSON, statistics, histogram and any truncated full reviews.
-export proc read_film(client: Client, url: Str) -> Result[model.FilmMetadata, Error] {
-  control.check(client.run_)?
-  let film_url = operations.letterboxd_url(url)?
-  let found = FILM_PATH.captures(film_url)
-  if found.len() < 2 { fail f"Unrecognized Letterboxd film URL: {film_url}" }
-  let slug = found[1]
-  let captured_at = control.now()?
-  let responses = fetch_texts(client, [
-    film_url,
-    operations.ORIGIN + f"/film/{slug}/json/",
-    operations.ORIGIN + f"/csi/film/{slug}/stats/",
-    operations.ORIGIN + f"/csi/film/{slug}/rating-histogram/",
-  ])?
-  if responses.len() < 4 { fail f"Letterboxd returned an incomplete film response set for {film_url}" }
-  let parsed = parse.parse_film_page(model.FilmPageInput(
-    html: responses[0].text,
-    jsonText: responses[1].text,
-    statsHtml: responses[2].text,
-    histogramHtml: responses[3].text,
+proc film_request(client: Client, urls: List[Str], captured_at: Str) -> FilmRequest {
+  let timing = client.timing
+  let recovery = scaled_list(timing.recovery, client.pace)
+  let pause_ms = scaled(timing.page_delay_ms, client.pace)
+  let server_backoff = scaled(timing.server_backoff_ms, client.pace)
+  FilmRequest(
+    op: "films",
+    origin: operations.ORIGIN,
+    base: client.tab.origin,
     capturedAt: captured_at,
-  ))?
-  if parsed.truncatedReviews.is_empty() { return Ok(parsed.film) }
-  let full_urls = [review.fullTextUrl for review in parsed.truncatedReviews]
-  let full_responses = fetch_texts(client, full_urls)?
-  var bodies: Map[Str] = {}
-  for index in range(parsed.truncatedReviews.len()) {
-    let review = parsed.truncatedReviews[index]
-    if index >= full_responses.len() { fail f"Letterboxd returned no full review text for {review.viewingId}" }
-    let full = parse.parse_full_review_text(full_responses[index].text)?
-    bodies = bodies.set(review.viewingId, full.bodyHtml)
+    films: urls,
+    rate: timing.rate,
+    pause_ms:,
+    recovery:,
+    server_retries: timing.server_retries,
+    server_backoff_ms: server_backoff,
+    fetch_timeout_ms: timing.fetch_timeout_ms,
+  )
+}
+
+proc index_request(client: Client, urls: List[Str]) -> IndexRequest {
+  let timing = client.timing
+  let recovery = scaled_list(timing.recovery, client.pace)
+  let pause_ms = scaled(timing.page_delay_ms, client.pace)
+  let server_backoff = scaled(timing.server_backoff_ms, client.pace)
+  IndexRequest(
+    op: "index",
+    origin: operations.ORIGIN,
+    base: client.tab.origin,
+    pages: urls,
+    rate: timing.rate,
+    pause_ms:,
+    recovery:,
+    server_retries: timing.server_retries,
+    server_backoff_ms: server_backoff,
+    fetch_timeout_ms: timing.fetch_timeout_ms,
+  )
+}
+
+proc raw_film_results(client: Client, urls: List[Str], captured_at: Str) -> Result[List[model.FilmPageResult], Error] {
+  let request = film_request(client, urls, captured_at)
+  let timeout = operation_timeout(client, urls.len(), request.recovery, request.server_backoff_ms, request.pause_ms)
+  let found = page.call(client.tab, request, timeout)?
+  found.require(List[model.FilmPageResult])
+}
+
+proc raw_index_results(client: Client, urls: List[Str]) -> Result[List[model.IndexPageResult], Error] {
+  let request = index_request(client, urls)
+  let timeout = operation_timeout(client, urls.len(), request.recovery, request.server_backoff_ms, request.pause_ms)
+  let found = page.call(client.tab, request, timeout)?
+  found.require(List[model.IndexPageResult])
+}
+
+proc challenge_clear(client: Client, url: Str) -> Result[Bool, Error] {
+  let request = ChallengeRequest(
+    op: "challenge",
+    origin: operations.ORIGIN,
+    base: client.tab.origin,
+    url:,
+    fetch_timeout_ms: client.timing.fetch_timeout_ms,
+  )
+  let found = page.call(client.tab, request, client.timing.fetch_timeout_ms + 15000)?
+  let state = found.require(model.ChallengeState)?
+  state.clear
+}
+
+proc await_challenge(client: Client, url: Str) -> Result[Bool, Error] {
+  let timing = client.timing
+  control.status_line(f"Letterboxd is showing a Cloudflare check. Complete it in the browser window; waiting up to {seconds_text(timing.challenge_wait_ms)}s.")?
+  browser.show(client.tab, url, timing.navigation_timeout_ms)?
+  let outcome: Result[Bool, Error] = try {
+    let deadline = time.now() + timing.challenge_wait_ms
+    var clear = false
+    while time.now() < deadline {
+      control.pause(client.run_, timing.challenge_poll_ms)?
+      if challenge_clear(client, url)? {
+        clear = true
+        break
+      }
+    }
+    clear
   }
-  var reviews: List[model.PopularReview] = []
-  for review in parsed.film.popularReviews {
-    match bodies.get(review.viewingId) {
-      Ok(body) => reviews += [{...review, bodyHtml: body}]
-      Err(_) => reviews += [review]
+  let hidden = browser.hide(client.tab)
+  match outcome {
+    Err(error) => {
+      let _ = hidden
+      Err(error)
+    }
+    Ok(clear) => {
+      hidden?
+      Ok(clear)
     }
   }
-  Ok({...parsed.film, popularReviews: reviews})
+}
+
+proc challenge_timeout_result(url: Str) -> model.FilmPageResult {
+  model.FilmPageResult(
+    url:,
+    kind: "error",
+    film: null,
+    error: "Letterboxd returned a Cloudflare challenge. Open the public site in the attached browser and retry.",
+    challengeUrl: null,
+    notes: [],
+  )
+}
+
+proc challenge_timeout_index_result(url: Str) -> model.IndexPageResult {
+  model.IndexPageResult(
+    url:,
+    kind: "error",
+    page: null,
+    error: "Letterboxd returned a Cloudflare challenge. Open the public site in the attached browser and retry.",
+    challengeUrl: null,
+    notes: [],
+  )
+}
+
+proc resolve_challenge_film(client: Client, result: model.FilmPageResult, captured_at: Str) -> Result[List[model.FilmPageResult], Error> {
+  let target = result.challengeUrl ?? result.url
+  let clear = await_challenge(client, target)?
+  if !clear { return Ok([challenge_timeout_result(result.url)]) }
+  let retried = raw_film_results(client, [result.url], captured_at)?
+  var out: List[model.FilmPageResult] = []
+  for second in retried {
+    print_notes(second.notes)?
+    if second.kind == "challenge" {
+      out += [challenge_timeout_result(second.url)]
+    } else {
+      out += [second]
+    }
+  }
+  Ok(out)
+}
+
+proc resolve_challenge_index(client: Client, result: model.IndexPageResult) -> Result[List[model.IndexPageResult], Error> {
+  let target = result.challengeUrl ?? result.url
+  let clear = await_challenge(client, target)?
+  if !clear { return Ok([challenge_timeout_index_result(result.url)]) }
+  let retried = raw_index_results(client, [result.url])?
+  var out: List[model.IndexPageResult] = []
+  for second in retried {
+    print_notes(second.notes)?
+    if second.kind == "challenge" {
+      out += [challenge_timeout_index_result(second.url)]
+    } else {
+      out += [second]
+    }
+  }
+  Ok(out)
+}
+
+## Read up to concurrency films in one page.js evaluate call, handling challenges individually.
+export proc read_films(client: Client, urls: List[Str], captured_at: Str) -> Result[List[model.FilmPageResult], Error] {
+  let raw = raw_film_results(client, urls, captured_at)?
+  var results: List[model.FilmPageResult] = []
+  for result in raw {
+    print_notes(result.notes)?
+    if result.kind == "challenge" {
+      let resolved = resolve_challenge_film(client, result, captured_at)?
+      results += resolved
+    } else {
+      results += [result]
+    }
+  }
+  Ok(results)
+}
+
+## Read up to concurrency release index pages in one page.js evaluate call.
+export proc read_index_pages(client: Client, urls: List[Str]) -> Result[List[model.IndexPageResult], Error] {
+  let raw = raw_index_results(client, urls)?
+  var results: List[model.IndexPageResult] = []
+  for result in raw {
+    print_notes(result.notes)?
+    if result.kind == "challenge" {
+      let resolved = resolve_challenge_index(client, result)?
+      results += resolved
+    } else {
+      results += [result]
+    }
+  }
+  Ok(results)
 }

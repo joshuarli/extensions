@@ -1,8 +1,4 @@
-# Stands in for shadowdriver-tab and answers from a scenario directory.
-#
-# The first stdin line names the directory. fetch/<sha-256 of URL>.json holds a fetch response; a
-# sibling .faults file holds one JSON spec per line spent before the base file. navigate/ entries
-# configure navigations, page.faults overrides page snapshots, and requests logs commands.
+# Stands in for shadowdriver-tab and returns recorded page.js records from a scenario directory.
 
 const ORIGIN = "https://letterboxd.com"
 
@@ -25,76 +21,132 @@ proc log_line(dir: Path, line: Str) -> Result[Unit, Error] {
 
 pure sha(url: Str) -> Str { bytes.from_text(url).sha256().hex() }
 
-proc pop_fault(path: Path) -> Result[Map[Any]?, Error] {
+proc pop_fault(path: Path) -> Result[Str?, Error] {
   if !path.exists()? { return null }
   let lines = path.read_lines()?
   if lines.is_empty() { return null }
   let first = lines[0]
   let rest = lines[1..]
   path.write(if rest.is_empty() { "" } else { rest.join("\n") + "\n" })?
-  let decoded = json.decode(first)?
-  Ok(decoded.require(Map[Any])?)
+  first
 }
 
-proc spec_for(dir: Path, folder: Str, key: Str) -> Result[Map[Any]?, Error] {
-  let fault = pop_fault(dir / folder / f"{key}.faults")?
-  if fault != null { return fault }
-  let base = dir / folder / f"{key}.json"
-  if !base.exists()? { return null }
-  let decoded = json.read(base)?
-  Ok(decoded.require(Map[Any])?)
+proc read_record(dir: Path, folder: Str, key: Str, fallback: Map[Any]) -> Result[Any, Error] {
+  let folder_path = dir / folder
+  let fault_path = folder_path / f"{key}.faults"
+  let spent = pop_fault(fault_path)?
+  if let fault = spent { return json.decode(fault)? }
+  let base = folder_path / f"{key}.json"
+  if base.exists()? { return json.read(base)? }
+  fallback
 }
 
-proc text_of(dir: Path, spec: Map[Any]) -> Result[Str, Error] {
-  let file = json.get(spec, ["textFile"], null).require(Str?) ?? null
-  if let name = file {
-    let path = if name.starts_with("/") { fp"{name}" } else { dir / name }
-    return Ok(if path.exists()? { path.read_text()? } else { "" })
+proc base_no_query(url: Str) -> Str {
+  if let at = url.find("?") { url.byte_slice(0, at) } else { url }
+}
+
+proc film_result(url: Str, spec: Any) -> Map[Any] {
+  let record: Map[Any] = match spec.require(Map[Any]) {
+    Ok(found) => found
+    Err(_) => {}
   }
-  let html = json.get(spec, ["html"], null).require(Str?) ?? null
-  if let found = html { return Ok(found) }
-  Ok(json.get(spec, ["text"], "").require(Str) ?? "")
+  let kind = json.get(record, ["kind"], "ok").require(Str) ?? "ok"
+  let film = json.get(record, ["film"], null)
+  let message = json.get(record, ["error"], null).require(Str?) ?? null
+  let challenge = json.get(record, ["challengeUrl"], null).require(Str?) ?? null
+  let notes = json.get(record, ["notes"], []).require(List[Any])? ?? []
+  var out: Map[Any] = {}
+  out = out.set("url", url)
+  out = out.set("kind", kind)
+  out = out.set("film", film)
+  out = out.set("error", if kind == "ok" { null } else { message ?? f"Letterboxd failed to read {url}" })
+  out = out.set("challengeUrl", if kind == "challenge" { challenge ?? url } else { null })
+  out = out.set("notes", notes)
+  out
 }
 
-proc has_route(dir: Path, folder: Str, key: Str) -> Result[Bool, Error] {
-  Ok((dir / folder / f"{key}.faults").exists()? or (dir / folder / f"{key}.json").exists()?)
+proc index_result(url: Str, spec: Any) -> Map[Any] {
+  let record: Map[Any] = match spec.require(Map[Any]) {
+    Ok(found) => found
+    Err(_) => {}
+  }
+  let kind = json.get(record, ["kind"], "ok").require(Str) ?? "ok"
+  let page = json.get(record, ["page"], null)
+  let message = json.get(record, ["error"], null).require(Str?) ?? null
+  let challenge = json.get(record, ["challengeUrl"], null).require(Str?) ?? null
+  let notes = json.get(record, ["notes"], []).require(List[Any])? ?? []
+  var out: Map[Any] = {}
+  out = out.set("url", url)
+  out = out.set("kind", kind)
+  out = out.set("page", page)
+  out = out.set("error", if kind == "ok" { null } else { message ?? f"Letterboxd failed to read {url}" })
+  out = out.set("challengeUrl", if kind == "challenge" { challenge ?? url } else { null })
+  out = out.set("notes", notes)
+  out
 }
 
-proc read_route(dir: Path, folder: Str, key: Str) -> Result[Map[Any], Error] {
-  let fault = pop_fault(dir / folder / f"{key}.faults")?
-  if let value = fault { return Ok(value) }
-  let base = dir / folder / f"{key}.json"
-  let decoded = json.read(base)?
-  decoded.require(Map[Any])
+proc missing_film(url: Str) -> Map[Any] {
+  film_result(url, {kind: "error", error: f"Letterboxd returned HTTP 404 for {url}", film: null})
 }
 
-proc fetch_spec(dir: Path, url: Str, folder: Str, key: Str) -> Result[Map[Any], Error] {
-  if has_route(dir, folder, key)? { return read_route(dir, folder, key)? }
-  if let query = url.find("?") {
-    let stripped = url.byte_slice(0, query)
-    let alternate = sha(stripped)
-    if alternate != key and has_route(dir, folder, alternate)? {
-      return read_route(dir, folder, alternate)?
+proc missing_index(url: Str) -> Map[Any] {
+  index_result(url, {kind: "error", error: f"Letterboxd returned HTTP 404 for {url}", page: null})
+}
+
+proc handle_page(dir: Path, input: Map[Any]) -> Result[Any, Error] {
+  let op = json.get(input, ["op"], "").require(Str) ?? ""
+  if op == "films" {
+    let urls_value = json.get(input, ["films"], []).require(List[Any])?
+    var results: List[Any] = []
+    var labels: List[Str] = []
+    for value in urls_value {
+      let url = value.require(Str)?
+      labels += [url]
+      log_line(dir, f"film {url}")?
+      let key = sha(url)
+      let fallback = missing_film(url)
+      let spec = read_record(dir, "films", key, fallback)?
+      if json.get(spec, ["hang"], false) == true { time.sleep(1m) }
+      results += [film_result(url, spec)]
     }
+    let joined = labels.join(" ")
+    log_line(dir, f"films {joined}")?
+    return Ok(results)
   }
-  let missing: Map[Any] = {status: 404, url: url, cfMitigated: null, text: ""}
-  Ok(missing)
+  if op == "index" {
+    let pages_value = json.get(input, ["pages"], []).require(List[Any])?
+    var results: List[Any] = []
+    for value in pages_value {
+      let url = value.require(Str)?
+      log_line(dir, f"index {url}")?
+      let key = sha(base_no_query(url))
+      let fallback = missing_index(url)
+      let spec = read_record(dir, "index", key, fallback)?
+      results += [index_result(url, spec)]
+    }
+    return Ok(results)
+  }
+  if op == "challenge" {
+    let url = json.get(input, ["url"], "").require(Str) ?? ""
+    log_line(dir, f"check {url}")?
+    let clear = if (dir / "challenge.json").exists()? {
+      json.get(json.read(dir / "challenge.json")?, ["clear"], true) == true
+    } else {
+      true
+    }
+    return Ok({clear})
+  }
+  return Err(error.failure(f"unsupported page operation: {op}"))
 }
 
-pure string_field(spec: Map[Any], key: Str, fallback: Str) -> Str {
-  json.get(spec, [key], fallback).require(Str) ?? fallback
-}
-
-pure optional_string(spec: Map[Any], key: Str) -> Str? {
-  json.get(spec, [key], null).require(Str?) ?? null
-}
-
-pure int_field(spec: Map[Any], key: Str, fallback: Int) -> Int {
-  json.get(spec, [key], fallback).require(Int) ?? fallback
-}
-
-pure bool_field(spec: Map[Any], key: Str) -> Bool {
-  json.get(spec, [key], false) == true
+proc evaluate_page(dir: Path, function_code: Str) -> Result[Any, Error] {
+  let marker = "const input = "
+  let found = function_code.find(marker)
+  if found == null { return Err(error.failure("expected a page.js request")) }
+  let start = (found ?? 0) + marker.byte_len()
+  let end = function_code.find("\n", start) ?? function_code.byte_len()
+  let input = json.decode(function_code.byte_slice(start, end - start))?.require(Map[Any])?
+  handle_page(dir, input)
 }
 
 cli main(control: Str, origin: Str) {
@@ -103,68 +155,29 @@ cli main(control: Str, origin: Str) {
   exit 2 if endpoint == ""
   let scenario = e"LETTERBOXD_TEST_SCENARIO" ?? ""
   let dir = fp"{scenario}"
-  var current: Map[Any] = {url: ORIGIN + "/", title: "", html: "", status: 200}
   say(null)
   while true {
     let line = io.stdin_line()?
     exit 0 if line == ""
     let command = json.decode(line)?
-    let op = json.get(command, ["op"])?.require(Str)?
+    let op = json.get(command, ["op"], "").require(Str) ?? ""
     if op == "navigate" {
-      let url = json.get(command, ["url"])?.require(Str)?
+      let url = json.get(command, ["url"], "").require(Str) ?? ""
       log_line(dir, f"navigate {url}")?
-      let empty: Map[Any] = {}
-      let spec = spec_for(dir, "navigate", sha(url))? ?? empty
-      if bool_field(spec, "hang") { time.sleep(1m) }
-      if let error = optional_string(spec, "error") {
-        refuse(error)
-        continue
-      }
-      let final_url = string_field(spec, "url", url)
-      let status = int_field(spec, "status", 200)
-      let title = string_field(spec, "title", "Letterboxd")
-      let body = text_of(dir, spec)?
-      current = {url: final_url, title, html: body, status}
-      say(final_url)
+      say(url)
     } else if op == "evaluate" {
-      let function_code = json.get(command, ["function"])?.require(Str)?
-      if "const input = " in function_code {
-        let start_mark = "const input = "
-        let start = (function_code.find(start_mark) ?? 0) + start_mark.byte_len()
-        let end = function_code.find("\n", start) ?? function_code.byte_len()
-        let input = json.decode(function_code.byte_slice(start, end - start))?.require(Map[Any])?
-        let urls = json.get(input, ["urls"], null).require(List[Any])?
-        var responses: List[Any] = []
-        var failed: Str? = null
-        for url_value in urls {
-          let url = url_value.require(Str)?
-          log_line(dir, f"fetch {url}")?
-          let spec = fetch_spec(dir, url, "fetch", sha(url))?
-          if bool_field(spec, "hang") { time.sleep(1m) }
-          if let error = optional_string(spec, "error") {
-            failed = error
-            break
-          }
-          let body = text_of(dir, spec)?
-          responses += [{
-            status: int_field(spec, "status", 200),
-            url: string_field(spec, "url", url),
-            cfMitigated: optional_string(spec, "cfMitigated"),
-            text: body,
-          }]
-        }
-        if let error = failed {
-          refuse(error)
-        } else {
-          say(responses)
-        }
-      } else if "document.documentElement" in function_code {
-        log_line(dir, "page")?
-        let fault = pop_fault(dir / "page.faults")?
-        if let value = fault { say(value) } else { say(current) }
-      } else {
-        say(null)
+      let function_code = json.get(command, ["function"], "").require(Str) ?? ""
+      match evaluate_page(dir, function_code) {
+        Ok(value) => say(value)
+        Err(error) => refuse(error.message)
       }
+    } else if op == "show" {
+      let url = json.get(command, ["url"], "").require(Str) ?? ""
+      log_line(dir, f"show {url}")?
+      say(null)
+    } else if op == "hide" {
+      log_line(dir, "hide")?
+      say(null)
     } else if op == "response" {
       say(null)
     } else {

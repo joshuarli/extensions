@@ -74,6 +74,140 @@ export proc run_scenario(ctx: TestContext, scenario: Path, words: List[Str], ext
   run_knobs(ctx, words, env_for(ctx, scenario, extra)?)
 }
 
+## Run one shell signal script with the fixture environment and CLI words.
+export proc run_signal(ctx: TestContext, scenario: Path, words: List[Str], script: Str, extra: Map[Str] = {}) -> Result[Ran, Error] {
+  let home = home_of(ctx)?
+  let xsh = xsh_path()?
+  let environment = env_for(ctx, scenario, extra)?
+  var bytes_env: Map[Bytes] = {}
+  bytes_env = bytes_env.set("XSH_MODULE_PATH", bytes.from_text(home.display()))
+  for {key, value} in environment { bytes_env = bytes_env.set(key, bytes.from_text(value)) }
+  let argv = ["sh", "-c", script, "sh", xsh.display(), (home / "fixtures/knobs.xsh").display(), @words]
+  let got = process.capture(process.command_argv("sh", argv, env: bytes_env))?
+  Ran(code: got.status.exit_code() ?? 255, out: got.stdout.decode_lossy(), err: got.stderr.decode_lossy())
+}
+
+## Lowercase SHA-256 hex of a string.
+export pure sha(url: Str) -> Str { bytes.from_text(url).sha256().hex() }
+
+## Write one recorded result for a scenario key.
+export proc write_result(dir: Path, folder: Str, key: Str, value: Any) -> Result[Unit, Error] {
+  let target = dir / folder
+  target.mkdir()?
+  (target / f"{key}.json").write(json.encode(value)?)?
+  Ok(())
+}
+
+## Append one fault result for a scenario key.
+export proc add_result_fault(dir: Path, folder: Str, key: Str, value: Any) -> Result[Unit, Error] {
+  let target = dir / folder
+  target.mkdir()?
+  let file = target / f"{key}.faults"
+  let old = if file.exists()? { file.read_text()? } else { "" }
+  file.write(old + json.encode(value)? + "\n")?
+  Ok(())
+}
+
+proc recorded_dir() -> Path { (module.path() ?? p"support.xsh").parent() / "fixtures/recorded" }
+
+## The recorded page.js film result for a fixture slug.
+export proc recorded_film(slug: Str) -> Result[Any, Error] {
+  json.read(recorded_dir() / f"film-{slug}.json")?
+}
+
+## Route all page.js film fetches for one slug to its recorded result.
+export proc route_film(scenario: Path, fixtures: Path, slug: Str) -> Result[Unit, Error] {
+  let _ = fixtures
+  let film = recorded_film(slug)?
+  let url = f"https://letterboxd.com/film/{slug}/"
+  write_result(scenario, "films", sha(url), {kind: "ok", film: film})
+}
+
+## Route one film to an error result message.
+export proc route_film_error(scenario: Path, slug: Str, message: Str) -> Result[Unit, Error] {
+  let url = f"https://letterboxd.com/film/{slug}/"
+  write_result(scenario, "films", sha(url), {kind: "error", error: message})
+}
+
+## Queue one film fault result (challenge or error) before its base result.
+export proc add_film_fault(scenario: Path, slug: Str, kind: Str, error: Str? = null, challenge_url: Str? = null) -> Result[Unit, Error] {
+  let url = f"https://letterboxd.com/film/{slug}/"
+  var spec: Map[Any] = {}
+  spec = spec.set("kind", kind)
+  if let message = error { spec = spec.set("error", message) }
+  if let challenge = challenge_url { spec = spec.set("challengeUrl", challenge) }
+  add_result_fault(scenario, "films", sha(url), spec)
+}
+
+## Queue a hanging film request before its base result.
+export proc hang_film(scenario: Path, slug: Str) -> Result[Unit, Error] {
+  let url = f"https://letterboxd.com/film/{slug}/"
+  var spec: Map[Any] = {}
+  spec = spec.set("hang", true)
+  add_result_fault(scenario, "films", sha(url), spec)
+}
+
+## Queue one release index page error before its base result.
+export proc fault_index_error(scenario: Path, year: Int, page: Int, message: Str) -> Result[Unit, Error] {
+  let key = sha(index_base_url(year, page)?)
+  var spec: Map[Any] = {}
+  spec = spec.set("kind", "error")
+  spec = spec.set("error", message)
+  add_result_fault(scenario, "index", key, spec)
+}
+
+## The query-free base URL for one release index page.
+export proc index_base_url(year: Int, page: Int) -> Result[Str, Error] {
+  let url = operations.films_by_earliest_release_index_url(year, page, "x")?
+  Ok(url.split("?", maxsplit: 1)[0])
+}
+
+## Route one release index page to a recorded index result or an empty page.
+export proc route_index_page(dir: Path, fixtures: Path, year: Int, page: Int, file_name: Str?) -> Result[Unit, Error] {
+  let _ = fixtures
+  let key = sha(index_base_url(year, page)?)
+  if let name = file_name {
+    let recorded = json.read(recorded_dir() / f"{name}.json")?
+    write_result(dir, "index", key, {kind: "ok", page: recorded})?
+  } else {
+    write_result(dir, "index", key, {kind: "ok", page: {entries: [], hasNext: false}})?
+  }
+  Ok(())
+}
+
+## Route one release index page with the given film slugs as its entries.
+export proc route_custom_index(dir: Path, year: Int, page: Int, slugs: List[Str]) -> Result[Unit, Error] {
+  var entries: List[Any] = []
+  for index in range(slugs.len()) {
+    entries += [{href: f"https://letterboxd.com/film/{slugs[index]}/", position: index + 1}]
+  }
+  let key = sha(index_base_url(year, page)?)
+  write_result(dir, "index", key, {kind: "ok", page: {entries: entries, hasNext: false}})
+}
+
+## Route the release-year navigation that starts a scan (retained for callers).
+export proc route_year(dir: Path, year: Int) -> Result[Unit, Error] {
+  let _ = dir
+  let _ = year
+  Ok(())
+}
+
+## Set whether the replay challenge check reports clearance.
+export proc route_challenge_state(dir: Path, clear: Bool) -> Result[Unit, Error] {
+  (dir / "challenge.json").write(json.encode({clear: clear})?)?
+  Ok(())
+}
+
+## Mark every year 1870 to 2026 complete except the skipped years.
+export proc months_scans(path: Path, skip: List[Int]) -> Result[Unit, Error] {
+  let archive = store.open(path)?
+  for year in range(1870, 2027) {
+    if year in skip { continue }
+    store.record_scan(archive, year, 0, 0)?
+  }
+  store.close(archive)
+}
+
 ## Film count in an archive root's database.
 export proc archive_count(root: Path) -> Result[Int, Error] {
   let archive = store.open(root / "letterboxd.sqlite")?
@@ -90,122 +224,4 @@ export proc film_review_body(root: Path, film_id: Int, viewing_id: Str) -> Resul
   var found: Str? = null
   for review in reviews { if review.viewingId == viewing_id { found = review.bodyHtml } }
   found
-}
-
-## Lowercase SHA-256 hex of a string.
-export pure sha(url: Str) -> Str { bytes.from_text(url).sha256().hex() }
-
-## Write one fixture driver route document.
-export proc write_route(dir: Path, folder: Str, key: Str, spec: Map[Any]) -> Result[Unit, Error] {
-  let target = dir / folder
-  target.mkdir()?
-  (target / f"{key}.json").write(json.encode(spec)?)?
-  Ok(())
-}
-
-## Append one fault line for a fixture driver route.
-export proc add_fault(dir: Path, folder: Str, key: Str, spec: Map[Any]) -> Result[Unit, Error] {
-  let target = dir / folder
-  target.mkdir()?
-  let file = target / f"{key}.faults"
-  let old = if file.exists()? { file.read_text()? } else { "" }
-  file.write(old + json.encode(spec)? + "\n")?
-  Ok(())
-}
-
-## Route a fetch to a saved fixture file.
-export proc route_fetch_file(dir: Path, url: Str, file: Path) -> Result[Unit, Error] {
-  write_route(dir, "fetch", sha(url), {status: 200, url: url, cfMitigated: null, text: "", textFile: file.display()})
-}
-
-## Route a fetch to an empty HTML page.
-export proc route_fetch_empty(dir: Path, url: Str) -> Result[Unit, Error] {
-  write_route(dir, "fetch", sha(url), {status: 200, url: url, cfMitigated: null, text: "<html><body></body></html>"})
-}
-
-## Route all four film page fetches to saved fixtures.
-export proc route_film(dir: Path, fixtures: Path, slug: Str) -> Result[Unit, Error] {
-  route_fetch_file(dir, f"https://letterboxd.com/film/{slug}/", fixtures / f"{slug}.html")?
-  route_fetch_file(dir, f"https://letterboxd.com/film/{slug}/json/", fixtures / f"{slug}.json")?
-  route_fetch_file(dir, f"https://letterboxd.com/csi/film/{slug}/stats/", fixtures / f"{slug}.stats.html")?
-  route_fetch_file(dir, f"https://letterboxd.com/csi/film/{slug}/rating-histogram/", fixtures / f"{slug}.histogram.html")?
-  Ok(())
-}
-
-## Route a truncated review's full-text fetch to a saved fixture.
-export proc route_full_review(dir: Path, fixtures: Path, viewing_id: Str, file_name: Str) -> Result[Unit, Error] {
-  route_fetch_file(dir, f"https://letterboxd.com/s/full-text/viewing:{viewing_id}/", fixtures / file_name)
-}
-
-## Route one navigate command to a final URL and optional page file.
-export proc route_navigate(dir: Path, url: Str, final_url: Str, file: Path?) -> Result[Unit, Error] {
-  var spec: Map[Any] = {url: final_url, title: "Letterboxd", html: "", status: 200, textFile: null}
-  if let chosen = file {
-    spec = spec.set("textFile", chosen.display())
-  }
-  write_route(dir, "navigate", sha(url), spec)
-}
-
-## The query-free base URL for one release index page.
-export proc index_base_url(year: Int, page: Int) -> Result[Str, Error] {
-  let url = operations.films_by_earliest_release_index_url(year, page, "x")?
-  Ok(url.split("?", maxsplit: 1)[0])
-}
-
-## Route one release index page fetch.
-export proc route_index_page(dir: Path, fixtures: Path, year: Int, page: Int, file_name: Str?) -> Result[Unit, Error] {
-  let base = index_base_url(year, page)?
-  if let name = file_name {
-    route_fetch_file(dir, base, fixtures / name)?
-  } else {
-    route_fetch_empty(dir, base)?
-  }
-  Ok(())
-}
-
-## Route the release-year navigation that starts a scan.
-export proc route_year(dir: Path, year: Int) -> Result[Unit, Error] {
-  let url = operations.films_by_earliest_release_url(year)?
-  write_route(dir, "navigate", sha(url), {url: url, title: "Letterboxd", html: "<html><body></body></html>", status: 200})
-}
-
-## Route a year navigation plus four index pages (page one uses the saved fixture).
-export proc route_year_pages(dir: Path, fixtures: Path, year: Int, pages: Int = 4) -> Result[Unit, Error] {
-  route_year(dir, year)?
-  for page in range(1, pages + 1) {
-    route_index_page(dir, fixtures, year, page, if page == 1 { "release-index-2025-page-1.html" } else { null })?
-  }
-  Ok(())
-}
-
-## Route one release index page whose only entries are the given film slugs.
-export proc route_custom_index(dir: Path, year: Int, page: Int, slugs: List[Str]) -> Result[Unit, Error] {
-  let file = dir / f"index-{year}-{page}.html"
-  var markup = ""
-  for slug in slugs { markup += f"<div data-item-link=\"/film/{slug}/\"></div>" }
-  file.write(markup)?
-  route_fetch_file(dir, index_base_url(year, page)?, file)
-}
-
-## Run one shell signal script with the fixture environment and CLI words.
-export proc run_signal(ctx: TestContext, scenario: Path, words: List[Str], script: Str, extra: Map[Str] = {}) -> Result[Ran, Error] {
-  let home = home_of(ctx)?
-  let xsh = xsh_path()?
-  let environment = env_for(ctx, scenario, extra)?
-  var bytes_env: Map[Bytes] = {}
-  bytes_env = bytes_env.set("XSH_MODULE_PATH", bytes.from_text(home.display()))
-  for {key, value} in environment { bytes_env = bytes_env.set(key, bytes.from_text(value)) }
-  let argv = ["sh", "-c", script, "sh", xsh.display(), (home / "fixtures/knobs.xsh").display(), @words]
-  let got = process.capture(process.command_argv("sh", argv, env: bytes_env))?
-  Ran(code: got.status.exit_code() ?? 255, out: got.stdout.decode_lossy(), err: got.stderr.decode_lossy())
-}
-
-## Mark every year 1870 to 2026 complete except the skipped years.
-export proc months_scans(path: Path, skip: List[Int]) -> Result[Unit, Error] {
-  let archive = store.open(path)?
-  for year in range(1870, 2027) {
-    if year in skip { continue }
-    store.record_scan(archive, year, 0, 0)?
-  }
-  store.close(archive)
 }

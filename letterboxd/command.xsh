@@ -319,7 +319,7 @@ proc run_archive(
     cdp_url = profile.ensure(run_, profile_path, pace, profile.CHROMIUM_EXECUTABLES, limits.launch_timeout_ms, 100)?
   }
   let timing = {...limits.timing, page_delay_ms: options.pause_ms, film_concurrency: options.concurrency, rate: options.rate}
-  let session = client.connect(run_, cdp_url, timing)?
+  let session = client.connect(run_, cdp_url, timing, pace)?
   let state = crawl.new_state()?
   var primary: Error? = null
   let crawl_outcome: Result[Unit, Error] = try {

@@ -1,5 +1,7 @@
 ##! Letterboxd URL rules, film slugs and scan tokens.
 
+use model
+
 ## The one origin the archiver requests.
 export const ORIGIN = "https://letterboxd.com"
 const SLUG = rx"(?i)^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
@@ -197,4 +199,15 @@ export proc new_scan_token() -> Result[Str, Error] {
   var hex = ""
   for value in values { hex += f"{HEX[value / 16]}{HEX[value % 16]}".lower() }
   Ok(f"{hex[..8]}-{hex[8..12]}-{hex[12..16]}-{hex[16..20]}-{hex[20..]}")
+}
+
+## Reject an empty or short non-final release index page.
+export proc assert_complete_release_index_page(page: model.ReleaseIndexPage, page_number: Int) -> Result[Unit, Error] {
+  if page.entries.is_empty() {
+    fail f"Letterboxd release index page {page_number} returned no films."
+  }
+  if page.hasNext and page.entries.len() != 72 {
+    fail f"Letterboxd release index page {page_number} returned {page.entries.len()} films instead of 72 before the final page."
+  }
+  Ok(())
 }

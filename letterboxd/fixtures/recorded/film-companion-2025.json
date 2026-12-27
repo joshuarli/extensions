@@ -1,0 +1,1385 @@
+{
+  "capturedAt": "2026-01-01T00:00:00.000Z",
+  "ids": {
+    "letterboxd": 977172,
+    "slug": "companion-2025",
+    "imdb": "tt26584495",
+    "tmdb": 1084199,
+    "tmdbType": "movie"
+  },
+  "title": "Companion",
+  "originalTitle": null,
+  "year": 2025,
+  "tagline": "Find someone made just for you.",
+  "synopsis": "During a weekend getaway at a secluded lakeside estate, a group of friends finds themselves entangled in a web of secrets, deception, and advanced technology. As tensions rise and loyalties are tested, they uncover unsettling truths about themselves and the world around them.",
+  "runtimeMinutes": 97,
+  "releaseDate": "2025-01-22",
+  "genres": [
+    "Thriller",
+    "Science Fiction",
+    "Horror"
+  ],
+  "themes": [
+    "Intense violence and sexual transgression",
+    "Thought-provoking sci-fi action and future technology",
+    "Twisted dark psychological thriller",
+    "Action-packed space and alien sagas"
+  ],
+  "studios": [
+    "BoulderLight Pictures",
+    "New Line Cinema",
+    "Vertigo Entertainment",
+    "Subconscious",
+    "Domain Entertainment"
+  ],
+  "countries": [
+    "USA"
+  ],
+  "primaryLanguage": "English",
+  "spokenLanguages": [
+    "Russian",
+    "German",
+    "Chinese",
+    "English",
+    "Spanish"
+  ],
+  "alternativeTitles": [
+    "Compañera Perfecta",
+    "完美伴侶",
+    "La acompañante",
+    "חברה מושלמת",
+    "Ուղեկից",
+    "Companion - Die perfekte Begleitung",
+    "Кампаньён",
+    "Pratnja",
+    "Kaaslane",
+    "Társ",
+    "Palydovė",
+    "Towarzysz",
+    "Пратња",
+    "Kusursuz Arkadaş",
+    "Компаньйон",
+    "Kẻ Đồng Hành",
+    "Shoqja",
+    "Compañera perfecta",
+    "컴패니언",
+    "คอมแพเนียน",
+    "Acompanhante Perfeita",
+    "Společník",
+    "Sopotnica",
+    "Компаньон",
+    "Compagnon",
+    "完美伴侣",
+    "Спътници",
+    "Spoločník",
+    "همنشین",
+    "Kompanyon",
+    "قرين",
+    "コンパニオン",
+    "კომპანიონი",
+    "L'acompanyant"
+  ],
+  "cast": [
+    {
+      "name": "Sophie Thatcher",
+      "url": "https://letterboxd.com/actor/sophie-thatcher/",
+      "character": "Iris"
+    },
+    {
+      "name": "Jack Quaid",
+      "url": "https://letterboxd.com/actor/jack-quaid/",
+      "character": "Josh"
+    },
+    {
+      "name": "Lukas Gage",
+      "url": "https://letterboxd.com/actor/lukas-gage/",
+      "character": "Patrick"
+    },
+    {
+      "name": "Megan Suri",
+      "url": "https://letterboxd.com/actor/megan-suri/",
+      "character": "Kat"
+    },
+    {
+      "name": "Harvey Guillén",
+      "url": "https://letterboxd.com/actor/harvey-guillen/",
+      "character": "Eli"
+    },
+    {
+      "name": "Rupert Friend",
+      "url": "https://letterboxd.com/actor/rupert-friend/",
+      "character": "Sergey"
+    },
+    {
+      "name": "Jaboukie Young-White",
+      "url": "https://letterboxd.com/actor/jaboukie-young-white/",
+      "character": "Teddy"
+    },
+    {
+      "name": "Matthew J. McCarthy",
+      "url": "https://letterboxd.com/actor/matthew-j-mccarthy/",
+      "character": "Sid"
+    },
+    {
+      "name": "Marc Menchaca",
+      "url": "https://letterboxd.com/actor/marc-menchaca/",
+      "character": "Deputy Hendrix"
+    },
+    {
+      "name": "Woody Fu",
+      "url": "https://letterboxd.com/actor/woody-fu/",
+      "character": "Mateo"
+    },
+    {
+      "name": "Ashley Lambert",
+      "url": "https://letterboxd.com/actor/ashley-lambert/",
+      "character": "Josh's Car (voice)"
+    }
+  ],
+  "crew": [
+    {
+      "role": "Director",
+      "people": [
+        {
+          "name": "Drew Hancock",
+          "url": "https://letterboxd.com/director/drew-hancock/"
+        }
+      ]
+    },
+    {
+      "role": "Producers",
+      "people": [
+        {
+          "name": "Zach Cregger",
+          "url": "https://letterboxd.com/producer/zach-cregger/"
+        },
+        {
+          "name": "Raphael Margules",
+          "url": "https://letterboxd.com/producer/raphael-margules/"
+        },
+        {
+          "name": "J.D. Lifshitz",
+          "url": "https://letterboxd.com/producer/jd-lifshitz/"
+        },
+        {
+          "name": "Roy Lee",
+          "url": "https://letterboxd.com/producer/roy-lee-1/"
+        },
+        {
+          "name": "Josh Mack",
+          "url": "https://letterboxd.com/producer/josh-mack/"
+        }
+      ]
+    },
+    {
+      "role": "Writer",
+      "people": [
+        {
+          "name": "Drew Hancock",
+          "url": "https://letterboxd.com/writer/drew-hancock/"
+        }
+      ]
+    },
+    {
+      "role": "Casting",
+      "people": [
+        {
+          "name": "Nancy Nayor",
+          "url": "https://letterboxd.com/casting/nancy-nayor/"
+        },
+        {
+          "name": "Jasmine Gutierrez",
+          "url": "https://letterboxd.com/casting/jasmine-gutierrez-1/"
+        }
+      ]
+    },
+    {
+      "role": "Editors",
+      "people": [
+        {
+          "name": "Brett W. Bachman",
+          "url": "https://letterboxd.com/editor/brett-w-bachman/"
+        },
+        {
+          "name": "Josh Ethier",
+          "url": "https://letterboxd.com/editor/josh-ethier/"
+        }
+      ]
+    },
+    {
+      "role": "Cinematography",
+      "people": [
+        {
+          "name": "Eli Born",
+          "url": "https://letterboxd.com/cinematography/eli-born/"
+        }
+      ]
+    },
+    {
+      "role": "Assistant Directors",
+      "people": [
+        {
+          "name": "Siena Brown",
+          "url": "https://letterboxd.com/assistant-director/siena-brown/"
+        },
+        {
+          "name": "Alexis Vail",
+          "url": "https://letterboxd.com/assistant-director/alexis-vail/"
+        }
+      ]
+    },
+    {
+      "role": "Executive Producers",
+      "people": [
+        {
+          "name": "Tracy Rosenblum",
+          "url": "https://letterboxd.com/executive-producer/tracy-rosenblum/"
+        },
+        {
+          "name": "Andrew Childs",
+          "url": "https://letterboxd.com/executive-producer/andrew-childs-1/"
+        },
+        {
+          "name": "Jamie Buckner",
+          "url": "https://letterboxd.com/executive-producer/jamie-buckner/"
+        },
+        {
+          "name": "Adam Ridley",
+          "url": "https://letterboxd.com/executive-producer/adam-ridley/"
+        },
+        {
+          "name": "Ryan Ridley",
+          "url": "https://letterboxd.com/executive-producer/ryan-ridley/"
+        },
+        {
+          "name": "Paulina Sussman",
+          "url": "https://letterboxd.com/executive-producer/paulina-sussman/"
+        },
+        {
+          "name": "Anthony Tittanegro",
+          "url": "https://letterboxd.com/executive-producer/anthony-tittanegro/"
+        },
+        {
+          "name": "Andrew Lary",
+          "url": "https://letterboxd.com/executive-producer/andrew-lary/"
+        },
+        {
+          "name": "Pete Chiappetta",
+          "url": "https://letterboxd.com/executive-producer/pete-chiappetta/"
+        },
+        {
+          "name": "Richard Brener",
+          "url": "https://letterboxd.com/executive-producer/richard-brener/"
+        }
+      ]
+    },
+    {
+      "role": "Lighting",
+      "people": [
+        {
+          "name": "Matthew Atwood",
+          "url": "https://letterboxd.com/lighting/matthew-atwood-1/"
+        }
+      ]
+    },
+    {
+      "role": "Camera Operator",
+      "people": [
+        {
+          "name": "Korey Robinson",
+          "url": "https://letterboxd.com/camera-operator/korey-robinson/"
+        }
+      ]
+    },
+    {
+      "role": "Production Design",
+      "people": [
+        {
+          "name": "Scott Kuzio",
+          "url": "https://letterboxd.com/production-design/scott-kuzio/"
+        }
+      ]
+    },
+    {
+      "role": "Art Direction",
+      "people": [
+        {
+          "name": "Naomi Munro",
+          "url": "https://letterboxd.com/art-direction/naomi-munro/"
+        },
+        {
+          "name": "John Duhigg Cox",
+          "url": "https://letterboxd.com/art-direction/john-duhigg-cox/"
+        },
+        {
+          "name": "Rosa Callejas",
+          "url": "https://letterboxd.com/art-direction/rosa-callejas/"
+        }
+      ]
+    },
+    {
+      "role": "Set Decoration",
+      "people": [
+        {
+          "name": "Kendall Anderson",
+          "url": "https://letterboxd.com/set-decoration/kendall-anderson/"
+        }
+      ]
+    },
+    {
+      "role": "Visual Effects",
+      "people": [
+        {
+          "name": "Jamison Scott Goei",
+          "url": "https://letterboxd.com/visual-effects/jamison-scott-goei/"
+        },
+        {
+          "name": "Jacob Reardon",
+          "url": "https://letterboxd.com/visual-effects/jacob-reardon-1/"
+        },
+        {
+          "name": "Garrett Wycoff",
+          "url": "https://letterboxd.com/visual-effects/garrett-wycoff/"
+        },
+        {
+          "name": "Lorna Ryan",
+          "url": "https://letterboxd.com/visual-effects/lorna-ryan/"
+        },
+        {
+          "name": "Summer Duquette",
+          "url": "https://letterboxd.com/visual-effects/summer-duquette/"
+        },
+        {
+          "name": "Alexander Luloff",
+          "url": "https://letterboxd.com/visual-effects/alexander-luloff/"
+        },
+        {
+          "name": "David Nieman",
+          "url": "https://letterboxd.com/visual-effects/david-nieman/"
+        },
+        {
+          "name": "Jose Guadalupe Olmeda Ramirez",
+          "url": "https://letterboxd.com/visual-effects/jose-guadalupe-olmeda-ramirez/"
+        },
+        {
+          "name": "Matt Skonicki",
+          "url": "https://letterboxd.com/visual-effects/matt-skonicki/"
+        },
+        {
+          "name": "Boris Klimenko",
+          "url": "https://letterboxd.com/visual-effects/boris-klimenko/"
+        },
+        {
+          "name": "Davy Saunders",
+          "url": "https://letterboxd.com/visual-effects/davy-saunders/"
+        },
+        {
+          "name": "Jordan Steele",
+          "url": "https://letterboxd.com/visual-effects/jordan-steele-2/"
+        },
+        {
+          "name": "Peter Terlaak Poot",
+          "url": "https://letterboxd.com/visual-effects/peter-terlaak-poot/"
+        },
+        {
+          "name": "Dan Waldron",
+          "url": "https://letterboxd.com/visual-effects/dan-waldron-1/"
+        },
+        {
+          "name": "Evan Faro",
+          "url": "https://letterboxd.com/visual-effects/evan-faro/"
+        },
+        {
+          "name": "Mark Skowronski",
+          "url": "https://letterboxd.com/visual-effects/mark-skowronski/"
+        },
+        {
+          "name": "Tim Liu",
+          "url": "https://letterboxd.com/visual-effects/tim-liu-1/"
+        }
+      ]
+    },
+    {
+      "role": "Title Design",
+      "people": [
+        {
+          "name": "Claire Typaldos",
+          "url": "https://letterboxd.com/title-design/claire-typaldos/"
+        }
+      ]
+    },
+    {
+      "role": "Stunts",
+      "people": [
+        {
+          "name": "Christopher Place",
+          "url": "https://letterboxd.com/stunts/christopher-place/"
+        },
+        {
+          "name": "Ashley Pynn",
+          "url": "https://letterboxd.com/stunts/ashley-pynn/"
+        },
+        {
+          "name": "Stephen Izzi",
+          "url": "https://letterboxd.com/stunts/stephen-izzi/"
+        },
+        {
+          "name": "Lenny Cruz",
+          "url": "https://letterboxd.com/stunts/lenny-cruz/"
+        },
+        {
+          "name": "Anthony Hoang",
+          "url": "https://letterboxd.com/stunts/anthony-hoang/"
+        },
+        {
+          "name": "Greg Harvey",
+          "url": "https://letterboxd.com/stunts/greg-harvey/"
+        },
+        {
+          "name": "Nicolas Coucke",
+          "url": "https://letterboxd.com/stunts/nicolas-coucke/"
+        },
+        {
+          "name": "Josiah Nolan",
+          "url": "https://letterboxd.com/stunts/josiah-nolan/"
+        },
+        {
+          "name": "Kevin Rodgers",
+          "url": "https://letterboxd.com/stunts/kevin-rodgers/"
+        },
+        {
+          "name": "Thomas Place",
+          "url": "https://letterboxd.com/stunts/thomas-place/"
+        },
+        {
+          "name": "William Cote",
+          "url": "https://letterboxd.com/stunts/william-cote/"
+        },
+        {
+          "name": "Luke Vexler",
+          "url": "https://letterboxd.com/stunts/luke-vexler/"
+        }
+      ]
+    },
+    {
+      "role": "Composer",
+      "people": [
+        {
+          "name": "Hrishikesh Hirway",
+          "url": "https://letterboxd.com/composer/hrishikesh-hirway/"
+        }
+      ]
+    },
+    {
+      "role": "Sound",
+      "people": [
+        {
+          "name": "Dan Kenyon",
+          "url": "https://letterboxd.com/sound/dan-kenyon/"
+        },
+        {
+          "name": "Brian Tarlecki",
+          "url": "https://letterboxd.com/sound/brian-tarlecki/"
+        },
+        {
+          "name": "Paul James Pouthier",
+          "url": "https://letterboxd.com/sound/paul-james-pouthier/"
+        },
+        {
+          "name": "Ando Johnson",
+          "url": "https://letterboxd.com/sound/ando-johnson/"
+        },
+        {
+          "name": "Erick Ocampo",
+          "url": "https://letterboxd.com/sound/erick-ocampo/"
+        },
+        {
+          "name": "Rustam Gimadiyev",
+          "url": "https://letterboxd.com/sound/rustam-gimadiyev/"
+        },
+        {
+          "name": "Bogdan Zavarzin",
+          "url": "https://letterboxd.com/sound/bogdan-zavarzin/"
+        },
+        {
+          "name": "Sergey Timoschuk",
+          "url": "https://letterboxd.com/sound/sergey-timoschuk/"
+        },
+        {
+          "name": "Alexandr Medvedkov",
+          "url": "https://letterboxd.com/sound/alexandr-medvedkov/"
+        }
+      ]
+    },
+    {
+      "role": "Costume Design",
+      "people": [
+        {
+          "name": "Vanessa Porter",
+          "url": "https://letterboxd.com/costume-design/vanessa-porter/"
+        }
+      ]
+    },
+    {
+      "role": "Makeup",
+      "people": [
+        {
+          "name": "Sasha Grossman",
+          "url": "https://letterboxd.com/makeup/sasha-grossman/"
+        },
+        {
+          "name": "Fiona Mifsud",
+          "url": "https://letterboxd.com/makeup/fiona-mifsud/"
+        },
+        {
+          "name": "Valerie Carney",
+          "url": "https://letterboxd.com/makeup/valerie-carney/"
+        }
+      ]
+    },
+    {
+      "role": "Hairstyling",
+      "people": [
+        {
+          "name": "Joshua First",
+          "url": "https://letterboxd.com/hairstyling/joshua-first/"
+        },
+        {
+          "name": "Hailei Call",
+          "url": "https://letterboxd.com/hairstyling/hailei-call/"
+        }
+      ]
+    }
+  ],
+  "releases": [
+    {
+      "date": "2025-01-25",
+      "type": "Premiere",
+      "countries": [
+        {
+          "name": "Germany",
+          "certification": null,
+          "note": "Fantasy Filmfest White Nights"
+        }
+      ]
+    },
+    {
+      "date": "2025-01-22",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Denmark",
+          "certification": "15",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-23",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Hungary",
+          "certification": "18",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-27",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Australia",
+          "certification": "MA 15+",
+          "note": null
+        },
+        {
+          "name": "Canada",
+          "certification": "14A",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-29",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Philippines",
+          "certification": "R-16",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-28",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Hong Kong",
+          "certification": "IIB",
+          "note": null
+        },
+        {
+          "name": "Macao",
+          "certification": "C",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-29",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Taiwan",
+          "certification": "15+",
+          "note": null
+        },
+        {
+          "name": "Belgium",
+          "certification": "16",
+          "note": null
+        },
+        {
+          "name": "France",
+          "certification": "12",
+          "note": null
+        },
+        {
+          "name": "Thailand",
+          "certification": "18",
+          "note": null
+        },
+        {
+          "name": "Indonesia",
+          "certification": "17+",
+          "note": null
+        },
+        {
+          "name": "Singapore",
+          "certification": "R21",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-30",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Puerto Rico",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "Argentina",
+          "certification": "+13",
+          "note": null
+        },
+        {
+          "name": "Australia",
+          "certification": "MA 15+",
+          "note": null
+        },
+        {
+          "name": "Azerbaijan",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Cambodia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Chile",
+          "certification": "14",
+          "note": null
+        },
+        {
+          "name": "Colombia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Croatia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Czechia",
+          "certification": "15+",
+          "note": null
+        },
+        {
+          "name": "Dominican Republic",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Guatemala",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Hungary",
+          "certification": "18",
+          "note": null
+        },
+        {
+          "name": "Iceland",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Israel",
+          "certification": "14",
+          "note": null
+        },
+        {
+          "name": "Italy",
+          "certification": "14+",
+          "note": null
+        },
+        {
+          "name": "Malaysia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Mexico",
+          "certification": "B-15",
+          "note": null
+        },
+        {
+          "name": "New Zealand",
+          "certification": "R16",
+          "note": null
+        },
+        {
+          "name": "Panama",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Peru",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Portugal",
+          "certification": "M/14",
+          "note": null
+        },
+        {
+          "name": "Ukraine",
+          "certification": "16+",
+          "note": null
+        },
+        {
+          "name": "Uruguay",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "Netherlands",
+          "certification": "16",
+          "note": null
+        },
+        {
+          "name": "Greece",
+          "certification": "K18",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-31",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Romania",
+          "certification": "15",
+          "note": null
+        },
+        {
+          "name": "Spain",
+          "certification": "16",
+          "note": null
+        },
+        {
+          "name": "Canada",
+          "certification": "14A",
+          "note": null
+        },
+        {
+          "name": "Estonia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Finland",
+          "certification": "K-16",
+          "note": null
+        },
+        {
+          "name": "India",
+          "certification": "A",
+          "note": null
+        },
+        {
+          "name": "Ireland",
+          "certification": "15A",
+          "note": null
+        },
+        {
+          "name": "Lithuania",
+          "certification": "N-16",
+          "note": null
+        },
+        {
+          "name": "Norway",
+          "certification": "15",
+          "note": null
+        },
+        {
+          "name": "UK",
+          "certification": "15",
+          "note": null
+        },
+        {
+          "name": "Poland",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "South Africa",
+          "certification": "16",
+          "note": null
+        },
+        {
+          "name": "Sweden",
+          "certification": "15",
+          "note": null
+        },
+        {
+          "name": "Bulgaria",
+          "certification": "D",
+          "note": null
+        },
+        {
+          "name": "Turkey",
+          "certification": "18+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-06",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Slovakia",
+          "certification": "15",
+          "note": null
+        },
+        {
+          "name": "Brazil",
+          "certification": "16",
+          "note": null
+        },
+        {
+          "name": "Germany",
+          "certification": "16",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-07",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Austria",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-14",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Vietnam",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-19",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "South Korea",
+          "certification": "19",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-17",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "American Samoa",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-18",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Guam",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Puerto Rico",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-02",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Australia",
+          "certification": "MA 15+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-03",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "UK",
+          "certification": "15",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-16",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Mexico",
+          "certification": "B-15",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-17",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Brazil",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-17",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "American Samoa",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-18",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Guam",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Mexico",
+          "certification": "B-15",
+          "note": null
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Poland",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "Philippines",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-19",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Puerto Rico",
+          "certification": "R",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-05-28",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Japan",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-02-02",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "China",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-07-18",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Philippines",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-10-18",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-10-23",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Israel",
+          "certification": "16",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-01",
+      "type": "Physical",
+      "countries": [
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-30",
+      "type": "Physical",
+      "countries": [
+        {
+          "name": "Australia",
+          "certification": "MA 15+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-06",
+      "type": "Physical",
+      "countries": [
+        {
+          "name": "Japan",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-19",
+      "type": "TV",
+      "countries": [
+        {
+          "name": "Mexico",
+          "certification": "B-15",
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "R",
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "R",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-02",
+      "type": "TV",
+      "countries": [
+        {
+          "name": "France",
+          "certification": null,
+          "note": null
+        }
+      ]
+    }
+  ],
+  "artwork": {
+    "posterUrl": "https://a.ltrbxd.com/resized/film-poster/9/7/7/1/7/2/977172-companion-2025-0-600-0-900-crop.jpg?v=66c5c946ec",
+    "backdropUrl": "https://a.ltrbxd.com/resized/alternative-backdrop/9/7/7/1/7/2/tmdb/3KjdRYgPC5o12NWNL0PaBmsBDz8-1200-1200-675-675-crop-000000.jpg?v=ff13eb645f"
+  },
+  "ratings": {
+    "value": 3.38,
+    "count": 1753589,
+    "reviewCount": 617391,
+    "distribution": [
+      6216,
+      16903,
+      20488,
+      84377,
+      130955,
+      408687,
+      423455,
+      436944,
+      100338,
+      125227
+    ]
+  },
+  "statistics": {
+    "watched": 2004709,
+    "listed": 283959,
+    "liked": 551721
+  },
+  "popularReviews": [
+    {
+      "rank": 1,
+      "viewingId": "786077108",
+      "authorUsername": "nolanscheetz",
+      "authorDisplayName": "nolan",
+      "rating": 4.5,
+      "bodyHtml": "<p>beep boop is an absolutely diabolical pet name</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 67865,
+      "commentCount": 101
+    },
+    {
+      "rank": 2,
+      "viewingId": "785807127",
+      "authorUsername": "JFCDoomblade",
+      "authorDisplayName": "Reyna Cervantes",
+      "rating": 4,
+      "bodyHtml": "<p>I think men should be born into prison and have to earn their way out.</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 56611,
+      "commentCount": 0
+    },
+    {
+      "rank": 3,
+      "viewingId": "786247826",
+      "authorUsername": "thefilmtripper",
+      "authorDisplayName": "theFilmTripper",
+      "rating": 5,
+      "bodyHtml": "<p>terminator but for the girls and gays</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 38207,
+      "commentCount": 94
+    },
+    {
+      "rank": 4,
+      "viewingId": "786161939",
+      "authorUsername": "simsimsan",
+      "authorDisplayName": "sim",
+      "rating": 4,
+      "bodyHtml": "<p>IS IRIS A FUCKIN ANAGRAM FOR SIRI?</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 35970,
+      "commentCount": 215
+    },
+    {
+      "rank": 5,
+      "viewingId": "795894136",
+      "authorUsername": "sammmbennettt",
+      "authorDisplayName": "𝙨𝙖𝙢𝙢𝙢𝙗𝙚𝙣𝙣𝙚𝙩𝙩𝙩",
+      "rating": 3.5,
+      "bodyHtml": "<p>Insane cum-face jumpscare</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 33606,
+      "commentCount": 82
+    },
+    {
+      "rank": 6,
+      "viewingId": "796144176",
+      "authorUsername": "ZoeRoseBryant",
+      "authorDisplayName": "zoë rose bryant",
+      "rating": 4.5,
+      "bodyHtml": "<p>i don’t believe in the glorification of murder. i DO believe in the empowerment of women</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 26404,
+      "commentCount": 75
+    },
+    {
+      "rank": 7,
+      "viewingId": "786823543",
+      "authorUsername": "Dybs2137",
+      "authorDisplayName": "Dybs2137",
+      "rating": 4,
+      "bodyHtml": "<p>This is why Im nice to chatGPT</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 26364,
+      "commentCount": 50
+    },
+    {
+      "rank": 8,
+      "viewingId": "791824916",
+      "authorUsername": "aarnwlsn",
+      "authorDisplayName": "aaron",
+      "rating": 4,
+      "bodyHtml": "<p>robot sophie thatcher i would never treat you that way</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 23314,
+      "commentCount": 30
+    },
+    {
+      "rank": 9,
+      "viewingId": "786309609",
+      "authorUsername": "liahansenn",
+      "authorDisplayName": "lia",
+      "rating": 3.5,
+      "bodyHtml": "<p>of course his name is josh</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 22235,
+      "commentCount": 76
+    },
+    {
+      "rank": 10,
+      "viewingId": "792071381",
+      "authorUsername": "cobbb",
+      "authorDisplayName": "cob",
+      "rating": 5,
+      "bodyHtml": "<p>a very welcome addition to the good for her cinematic universe</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 20340,
+      "commentCount": 18
+    },
+    {
+      "rank": 11,
+      "viewingId": "791796555",
+      "authorUsername": "ttotoro",
+      "authorDisplayName": "-ˏˋ mak ˊˎ-",
+      "rating": 3,
+      "bodyHtml": "<p>sorry for liking movies where women get blood all over them. im a feminist</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 19359,
+      "commentCount": 25
+    },
+    {
+      "rank": 12,
+      "viewingId": "794521628",
+      "authorUsername": "amanistar",
+      "authorDisplayName": "amanistar",
+      "rating": 3,
+      "bodyHtml": "<p>imagine your robot girlfriend clocking you saying you have a below average size penis</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 15244,
+      "commentCount": 15
+    }
+  ]
+}

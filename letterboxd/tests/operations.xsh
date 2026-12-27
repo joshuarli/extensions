@@ -1,3 +1,4 @@
+use model
 use operations
 
 test release_index_urls_tie_pages_to_one_scan_token {
@@ -90,4 +91,19 @@ test scan_tokens_are_unique_uuid_shaped_tokens {
   let second = operations.new_scan_token()?
   assert first != second
   assert rx"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$".matches(first), first
+}
+
+test release_index_completeness_rejects_empty_and_truncated_nonfinal_pages {
+  let short = model.ReleaseIndexPage(entries: [model.ReleaseIndexEntry(href: "https://letterboxd.com/film/example/", position: 1)], hasNext: true)
+  assert "returned 1 films instead of 72 before the final page" in (match operations.assert_complete_release_index_page(short, 7) {
+    Ok(_) => { fail "expected truncated rejection" }
+    Err(error) => error.message
+  })
+  let empty = model.ReleaseIndexPage(entries: [], hasNext: false)
+  assert "page 3 returned no films" in (match operations.assert_complete_release_index_page(empty, 3) {
+    Ok(_) => { fail "expected empty rejection" }
+    Err(error) => error.message
+  })
+  let final = model.ReleaseIndexPage(entries: [model.ReleaseIndexEntry(href: "https://letterboxd.com/film/example/", position: 1)], hasNext: false)
+  assert operations.assert_complete_release_index_page(final, 2)? == ()
 }

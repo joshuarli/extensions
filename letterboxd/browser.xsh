@@ -1,43 +1,11 @@
 ##! Letterboxd requests through one Shadowdriver tab.
 
 use control
-use model
 
 ## An open hidden tab on the Letterboxd origin.
-export type Tab = {run_: control.Run, handle: ProcessHandle}
-
-## One loaded page snapshot.
-export type PageContent = {url: Str, title: Str, html: Str, status: Int}
+export type Tab = {run_: control.Run, handle: ProcessHandle, origin: Str}
 
 const LINE = 40 * 1024 * 1024
-const PAGE_JS = r"""() => ({url: location.href, title: document.title, html: document.documentElement ? document.documentElement.outerHTML : "", status: (performance.getEntriesByType("navigation")[0] || {}).responseStatus || 0})"""
-const FETCH_JS = r"""
-async () => {
-  const input = INPUT
-  const controllers = input.urls.map(() => new AbortController())
-  const tasks = input.urls.map(async (target, index) => {
-    const controller = controllers[index]
-    const timer = setTimeout(() => controller.abort(new DOMException("Letterboxd fetch timed out.", "TimeoutError")), input.timeout_ms)
-    try {
-      const response = await fetch(target, { credentials: "include", signal: controller.signal })
-      return {
-        status: response.status,
-        url: response.url,
-        cfMitigated: response.headers.get("cf-mitigated"),
-        text: await response.text(),
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-  })
-  try {
-    return await Promise.all(tasks)
-  } catch (error) {
-    for (const controller of controllers) controller.abort(error)
-    await Promise.allSettled(tasks)
-    throw error
-  }
-}"""
 
 ## The shadowdriver-tab executable path.
 export proc driver() -> Result[Path, Error] {
@@ -122,10 +90,10 @@ export proc open(run_: control.Run, driver_path: Path, control_url: Str, origin:
       Err(error) => fail f"The browser driver did not start: {error.message}" if time.now() > deadline
     }
   }
-  Ok(Tab(run_:, handle:))
+  Ok(Tab(run_:, handle:, origin:))
 }
 
-## Navigate the tab to a URL and return the final URL.
+## Navigate the hidden tab to an origin URL and return the final URL.
 export proc navigate(tab: Tab, url: Str, timeout_ms: Int) -> Result[Str, Error] {
   let found = call(tab.run_, tab.handle, {op: "navigate", url}, timeout_ms + 5000)?
   Ok(found.require(Str) ?? "")
@@ -136,21 +104,14 @@ export proc evaluate(tab: Tab, function_code: Str, timeout_ms: Int) -> Result[An
   call(tab.run_, tab.handle, {op: "evaluate", function: function_code}, timeout_ms + 5000)
 }
 
-## Read the current page snapshot.
-export proc page_content(tab: Tab) -> Result[PageContent, Error] {
-  let found = evaluate(tab, PAGE_JS, 10000)?
-  found.require(PageContent)
+## Open an origin page in a visible tab in front of the user.
+export proc show(tab: Tab, url: Str, timeout_ms: Int = 30000) -> Result[Unit, Error] {
+  let _ = call(tab.run_, tab.handle, {op: "show", url}, timeout_ms)?
+  Ok(())
 }
 
-## The JavaScript function that fetches a batch of Letterboxd URLs in the tab.
-export pure fetch_function(urls: List[Str], timeout_ms: Int) -> Result[Str, Error] {
-  let input = json.encode({urls: urls, timeout_ms: timeout_ms})?
-  Ok(FETCH_JS.replace("INPUT", with: input))
-}
-
-## Fetch a batch of URLs in the tab with the browser's cookies.
-export proc fetch_texts(tab: Tab, urls: List[Str], timeout_ms: Int) -> Result[List[model.FetchedText], Error] {
-  let function_code = fetch_function(urls, timeout_ms)?
-  let found = evaluate(tab, function_code, timeout_ms)?
-  found.require(List[model.FetchedText])
+## Close the visible page opened by show, if any.
+export proc hide(tab: Tab) -> Result[Unit, Error] {
+  let _ = call(tab.run_, tab.handle, {op: "hide"}, 5000)?
+  Ok(())
 }

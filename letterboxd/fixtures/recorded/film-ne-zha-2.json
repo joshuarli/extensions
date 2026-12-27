@@ -1,0 +1,1041 @@
+{
+  "capturedAt": "2026-01-01T00:00:00.000Z",
+  "ids": {
+    "letterboxd": 882745,
+    "slug": "ne-zha-2",
+    "imdb": "tt34956443",
+    "tmdb": 980477,
+    "tmdbType": "movie"
+  },
+  "title": "Ne Zha 2",
+  "originalTitle": "哪吒之魔童闹海",
+  "year": 2025,
+  "tagline": "Witness a hero reborn.",
+  "synopsis": "After a catastrophic event leaves their bodies destroyed, Ne Zha and Ao Bing are granted a fragile second chance at life. As tensions rise between the dragon clans and celestial forces, the two must undergo a series of perilous trials that will test their bond, challenge their identities, and decide the fate of both mortals and immortals.",
+  "runtimeMinutes": 144,
+  "releaseDate": "2025-01-29",
+  "genres": [
+    "Action",
+    "Fantasy",
+    "Adventure",
+    "Animation"
+  ],
+  "themes": [],
+  "studios": [
+    "Chengdu Coco Cartoon",
+    "Beijing Enlight Pictures",
+    "Beijing Enlight Media",
+    "Chengdu Zizai Jingjie Culture Media",
+    "Beijing Coloroom Technology"
+  ],
+  "countries": [
+    "China"
+  ],
+  "primaryLanguage": "Chinese",
+  "spokenLanguages": [],
+  "alternativeTitles": [
+    "哪吒2之魔童闹海",
+    "Na Tra: Ma Đồng Náo Hải",
+    "哪吒2",
+    "Nézhā zhī Mótóng nào hǎi",
+    "Nézhā èr",
+    "Nezha: The demon child churns the sea",
+    "哪吒贰之魔童闹海",
+    "哪吒之魔童鬧海",
+    "ناچا٢",
+    "נה ז'א 2",
+    "Ne Zha II",
+    "نژا 2",
+    "Né Zhā zhī Mó tóng nào hǎi",
+    "나타 2",
+    "나타지마동요해",
+    "ណាចា ២",
+    "Ne Zha Zhi Mo Tong Nao Hai",
+    "Ne Zha 2: O Renascer da Alma",
+    "Нэчжа побеждает Царя драконов",
+    "Na Tra 2: Ma Đồng Náo Hải",
+    "Ne Zha 2: El Renacer del Alma",
+    "นาจา 2",
+    "Нечжа 2",
+    "Ne Zha 2: W krainie potworów",
+    "Ne Zha - L'ascesa del guerriero di fuoco",
+    "نژا ۲",
+    "너자 2",
+    "ナタ 魔童の大暴れ",
+    "ناچا ٢",
+    "Не Жа 2",
+    "ნე ჯა ამარცხებს დრაკონების მეფეს",
+    "Неза 2",
+    "Ne Zha 2: The Demon Boy Churns the Sea"
+  ],
+  "cast": [
+    {
+      "name": "Lu Yanting",
+      "url": "https://letterboxd.com/actor/lu-yanting/",
+      "character": "Young Nezha (voice)"
+    },
+    {
+      "name": "Joseph",
+      "url": "https://letterboxd.com/actor/joseph-1/",
+      "character": "Youth Nezha / Jie Jie Shou Left (voice)"
+    },
+    {
+      "name": "Han Mo",
+      "url": "https://letterboxd.com/actor/han-mo-2/",
+      "character": "Ao Bing (voice)"
+    },
+    {
+      "name": "Chen Hao",
+      "url": "https://letterboxd.com/actor/chen-hao-4/",
+      "character": "Li Jing (voice)"
+    },
+    {
+      "name": "Lu Qi",
+      "url": "https://letterboxd.com/actor/lu-qi-2/",
+      "character": "Mrs. Yin (voice)"
+    },
+    {
+      "name": "Zhang Jiaming",
+      "url": "https://letterboxd.com/actor/zhang-jiaming/",
+      "character": "Taiyi Zhenren (voice)"
+    },
+    {
+      "name": "Yang Wei",
+      "url": "https://letterboxd.com/actor/yang-wei-1/",
+      "character": "Shen Gongbao (voice)"
+    },
+    {
+      "name": "Wang Deshun",
+      "url": "https://letterboxd.com/actor/wang-deshun/",
+      "character": "Wu Liang Xian Weng (voice)"
+    },
+    {
+      "name": "Yu Chen",
+      "url": "https://letterboxd.com/actor/yu-chen/",
+      "character": "Longwang of the East Sea Ao Guang / Seller (voice)"
+    },
+    {
+      "name": "Li Nan",
+      "url": "https://letterboxd.com/actor/li-nan-4/",
+      "character": "Longwang of the East Sea (voice)"
+    },
+    {
+      "name": "Zhou Yongxi",
+      "url": "https://letterboxd.com/actor/zhou-yongxi/",
+      "character": "Xi Hai Long Wang Ao Run (voice)"
+    },
+    {
+      "name": "Yuze Han",
+      "url": "https://letterboxd.com/actor/yuze-han/",
+      "character": "Ao Shun, Beihai Longwang / Marmot / Muzha (voice)"
+    },
+    {
+      "name": "Nan Yu",
+      "url": "https://letterboxd.com/actor/nan-yu/",
+      "character": "Nan Hai Long Wang Ao Qin (voice)"
+    },
+    {
+      "name": "Zhang Yunqi",
+      "url": "https://letterboxd.com/actor/zhang-yunqi/",
+      "character": "Deer Child (voice)"
+    },
+    {
+      "name": "Xingliner",
+      "url": "https://letterboxd.com/actor/xingliner/",
+      "character": "Crane Child (voice)"
+    },
+    {
+      "name": "Wang Zhixing",
+      "url": "https://letterboxd.com/actor/wang-zhixing/",
+      "character": "Shen Xiaobao (voice)"
+    },
+    {
+      "name": "Zhang Ji",
+      "url": "https://letterboxd.com/actor/zhang-ji-2/",
+      "character": "Shen Zhengdao (voice)"
+    },
+    {
+      "name": "Liang Sheng",
+      "url": "https://letterboxd.com/actor/liang-sheng/",
+      "character": "Mouse / Dao Xing Xian Zun (voice)"
+    },
+    {
+      "name": "Huan Ting",
+      "url": "https://letterboxd.com/actor/huan-ting/",
+      "character": "Mirror / Ci Hang Dao Ren (voice)"
+    },
+    {
+      "name": "Ling Qi",
+      "url": "https://letterboxd.com/actor/ling-qi/",
+      "character": "Jie Jie Shou Right / Huanglong Zhenren (voice)"
+    },
+    {
+      "name": "Gong Geer",
+      "url": "https://letterboxd.com/actor/gong-geer/",
+      "character": "Fish Monster / Uncle Picking Lotus Roots / Aunt Picking Lotus Roots (voice)"
+    },
+    {
+      "name": "Chen Houlin",
+      "url": "https://letterboxd.com/actor/chen-houlin/",
+      "character": "Shark Monster / Qingxu Daode Zhenjun (voice)"
+    },
+    {
+      "name": "Xiao Wei",
+      "url": "https://letterboxd.com/actor/xiao-wei-4/",
+      "character": "Shiji Niangniang (voice)"
+    },
+    {
+      "name": "Jiao Zi",
+      "url": "https://letterboxd.com/actor/jiao-zi/",
+      "character": "Rat Boss (voice)"
+    }
+  ],
+  "crew": [
+    {
+      "role": "Director",
+      "people": [
+        {
+          "name": "Jiao Zi",
+          "url": "https://letterboxd.com/director/jiao-zi/"
+        }
+      ]
+    },
+    {
+      "role": "Producers",
+      "people": [
+        {
+          "name": "Liu Wenzhang",
+          "url": "https://letterboxd.com/producer/liu-wenzhang/"
+        },
+        {
+          "name": "Wang Jing",
+          "url": "https://letterboxd.com/producer/wang-jing-13/"
+        }
+      ]
+    },
+    {
+      "role": "Writer",
+      "people": [
+        {
+          "name": "Jiao Zi",
+          "url": "https://letterboxd.com/writer/jiao-zi/"
+        }
+      ]
+    },
+    {
+      "role": "Original Writer",
+      "people": [
+        {
+          "name": "Xu Zhonglin",
+          "url": "https://letterboxd.com/original-writer/xu-zhonglin/"
+        }
+      ]
+    },
+    {
+      "role": "Story",
+      "people": [
+        {
+          "name": "Jiao Zi",
+          "url": "https://letterboxd.com/story/jiao-zi/"
+        },
+        {
+          "name": "Wang Jing",
+          "url": "https://letterboxd.com/story/wang-jing-13/"
+        }
+      ]
+    },
+    {
+      "role": "Executive Producer",
+      "people": [
+        {
+          "name": "Chen Zhe",
+          "url": "https://letterboxd.com/executive-producer/contributor:2805168/"
+        }
+      ]
+    },
+    {
+      "role": "Visual Effects",
+      "people": [
+        {
+          "name": "Jung Sung-jin",
+          "url": "https://letterboxd.com/visual-effects/jung-sung-jin/"
+        }
+      ]
+    },
+    {
+      "role": "Composers",
+      "people": [
+        {
+          "name": "Roc Chen",
+          "url": "https://letterboxd.com/composer/roc-chen/"
+        },
+        {
+          "name": "Wan Pin-Chu",
+          "url": "https://letterboxd.com/composer/wan-pin-chu/"
+        },
+        {
+          "name": "Rui Yang",
+          "url": "https://letterboxd.com/composer/rui-yang/"
+        }
+      ]
+    }
+  ],
+  "releases": [
+    {
+      "date": "2025-02-18",
+      "type": "Premiere",
+      "countries": [
+        {
+          "name": "Hong Kong",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-19",
+      "type": "Premiere",
+      "countries": [
+        {
+          "name": "Macao",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-10-31",
+      "type": "Premiere",
+      "countries": [
+        {
+          "name": "Italy",
+          "certification": null,
+          "note": "Lucca Comics & Games"
+        }
+      ]
+    },
+    {
+      "date": "2026-04-25",
+      "type": "Premiere",
+      "countries": [
+        {
+          "name": "China",
+          "certification": null,
+          "note": "Beijing International Film Festival"
+        }
+      ]
+    },
+    {
+      "date": "2025-02-12",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Canada",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "NR",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-14",
+      "type": "Theatrical limited",
+      "countries": [
+        {
+          "name": "Ireland",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Japan",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "UK",
+          "certification": "12A",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-01-29",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "China",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-13",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Australia",
+          "certification": "M",
+          "note": null
+        },
+        {
+          "name": "Fiji",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "New Zealand",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Papua New Guinea",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-14",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Canada",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "NR",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-02-22",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Hong Kong",
+          "certification": "I",
+          "note": null
+        },
+        {
+          "name": "Macao",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-06",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Singapore",
+          "certification": "PG13",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-12",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Philippines",
+          "certification": "PG",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-13",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Malaysia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Thailand",
+          "certification": "13",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-21",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Indonesia",
+          "certification": "SU",
+          "note": null
+        },
+        {
+          "name": "Ireland",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "UK",
+          "certification": "12A",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-25",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Netherlands",
+          "certification": "9",
+          "note": null
+        },
+        {
+          "name": "Cambodia",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-26",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Belgium",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-03-27",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Germany",
+          "certification": "12",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-01",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Vietnam",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-04",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Japan",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-23",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "France",
+          "certification": "TP",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-04-25",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "India",
+          "certification": "U/A 16+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-05-29",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Russia",
+          "certification": "6+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-06-20",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Spain",
+          "certification": "12",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-06-26",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Saudi Arabia",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-21",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Puerto Rico",
+          "certification": "NR",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-22",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Canada",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "PG-13",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-29",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Poland",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-09-25",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Colombia",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Venezuela",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Brazil",
+          "certification": "14",
+          "note": null
+        },
+        {
+          "name": "Peru",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Mexico",
+          "certification": "B",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-10-02",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Dominican Republic",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Chile",
+          "certification": "TE+7",
+          "note": null
+        },
+        {
+          "name": "Guatemala",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Argentina",
+          "certification": "ATP",
+          "note": null
+        },
+        {
+          "name": "Greece",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-11-06",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "Italy",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-02-25",
+      "type": "Theatrical",
+      "countries": [
+        {
+          "name": "South Korea",
+          "certification": "12",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-08-02",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "China",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-09-16",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "American Samoa",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Guam",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Puerto Rico",
+          "certification": "PG-13",
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "PG-13",
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "PG-13",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-10-01",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Philippines",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Indonesia",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-10-31",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Indonesia",
+          "certification": "13+",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-12-11",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Brazil",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-12-19",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "American Samoa",
+          "certification": null,
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2025-12-20",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "Guam",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Northern Mariana Islands",
+          "certification": null,
+          "note": null
+        },
+        {
+          "name": "Puerto Rico",
+          "certification": "PG-13",
+          "note": null
+        },
+        {
+          "name": "USA",
+          "certification": "PG-13",
+          "note": null
+        },
+        {
+          "name": "US Virgin Islands",
+          "certification": "PG-13",
+          "note": null
+        }
+      ]
+    },
+    {
+      "date": "2026-02-20",
+      "type": "Digital",
+      "countries": [
+        {
+          "name": "India",
+          "certification": "U/A 13+",
+          "note": null
+        }
+      ]
+    }
+  ],
+  "artwork": {
+    "posterUrl": "https://a.ltrbxd.com/resized/film-poster/8/8/2/7/4/5/882745-ne-zha-2-0-600-0-900-crop.jpg?v=b4dc6ec8f9",
+    "backdropUrl": "https://a.ltrbxd.com/resized/sm/upload/3o/bi/cy/zj/ne%20zha-1200-1200-675-675-crop-000000.jpg?v=5119605b72"
+  },
+  "ratings": {
+    "value": 4.13,
+    "count": 95616,
+    "reviewCount": 38884,
+    "distribution": [
+      282,
+      436,
+      403,
+      1446,
+      2015,
+      7352,
+      12298,
+      27102,
+      19271,
+      25011
+    ]
+  },
+  "statistics": {
+    "watched": 110822,
+    "listed": 33759,
+    "liked": 43349
+  },
+  "popularReviews": [
+    {
+      "rank": 1,
+      "viewingId": "808839684",
+      "authorUsername": "jessicAI",
+      "authorDisplayName": "jessicAI",
+      "rating": 5,
+      "bodyHtml": "<p>why is America making red hulk and China is making anti racism pro gay anti institution revolutionary movie</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 6170,
+      "commentCount": 94
+    },
+    {
+      "rank": 2,
+      "viewingId": "817359031",
+      "authorUsername": "Schaffrillas",
+      "authorDisplayName": "James (Schaffrillas)",
+      "rating": 4.5,
+      "bodyHtml": "<p>Holy fucking shit</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 3812,
+      "commentCount": 0
+    },
+    {
+      "rank": 3,
+      "viewingId": "810028797",
+      "authorUsername": "eunn1e",
+      "authorDisplayName": "eunn1e",
+      "rating": 4,
+      "bodyHtml": "<p>if censorship didnt exist they wouldve kissed</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 3728,
+      "commentCount": 36
+    },
+    {
+      "rank": 4,
+      "viewingId": "809638493",
+      "authorUsername": "genegin",
+      "authorDisplayName": "genegin",
+      "rating": 5,
+      "bodyHtml": "<p>ao bing was it casual when your father told you to follow your heart and you chose to be with nezha</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 2623,
+      "commentCount": 4
+    },
+    {
+      "rank": 5,
+      "viewingId": "808952418",
+      "authorUsername": "kxlly16",
+      "authorDisplayName": "kxlly16",
+      "rating": 3.5,
+      "bodyHtml": "<p>How do I say peak in mandarin</p>",
+      "language": null,
+      "containsSpoilers": false,
+      "likeCount": 1608,
+      "commentCount": 12
+    },
+    {
+      "rank": 6,
+      "viewingId": "797749800",
+      "authorUsername": "robpattycakes",
+      "authorDisplayName": "Christine",
+      "rating": 4,
+      "bodyHtml": "<p>the last 5 minutes were gay as hell amazing work</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 1499,
+      "commentCount": 3
+    },
+    {
+      "rank": 7,
+      "viewingId": "810026454",
+      "authorUsername": "csae",
+      "authorDisplayName": "choe c hang",
+      "rating": 3.5,
+      "bodyHtml": "<p>Never trust a big headed bitch</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 1496,
+      "commentCount": 1
+    },
+    {
+      "rank": 8,
+      "viewingId": "810476685",
+      "authorUsername": "AClockworkCody",
+      "authorDisplayName": "AClockworkCody",
+      "rating": 5,
+      "bodyHtml": "<p>This will easily go down as one of the greatest animated movies of all time. Those battle sequences, AMAZING!!</p><p><br>I went into this completely blind as the hype had me extremely curious. At 10am on a Saturday morning, I made my way to my local AMC theaters and I came out a new man. No, like literally, this film warped my perception on what an animated film is supposed to be.&#160;</p><p>First, let’s just talk about the cinematic. My god was this beautifully looking. Not only was there an insane amount of battle sequences that just looking flawless, but the background pieces as well as the character designs all looking beautiful.&#160;</p><p>The pacing and story itself should be put on a pedestal as well. Yes you did feel the 2 and a half hour runtime in some parts, but the way this was shot had me entertained even in the slower dialogue scenes.</p><p>I’m just perplexed that I’m not seeing more people talk about this movie. The hype with the box office records as well as the insane amount of support this film has is soooo warranted. I’m so glad my curiosity drove me to the theaters today as it’s an experience I’ll never forget.</p><p><br><a href=\"https://boxd.it/DrFVy\" rel=\"nofollow\">{2025 Movies Ranked}</a></p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 1037,
+      "commentCount": 13
+    },
+    {
+      "rank": 9,
+      "viewingId": "817366368",
+      "authorUsername": "FlatEscargots",
+      "authorDisplayName": "Jessica Wessica",
+      "rating": 4,
+      "bodyHtml": "<p>I can’t believe they yassified my boy</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 1010,
+      "commentCount": 4
+    },
+    {
+      "rank": 10,
+      "viewingId": "808919033",
+      "authorUsername": "BaitZaDust",
+      "authorDisplayName": "BaitZaDust",
+      "rating": 5,
+      "bodyHtml": "<p>The west has fallen, it’s never been more over for Disney and Pixar.</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 961,
+      "commentCount": 1
+    },
+    {
+      "rank": 11,
+      "viewingId": "808862013",
+      "authorUsername": "TheBeardedOne",
+      "authorDisplayName": "Shane Hansaruk",
+      "rating": 5,
+      "bodyHtml": "<p>We should attack and dethrone God</p>",
+      "language": "en",
+      "containsSpoilers": false,
+      "likeCount": 963,
+      "commentCount": 4
+    },
+    {
+      "rank": 12,
+      "viewingId": "813918508",
+      "authorUsername": "reality_awaits",
+      "authorDisplayName": "Anna",
+      "rating": 4,
+      "bodyHtml": "<p>should’ve known the guy with the piss kink was gonna be the villain</p>",
+      "language": "en",
+      "containsSpoilers": true,
+      "likeCount": 964,
+      "commentCount": 0
+    }
+  ]
+}
