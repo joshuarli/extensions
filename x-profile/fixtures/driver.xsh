@@ -2,7 +2,8 @@
 #
 # Its first argument is "-", and the first line of input names a directory. OPERATION/KEY.json is a response body, where KEY is "first", a post
 # id, a cursor of lower-case letters, or the SHA-256 of any other cursor. OPERATION/KEY.faults holds one word per line; each request spends one line
-# before the body is served. viewer holds the signed-in account and requests logs every request.
+# before the body is served. viewer holds the signed-in account and requests logs every request
+# and searches the time of each answered search.
 
 const SITE = "https://x.com/"
 
@@ -85,7 +86,11 @@ cli main(control: Str, origin: Str) {
       let found = answer(dir, operation, key)?
       let query = place.split("q=")[-1].split("&")[0]
       let url = f"{SITE}i/api/graphql/id/{operation}?variables=%7B%22rawQuery%22%3A%22{query}%22%7D"
-      if search { page += 1 }
+      if search {
+        page += 1
+        let times = fs.open_file(dir / "searches", create: true)?
+        times.write_at(times.size()?, f"{time.now()}\n")
+      }
       say({url, status: found.status, headers: {"x-rate-limit-remaining": "40"}, body: found.body})
     } else if "graphql" in text {
       let input = rx"viewer\} = (\{.*\})".captures(text)

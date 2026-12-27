@@ -50,7 +50,7 @@ Options:
   --no-context           skip posts that archived replies answer
   --history MONTHS       also search X for posts its feeds left out, newest month
                          first: all, YYYY-MM or YYYY-MM..YYYY-MM. Finished months
-                         are not searched again. X allows about 200 searches an hour
+                         are not searched again. Each search waits a minute
   --no-render            skip archive.html
   --offline              render from saved files only; --export-only implies it
   --max-media-size SIZE  largest file to save, in bytes or with a K, M or G suffix

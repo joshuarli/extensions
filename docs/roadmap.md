@@ -156,8 +156,9 @@ is one step of the Node build, which runs in CI without XSH.
 **Paused 2026-12-26 by the owner. Make no live request to X from any tool here until
 the owner supplies a test account.** Month-by-month searches on the owner's own
 account were followed by X's bot check and an account block. Offline work on
-saved responses is fine. When it resumes, use only the test account, first add a
-search pace well below X's published limit, then:
+saved responses is fine, and the owner approved it on December 27. The archiver now waits
+at least a minute before each search. When live work resumes, use only the test
+account:
 
 1. Search 2008-05 to 2022-02, and 2023-01 and 2023-02, which X left unfinished.
 2. Retry the two failed reply lookups, download media, export and check in Chromium.

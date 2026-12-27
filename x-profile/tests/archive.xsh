@@ -21,9 +21,9 @@ proc bench(ctx: TestContext, media = "http://127.0.0.1:9") -> Result[Bench, Erro
   Bench(dir:, home:, xsh:, scenario:, out: dir / "out")
 }
 
-pure command(b: Bench, words: List[Str]) -> Command {
+pure command(b: Bench, words: List[Str], script = "fast") -> Command {
   let env = {XSH_MODULE_PATH: b.home.display(), X_ARCHIVE_SHADOWDRIVER: (b.dir / "driver").display()}
-  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), @words, "--out", b.out.display(), "--offline"]
+  let argv = [b.xsh.display(), (b.home / f"fixtures/{script}.xsh").display(), @words, "--out", b.out.display(), "--offline"]
   process.command_argv(b.xsh, argv, env:)
 }
 
@@ -114,6 +114,20 @@ test a_searched_month_adds_posts_the_feeds_left_out { |ctx|
   let _ = requests(b)?
   assert save(b, ["--history", "2021-11"])?.code == 0
   assert [line for line in requests(b)? if line.starts_with("SearchTimeline")] == []
+}
+
+# paced.xsh runs every wait at one percent, so a minute is 600 ms.
+test searches_are_a_minute_apart_within_and_between_months { |ctx|
+  let b = bench(ctx)?
+  let searches = b.scenario / "SearchTimeline"
+  (searches / "2021-10-01-1.json").write((searches / "2021-11-01-2.json").read_text()?)
+  let words = ["ada", "--cdp-url", b.scenario.display(), "--history", "2021-10..2021-11", "--collect-only"]
+  let got = process.capture(command(b, words, script: "paced"))?
+  assert got.status.exit_code()? == 0, got.stderr.decode_lossy()
+  let times = [line.parse_int()? for line in (b.scenario / "searches").read_lines()?]
+  assert times.len() == 3
+  assert times[1] - times[0] >= 600, "between pages"
+  assert times[2] - times[1] >= 600, "between months"
 }
 
 proc reply(connection: TcpConnection, files: Map[Str]) -> Result[Str, Error] {

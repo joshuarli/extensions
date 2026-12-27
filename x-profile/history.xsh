@@ -8,6 +8,8 @@ use store
 const VISITS = 4
 const SCROLLS = 3
 const WAIT_MS = 15000
+# X allows about 200 searches an hour, but reading near that rate was followed by its bot check.
+const GAP_MS = 60000
 
 ## Months to search, as year * 12 + month - 1. to is included.
 export type Span = {from: Int, to: Int}
@@ -34,6 +36,7 @@ export pure span(text: Str) -> Span? {
 # Scrolling makes the page ask for the next results with its own signed request.
 proc read(tab: browser.Tab, archive: store.Store, handle: Str, since: Str, until_: Str) -> Result[Month, Error] {
   let query = f"from:{handle} since:{since} until:{until_}"
+  control.pause(tab.run_, GAP_MS)
   browser.visit(tab, f"search?q={query.replace(" ", with: "%20").replace(":", with: "%3A")}&src=typed_query&f=live")
   var out = Month(since:, until_:, pages: 0, matches: 0, added: 0, ended: false)
   var quiet = 0
@@ -56,7 +59,7 @@ proc read(tab: browser.Tab, archive: store.Store, handle: Str, since: Str, until
       out.ended = true
       return out
     }
-    browser.rest(tab, reply, 2500)
+    browser.rest(tab, reply, GAP_MS)
     browser.scroll(tab)
   }
   out
@@ -71,7 +74,6 @@ proc period(tab: browser.Tab, archive: store.Store, handle: Str, since: Str, unt
         best = found
         best.added = added
         return best if found.ended
-        control.pause(tab.run_, 5000)
       }
       Err(e) => {
         var wait_ms = 15000 * (attempt + 1)

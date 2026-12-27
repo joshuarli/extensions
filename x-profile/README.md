@@ -39,7 +39,9 @@ not publish it.
 - **History.** X's feeds leave out some old posts. `--history 2021-11`,
   `--history 2021-01..2021-12` or `--history all` also searches month by month
   and adds what the feeds did not list. A month that ended is not searched again,
-  except the current one. X allows about 200 searches an hour.
+  except the current one. The run waits at least a minute before each search, because X
+  showed its bot check to an account that searched faster. A long span takes several runs: each
+  run stops after six hours, and the same command continues.
 - **Limits.** The run waits when X's quota is spent, retries passing errors, and
   stops if the browser signs out, changes account or meets X's bot check. An answer
   that arrives after an account change is discarded.
