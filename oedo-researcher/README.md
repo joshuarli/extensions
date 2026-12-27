@@ -140,6 +140,11 @@ request policy, used by both the archiver and this researcher.
   `SIGINT`.
 - Profile query variables preserve their top-level key order; nested objects in
   captured query variables are encoded with sorted keys.
+- `--max-media-size` values beyond a signed 64-bit integer are rejected with the
+  usage error instead of becoming a JavaScript float.
+- Profile website URLs are normalized for ordinary `http(s)` URLs; exotic WHATWG
+  normalizations (IDN hosts, default ports, dot-segment paths) are not
+  reproduced.
 
 Commands, flags, defaults, help text, exit statuses, file names and formats,
 JSONL records, `state.json`, `job.json`, and rendered pages and Markdown match
