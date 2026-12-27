@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs the Instagram archiver with the XSH runtime pinned beside it.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -n "${INSTAGRAM_XSH:-}" ]; then
+    exec "$INSTAGRAM_XSH" "$here/main.xsh" -- "$@"
+fi
+case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    Linux-aarch64) target=aarch64-unknown-linux-musl ;;
+    Linux-x86_64) target=x86_64-unknown-linux-musl ;;
+    *) printf 'instagram: no XSH runtime for this system. Set INSTAGRAM_XSH to an xsh binary.\n' >&2; exit 1 ;;
+esac
+runner=$HOME/usr/bootstrap/xsh-run
+if [ ! -f "$runner" ]; then
+    printf 'instagram: %s is missing. Set INSTAGRAM_XSH to an xsh binary.\n' "$runner" >&2
+    exit 1
+fi
+exec sh "$runner" "$target" "$here/xsh-runtime.lock" "$here/main.xsh" -- "$@"
