@@ -25,7 +25,7 @@ ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
 | --- | --- | --- |
 | [`dl chatgpt`](chatgpt-archive-cli/README.md) | Archive ChatGPT conversations | `$DL_ROOT/chatgpt` |
 | [`dl ig`](instagram-archive-cli/README.md) | Archive Instagram posts, reels, and saved collections | `$DL_ROOT/ig` |
-| [`dl letterboxd`](letterboxd-archive-cli/README.md) | Archive public Letterboxd film metadata | `$DL_ROOT/letterboxd` |
+| [`dl letterboxd`](letterboxd/README.md) | Archive public Letterboxd film metadata | `$DL_ROOT/letterboxd` |
 | [`dl oedo`](oedo-researcher/README.md) | Research Oedo Antique Market photos and vendors | `$DL_ROOT/oedo-researcher` |
 | [`dl onefile`](onefile-cli/README.md) | Save pages as self-extracting HTML archives | `$DL_ROOT/onefile` |
 | [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and [profiles](x-profile/README.md) | `$DL_ROOT/x` |

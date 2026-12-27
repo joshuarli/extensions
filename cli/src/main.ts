@@ -2,7 +2,7 @@ import { main as appleNotesMain } from "../../apple-notes-cli/src/main.ts";
 import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
 import { main as hnMain } from "../../hackernews-archive-cli/src/main.ts";
 import { main as instagramMain } from "../../instagram-archive-cli/src/main.ts";
-import { main as letterboxdMain } from "../../letterboxd-archive-cli/src/main.ts";
+import { main as letterboxdMain } from "./letterboxd.ts";
 import { main as oedoMain } from "../../oedo-researcher/src/cli.ts";
 import { main as onefileMain } from "../../onefile-cli/src/main.ts";
 import { main as xMain } from "./x.ts";

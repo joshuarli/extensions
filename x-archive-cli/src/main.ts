@@ -2,6 +2,7 @@ import { createInterruptController, dieBySignal, UsageError, type InterruptContr
 import { parseArgs, USAGE, type ParsedArgs } from "./args.ts";
 import { resolveBackend } from "./backend.ts";
 import { readBrowserSession } from "./deps.ts";
+import { exitAs } from "../../lib/xsh-tool.ts";
 import { archiveProfiles } from "./profile.ts";
 import { downloadSocialLists } from "./social.ts";
 import { downloadSelf, printSummary } from "./run.ts";
@@ -77,11 +78,7 @@ async function download(args: ParsedArgs): Promise<number> {
     const following = targets.indexOf("self", next);
     const end = following < 0 ? targets.length : following;
     const status = await archiveProfiles([...targets.slice(next, end), ...args.profileOptions]);
-    if (typeof status === "string") {
-      process.kill(process.pid, status);
-      return new Promise<never>(() => {});
-    }
-    if (status !== 0) return status;
+    if (status !== 0) return exitAs(status);
     next = end;
   }
   if (failures.length === 0) return 0;

@@ -18,7 +18,7 @@ export type Limits = {
   launch_timeout_ms: Int,
 }
 
-## Default runtime limits from the TypeScript archiver.
+## Default runtime limits.
 export const DEFAULT_LIMITS = Limits(
   write_batch: 500,
   rotation: 15000,
@@ -77,9 +77,10 @@ recent reviews, lists, watch availability, or member activity. Public pages
 need no login. Without --cdp-url the CLI starts Helium, Chromium, or Google
 Chrome with a dedicated profile in ~/.local/state/dl/browser-profiles/letterboxd
 (or $XDG_STATE_HOME/dl/...) and reuses that browser on later runs; your
-everyday browser profile is not touched. If Letterboxd requires sign-in or
-presents a Cloudflare challenge, the run stops with that reason; solve the
-challenge in the dedicated browser window and retry. With --slugs-file FILE, the
+everyday browser profile is not touched. If Letterboxd shows a Cloudflare
+check, the page opens in that browser and the run waits up to five minutes for
+you to complete it. If Letterboxd requires sign-in, the run stops with that
+reason. With --slugs-file FILE, the
 CLI fetches exactly the films listed there (one slug per line, blank lines and
 # comments ignored) and skips slugs already in the archive, instead of crawling
 a release year; use it to fill films the release index never lists.

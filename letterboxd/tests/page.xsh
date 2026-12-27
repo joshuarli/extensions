@@ -16,54 +16,6 @@ type PageRequest = {
   fetch_timeout_ms: Int,
 }
 
-const TS_SCRIPT = r"""
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
-const repo = process.env.REPO;
-const fixtures = process.env.FIXTURES;
-const parse = await import(pathToFileURL(repo + "/letterboxd-client-core/src/parse.ts").href);
-const f = (n) => readFileSync(fixtures + "/" + n, "utf8");
-const CAPTURED_AT = "2026-01-01T00:00:00.000Z";
-const expand = (slug, parsed) => {
-  if (parsed.truncatedReviews.length === 0) return parsed.film;
-  const bodies = new Map(parsed.truncatedReviews.map((review) => [
-    review.viewingId,
-    parse.parseFullReviewText(f(slug + "-review-" + review.viewingId + "-full.html")).bodyHtml,
-  ]));
-  return {
-    ...parsed.film,
-    popularReviews: parsed.film.popularReviews.map((review) => bodies.has(review.viewingId)
-      ? { ...review, bodyHtml: bodies.get(review.viewingId) }
-      : review),
-  };
-};
-const readFilm = (slug) => expand(slug, parse.parseFilmPage({
-  html: f(slug + ".html"), jsonText: f(slug + ".json"),
-  statsHtml: f(slug + ".stats.html"), histogramHtml: f(slug + ".histogram.html"),
-  capturedAt: CAPTURED_AT,
-}));
-const emptyHistogram = parse.parseFilmPage({
-  html: f("companion-2025.html"), jsonText: f("companion-2025.json"),
-  statsHtml: f("companion-2025.stats.html"), histogramHtml: f("melissa-villasenor-welpwhat-now.histogram.html"),
-  capturedAt: CAPTURED_AT,
-}).film;
-const noBody = parse.parseFilmPage({
-  html: f("companion-2025.html").replaceAll("js-review-body", "js-removed-body"),
-  jsonText: f("companion-2025.json"), statsHtml: f("companion-2025.stats.html"),
-  histogramHtml: f("companion-2025.histogram.html"), capturedAt: CAPTURED_AT,
-}).film;
-process.stdout.write(JSON.stringify({
-  expectedFilms: {
-    "companion-2025": readFilm("companion-2025"),
-    "missing-you-2025": readFilm("missing-you-2025"),
-    "ne-zha-2": readFilm("ne-zha-2"),
-    "empty-histogram": emptyHistogram,
-    "no-body": noBody,
-  },
-  index: parse.parseReleaseIndexPage(f("release-index-2025-page-1.html")),
-}));
-"""
-
 const SERVER_JS = r"""
 const http = require("node:http");
 const fs = require("node:fs");
@@ -188,18 +140,9 @@ second.listen(0, "127.0.0.1", () => {
 """
 
 proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx.file)?.parent().parent() }
-proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (home_of(ctx)?).parent() / "letterboxd-client-core/test/fixtures" }
+proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (home_of(ctx)?) / "fixtures/pages" }
 
-proc typescript_fixtures(ctx: TestContext) -> Result[Any, Error] {
-  let repo = (home_of(ctx)?).parent()
-  let fixtures = fixtures_of(ctx)?
-  var environment: Map[Bytes] = {}
-  environment = environment.set("REPO", bytes.from_text(repo.display()))
-  environment = environment.set("FIXTURES", bytes.from_text(fixtures.display()))
-  let got = process.capture(process.command_argv("node", ["node", "--input-type=module", "-e", TS_SCRIPT], env: environment))?
-  assert got.status.ok, got.stderr.decode_lossy()
-  json.decode(got.stdout.decode_lossy())
-}
+proc recorded(ctx: TestContext, name: Str) -> Result[Any, Error] { json.read((home_of(ctx)?) / "fixtures/recorded" / name)? }
 
 proc films_request(base: Str, films: List[Str]) -> PageRequest {
   PageRequest(op: "films", base:, targets: films, capturedAt: CAPTURED_AT, rate: 0, pause_ms: 0, fetch_timeout_ms: 5000)
@@ -235,10 +178,10 @@ proc same(value: Any, expected: Any, label: Str) -> Result[Unit, Error] {
   Ok(())
 }
 
-test page_js_in_real_browser_matches_typescript_and_page_rules { |ctx|
+test page_js_in_real_browser_matches_recorded_pages_and_page_rules { |ctx|
   let binary = e"SHADOWDRIVER_CHROMIUM_BINARY" ?? ""
   if binary == "" {
-    return test.skip("Set SHADOWDRIVER_CHROMIUM_BINARY to a Chromium executable to run the real shadowdriver-tab page.js differential test.")
+    return test.skip("Set SHADOWDRIVER_CHROMIUM_BINARY to a Chromium executable to run the real shadowdriver-tab page.js test.")
   }
   let binary_exists = match fp"{binary}".is_file() {
     Ok(found) => found
@@ -249,7 +192,6 @@ test page_js_in_real_browser_matches_typescript_and_page_rules { |ctx|
   }
   let dir = test.temp_dir(ctx)?
   let fixtures = fixtures_of(ctx)?
-  let expected = typescript_fixtures(ctx)?
   let port_file = dir / "port"
   let server_pid = process.spawn(process.command_argv("node", ["node", "-e", SERVER_JS, fixtures.display(), port_file.display()], detach: true))?.pid
   var chrome_pid: Int? = null
@@ -280,11 +222,11 @@ test page_js_in_real_browser_matches_typescript_and_page_rules { |ctx|
     for index in range(slugs.len()) {
       let detail = batch[index].error ?? "error"
       assert batch[index].kind == "ok", f"{slugs[index]}: {detail}"
-      same(batch[index].film, json.get(expected, ["expectedFilms", slugs[index]], null), slugs[index])?
+      same(batch[index].film, recorded(ctx, f"film-{slugs[index]}.json")?, slugs[index])?
     }
     let index_found = page.call(opened, index_request(origin, [f"{base}/fixtures/release-index-2025-page-1.html"]), 30000)?.require(List[model.IndexPageResult])?
     assert index_found.len() == 1 and index_found[0].kind == "ok"
-    same(index_found[0].page, json.get(expected, ["index"], null), "release index")?
+    same(index_found[0].page, recorded(ctx, "release-index-2025-page-1.html.json")?, "release index")?
     let faults = page.call(opened, films_request(origin, [
       "https://letterboxd.com/film/session-film/",
       "https://letterboxd.com/film/server-film/",

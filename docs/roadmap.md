@@ -116,7 +116,8 @@ or CI priority changes are implied by this campaign.
 
 Move the tools that only run in a terminal from TypeScript to XSH, with
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#campaign-retire-python)
-as their browser. The X profile archiver below is done and is the pattern. T1 is next.
+as their browser. The X profile archiver below and T1 are done and are the pattern.
+T2 is in progress.
 
 The browser extension stays in TypeScript, because Chromium runs JavaScript. So do
 the cores it shares with a CLI (X, ChatGPT, Onefile, YouTube, Tansu, Hacker News):
@@ -131,10 +132,10 @@ is one step of the Node build, which runs in CI without XSH.
 
 | Slice | Scope | State |
 | --- | --- | --- |
-| T1 | Letterboxd: `letterboxd-client-core`, `letterboxd-archive-core`, `letterboxd-archive-cli` and its `ops/` scripts, including the Python backup | Next |
-| T2 | Instagram: `instagram-client-core`, `instagram-archive-core`, `instagram-archive-cli` | After T1 |
-| T3 | Oedo: `oedo-researcher` | After T1 |
-| T4 | Apple Notes: `apple-notes-cli`. It writes notes through `tansu-core`, which stays, so first settle how much of that client the port needs | After T1 |
+| T1 | Letterboxd: [letterboxd/](../letterboxd/README.md). No live request was made; the first live run is the owner's | Done |
+| T2 | Instagram: `instagram-client-core`, `instagram-archive-core`, `instagram-archive-cli` | In progress |
+| T3 | Oedo: `oedo-researcher` | Next |
+| T4 | Apple Notes: `apple-notes-cli`. It writes notes through `tansu-core`, which stays, so first settle how much of that client the port needs | After T3 |
 
 ### Rules
 

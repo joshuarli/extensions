@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs an XSH script with the runtime pinned beside this file.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+script=$1
+shift
+if [ -n "${LETTERBOXD_XSH:-}" ]; then
+    exec "$LETTERBOXD_XSH" "$script" -- "$@"
+fi
+system=$(uname -s)
+machine=$(uname -m)
+case "$system-$machine" in
+    Darwin-arm64) target=aarch64-apple-darwin ;;
+    Linux-aarch64) target=aarch64-unknown-linux-musl ;;
+    Linux-x86_64) target=x86_64-unknown-linux-musl ;;
+    *) printf 'letterboxd: no XSH runtime for this system. Set LETTERBOXD_XSH to an xsh binary.\n' >&2; exit 1 ;;
+esac
+runner=$HOME/usr/bootstrap/xsh-run
+if [ ! -f "$runner" ]; then
+    printf 'letterboxd: %s is missing. Set LETTERBOXD_XSH to an xsh binary.\n' "$runner" >&2
+    exit 1
+fi
+exec sh "$runner" "$target" "$here/xsh-runtime.lock" "$script" -- "$@"

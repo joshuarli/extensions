@@ -5,13 +5,15 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { makeTempDir } from "../../lib/test/tmp.ts";
-import { archiveDatabasePath, openArchiveStore } from "../src/sqlite-store.ts";
+import { makeTempDir } from "../../../lib/test/tmp.ts";
+import { openFilms, saveFilms } from "./archive-writer.ts";
 import { LoopbackDrive } from "./loopback-drive.ts";
 
 const GDRIVE = process.env["GDRIVE"] ?? "gdrive";
-const installed = spawnSync(GDRIVE, ["--version"]).status === 0;
-const ops = join(import.meta.dirname, "../ops");
+// The temporary HOME hides the pinned runtime, so these tests need an explicit one.
+const installed = process.env["LETTERBOXD_XSH"] !== undefined && spawnSync(GDRIVE, ["--version"]).status === 0;
+const letterboxd = join(import.meta.dirname, "../..");
+const ops = join(letterboxd, "ops");
 const CHUNK = 8 * 1024 * 1024;
 const SNAPSHOT = /published generation=(\S+) id=(\S+) .* films=(\d+)/g;
 
@@ -21,33 +23,9 @@ interface Result {
   stderr: string;
 }
 
-const FILM = {
-  capturedAt: "2026-01-01T00:00:00.000Z",
-  ids: { letterboxd: 1, slug: "film-1", imdb: null, tmdb: null, tmdbType: null },
-  title: "Film",
-  originalTitle: null,
-  year: 2025,
-  tagline: null,
-  synopsis: randomBytes(24 * 1024).toString("base64"),
-  runtimeMinutes: 95,
-  releaseDate: "2025-01-15",
-  genres: ["Drama"],
-  themes: [],
-  studios: [],
-  countries: ["France"],
-  primaryLanguage: "French",
-  spokenLanguages: ["French"],
-  alternativeTitles: [],
-  cast: [],
-  crew: [],
-  releases: [],
-  artwork: { posterUrl: null, backdropUrl: null },
-  ratings: { value: 3.5, count: 10, reviewCount: 1, distribution: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-  statistics: { watched: 10, listed: 1, liked: 1 },
-  popularReviews: [],
-};
+const SYNOPSIS = randomBytes(24 * 1024).toString("base64");
 
-describe.skipIf(!installed)("drive snapshots through the installed gdrive", () => {
+describe.skipIf(!installed)("drive snapshots through the installed gdrive and LETTERBOXD_XSH", () => {
   let home: string;
   let live: string;
   let drive: LoopbackDrive;
@@ -58,7 +36,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
     home = makeTempDir("letterboxd-drive-");
     const archive = join(home, "letterboxd");
     mkdirSync(archive);
-    live = archiveDatabasePath(archive);
+    live = join(archive, "letterboxd.sqlite");
     drive = new LoopbackDrive();
     await drive.start();
     environment = {
@@ -94,16 +72,13 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
     run("sh", [join(ops, "drive-snapshot.sh"), ...args], extra);
 
   async function backUp(): Promise<void> {
-    expect(await run("python3", [join(ops, "sqlite-backup.py"), live, `${live}.backup`])).toMatchObject({ code: 0 });
+    expect(await run(join(letterboxd, "xsh"), [join(ops, "sqlite-backup.xsh"), live, `${live}.backup`])).toMatchObject({ code: 0 });
   }
 
-  function saveFilms(count: number): void {
-    const store = openArchiveStore(live);
-    store.saveFilms(Array.from({ length: count }, (_, index) => ({
-      ...FILM,
-      ids: { ...FILM.ids, tmdbType: null, letterboxd: index + 1, slug: `film-${index + 1}` },
-    })));
-    store.close();
+  function save(count: number): void {
+    const database = openFilms(live);
+    saveFilms(database, 1, count, SYNOPSIS);
+    database.close();
   }
 
   async function publish(extra?: NodeJS.ProcessEnv): Promise<{ generation: string; id: string; films: number }[]> {
@@ -129,7 +104,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
 
   it("publishes a consistent snapshot of a database that is being written", { timeout: 60_000 }, async () => {
     await signIn();
-    writer = spawn(process.execPath, [join(import.meta.dirname, "archive-writer.ts"), live, JSON.stringify(FILM)], { stdio: "inherit" });
+    writer = spawn(process.execPath, [join(import.meta.dirname, "archive-writer.ts"), live, SYNOPSIS], { stdio: "inherit" });
     const exited = once(writer, "exit");
     const size = (): number => (existsSync(live) ? readFileSync(live).length : 0);
     await expect.poll(size, { timeout: 30_000 }).toBeGreaterThan(2 * CHUNK);
@@ -146,25 +121,20 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
     rmSync(`${live}.backup`);
     const restored = join(home, "restored/letterboxd.sqlite");
     expect(await snapshot(["restore", published?.generation ?? "", restored])).toMatchObject({ code: 0 });
-    const store = openArchiveStore(restored);
-    const films = store.filmCount();
-    const page = store.scanPosition(2025)?.lastPage ?? 0;
-    store.close();
-    expect(films).toBe(published?.films);
-    expect([page * 20, (page + 1) * 20]).toContain(films);
+    const films = published?.films;
     const database = new DatabaseSync(restored, { readOnly: true });
     expect(database.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
-    expect(database.prepare("SELECT max(id) AS last, count(DISTINCT synopsis) AS texts, min(synopsis) AS synopsis FROM films").get())
-      .toEqual({ last: films, texts: 1, synopsis: FILM.synopsis });
+    expect(database.prepare("SELECT count(*) AS films, max(id) AS last, count(DISTINCT synopsis) AS texts, min(synopsis) AS synopsis FROM films").get())
+      .toEqual({ films, last: films, texts: 1, synopsis: SYNOPSIS });
     database.close();
     const current = new DatabaseSync(live, { readOnly: true });
-    expect(current.prepare("SELECT count(*) AS n FROM films").get()?.["n"]).toBeGreaterThan(films);
+    expect(current.prepare("SELECT count(*) AS n FROM films").get()?.["n"]).toBeGreaterThan(films ?? 0);
     current.close();
   });
 
   it("finishes an interrupted generation before it publishes a newer backup", { timeout: 60_000 }, async () => {
     await signIn();
-    saveFilms(600);
+    save(600);
     await backUp();
     drive.chunkBudget = 1;
     const failed = await snapshot(["publish"]);
@@ -181,12 +151,12 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
 
     // Generation names have one-second resolution.
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    saveFilms(601);
+    save(601);
     await backUp();
     drive.chunkBudget = 0;
     expect(await snapshot(["publish"])).toMatchObject({ code: 7 });
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    saveFilms(602);
+    save(602);
     await backUp();
     drive.chunkBudget = Number.POSITIVE_INFINITY;
     expect((await publish({ SNAPSHOT_KEEP: "1" })).map(({ films }) => films)).toEqual([601, 602]);
@@ -195,7 +165,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
 
   it("restores a compressed generation and refuses a tampered one", { timeout: 60_000 }, async () => {
     await signIn();
-    saveFilms(3);
+    save(3);
     await backUp();
     const [published] = await publish({ SNAPSHOT_ZSTD: "1" });
     const generation = published?.generation ?? "";
@@ -221,7 +191,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive", () =
 
   it("refuses to publish without a backup or a sign-in", { timeout: 30_000 }, async () => {
     expect(await snapshot(["publish"])).toMatchObject({ code: 1, stderr: expect.stringContaining("no backup") as string });
-    saveFilms(1);
+    save(1);
     await backUp();
     expect(await snapshot(["publish"])).toMatchObject({ code: 4, stderr: expect.stringContaining("auth") as string });
     expect(drive.objects).toEqual([]);

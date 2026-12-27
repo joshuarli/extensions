@@ -20,7 +20,7 @@ export type Timing = {
   rate: Int,
 }
 
-## Default timing rules matching the TypeScript client.
+## Default timing rules.
 export const DEFAULT_TIMING = Timing(
   recovery: [20000, 60000],
   server_retries: 2,

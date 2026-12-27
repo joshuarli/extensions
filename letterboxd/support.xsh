@@ -8,10 +8,8 @@ export type Ran = {code: Int, out: Str, err: Str}
 
 ## The letterboxd package directory of a test file.
 export proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx.file)?.parent().parent() }
-## The repository root of a test file.
-export proc repo_of(ctx: TestContext) -> Result[Path, Error] { (home_of(ctx)?).parent() }
-## The saved TypeScript parser fixtures.
-export proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (repo_of(ctx)?) / "letterboxd-client-core/test/fixtures" }
+## The saved Letterboxd pages.
+export proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (home_of(ctx)?) / "fixtures/pages" }
 
 ## The XSH runtime selected for tests.
 export proc xsh_path() -> Result[Path, Error] {

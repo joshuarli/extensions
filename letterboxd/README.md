@@ -1,53 +1,103 @@
-# Letterboxd archive (XSH)
+# Letterboxd archive
 
-An XSH port of the Letterboxd film metadata archiver. It writes and migrates the same SQLite archive as `letterboxd-archive-cli` and opens existing archives unchanged.
+Saves public Letterboxd film metadata to one SQLite database. It is written in
+XSH and reaches Letterboxd through one hidden browser tab driven by
+[shadowdriver-tab](https://github.com/joshuarli/shadowdriver#drive-one-tab-from-another-process).
 
-## Use
+## Set up
 
-```sh
-letterboxd/letterboxd films --year 2025 --month 1
-letterboxd/letterboxd films --slugs-file films.txt
-letterboxd/letterboxd films --all --rate 30
-letterboxd/letterboxd --help
-letterboxd/letterboxd --version
-```
+1. Install the browser driver: `cargo install --locked --path ../shadowdriver --bin shadowdriver-tab`.
+   `LETTERBOXD_SHADOWDRIVER` names another build.
+2. Run `pnpm dl letterboxd films --year 2025 --month 1`, or `letterboxd/letterboxd films` directly.
+   `--help` lists every option.
 
-The launcher runs the pinned XSH runtime from `xsh-runtime.lock` (or `LETTERBOXD_XSH`). Run checks and tests with:
+The launcher uses the runtime pinned in `xsh-runtime.lock` through
+`~/usr/bootstrap/xsh-run`. Set `LETTERBOXD_XSH` to an `xsh` binary on a machine
+without it.
+
+Without `--cdp-url` or `LETTERBOXD_CDP_URL`, the run starts or reuses Helium,
+Chromium or Google Chrome with its own profile in
+`~/.local/state/dl/browser-profiles/letterboxd` (or under `$XDG_STATE_HOME`).
+Your everyday profile is not touched. Public pages need no login.
+
+## What a run does
+
+- **Reading.** `page.js` fetches and parses up to `--concurrency` films or index
+  pages in one call inside the tab, with the browser's cookies and `DOMParser`.
+  The XSH side checks each returned record against its declared type, stores it
+  and decides what to retry. One failed film does not discard the others.
+- **Retries.** A server error waits 5 s, twice at most. A 429 or a redirect to
+  sign-in causes one real page navigation for the whole batch, then a wait of
+  20 s and later 60 s, and only the unread pages are read again.
+- **Cloudflare check.** The page opens in a visible tab and the run waits up to
+  five minutes for you to complete it, then closes the tab and continues. The
+  TypeScript version ended the run when this happened mid-crawl.
+- **Stopping.** SIGINT, SIGTERM, SIGHUP and SIGQUIT save what was read and the
+  next run resumes. A second signal exits at once.
+
+## The archive
+
+`$DL_ROOT/letterboxd/letterboxd.sqlite` (default root `~/.local/share/dl`), schema
+version 9. Opening an archive migrates versions 4 to 8 in place and rejects any
+other version; copy an old archive first.
+
+It holds identifiers, titles, runtime, release tables, synopsis, genres, themes,
+studios, countries, languages, cast and crew, artwork URLs, aggregate ratings,
+public statistics, and the twelve popular reviews on each film page with their
+full text. It holds no images, comments, recent reviews, lists, watch
+availability, member activity, or anything that can be derived from a slug.
+
+- Review HTML is one zlib block per film in `review_bodies`; each body follows its
+  4-byte little-endian length.
+- Artwork URLs that match Letterboxd's template are stored as `F:p:<version>` or
+  `F:b:<id>:<version>` and expanded on read.
+- `films_fts` is a title index. Rebuilding it is a separate step, because keeping
+  it current halved write speed.
+- `scans` records finished years (month 0) and months. `scan_positions` is where
+  `--all` resumes; month scans never save one.
+
+On 1,000,000 generated films the database takes 2,335 bytes per film. Tried and
+rejected as not worth their cost: a higher zlib level, zstd, 16 KiB pages, packed
+rating counts, a dictionary for alternative titles, and compressed synopses.
+Storing a film with a large cast and twelve reviews takes about 45 ms, half of it
+compressing reviews through a temporary file, because XSH has no in-memory zlib.
+Raw results are in `docs/benchmarks/letterboxd-v*.json`; they were measured with
+the earlier TypeScript writer, which used the same schema.
+
+## Crawl every film
+
+**On hold: do not start or resume the full crawl without the owner's explicit
+authorization.** When it is given:
+
+1. Put the archive on a local disk, never a cloud mount, and check that no crawl runs.
+2. Back it up: `letterboxd/xsh letterboxd/ops/sqlite-backup.xsh SOURCE COPY`.
+3. Run `letterboxd/ops/supervised-crawl.sh` and `letterboxd/ops/crawl-watchdog.sh`.
+
+`films --all` reads every release year, newest first, and skips films already
+stored. The supervisor restarts it after a crash or its planned restart every
+15,000 films. The watchdog exits when the crawl finishes, stalls or keeps
+crashing, and copies the database every two hours if there is room.
+A crawl takes days. `--rate` limits requests per second; without it a crawl makes
+about 40.
+
+Films that the release index never lists can be added with
+`films --slugs-file FILE`, one slug per line.
+
+`letterboxd/ops/drive-snapshot.sh` publishes the watchdog's copy to Google Drive with
+`gdrive`, and verifies and restores it. Its header lists the commands and exit
+codes. It has not been run against real Drive; that needs the owner's sign-in.
+
+## Tests
 
 ```sh
 cd letterboxd
 xsht check .
-LETTERBOXD_XSH=/path/to/xsh xsht test .
-SHADOWDRIVER_CHROMIUM_BINARY=/path/to/chromium LETTERBOXD_XSH=/path/to/xsh xsht test real_browser
+SHADOWDRIVER_CHROMIUM_BINARY=/path/to/chromium LETTERBOXD_XSH=/path/to/xsh xsht test .
+cd .. && ./node_modules/.bin/vitest run letterboxd/tests/drive
 ```
 
-Options and environment:
-
-- `--year N` (1870–3000, default 2025), `--month N` (1–12, default 1), `--all`, `--slugs-file FILE`, `--out DIR`, `--pause-ms N`, `--concurrency N`, `--rate N`, `--cdp-url URL`, `--help`/`-h`, `--version`/`-v`.
-- `DL_ROOT` provides the default `$DL_ROOT/letterboxd` archive root; otherwise `$HOME/.local/share/dl/letterboxd`.
-- `LETTERBOXD_CDP_URL` supplies a CDP endpoint when `--cdp-url` is absent.
-- `LETTERBOXD_SHADOWDRIVER` overrides the `shadowdriver-tab` executable.
-- `LETTERBOXD_BUILD_REVISION` must be a 7–40 character Git revision for `--version`.
-
-Without a CDP endpoint the launcher starts or reuses Helium, Chromium, or Google Chrome with a dedicated profile at `$XDG_STATE_HOME/dl/browser-profiles/letterboxd` (or `~/.local/state/dl/browser-profiles/letterboxd`), never the everyday profile. Requests go through one hidden tab opened with `shadowdriver-tab - https://letterboxd.com`; the endpoint is sent on stdin and the control argument is `-`.
-
-Requests and parsing happen in the browser. `page.js` fetches and parses one batch of up to `--concurrency` films or release index pages in one `evaluate` call, using the browser's `DOMParser` and the browser's own cookies. It applies `--rate`, `--pause-ms`, and redirect and challenge detection independently per film or index page. XSH owns option handling, scheduling, record validation, storage, resume, signals, and the batch retry loop: server errors wait with `control.pause`, and a 429 or sign-in redirect triggers one shared real navigation to `/films/` with its backoff wait before retrying only the unaffected pages.
-
-A Cloudflare challenge opens the challenged page in a visible tab in front of the user with `{"op":"show","url":...}` in the same browser profile. The hidden tab polls for clearance for up to five minutes through `page.js`; once clear (or after the wait), `{"op":"hide"}` closes the visible tab and the run either continues with the cleared page or stops with the challenge reason.
-
-Stop signals `SIGINT`, `SIGTERM`, `SIGHUP`, and `SIGQUIT` stop after the current film, flush pending metadata, and let the next run resume. A second stop signal exits by the original signal.
-
-## Archive contents
-
-`<out>/letterboxd.sqlite` is schema version 9, with a `letterboxd.sqlite.lock` file held by a running crawl. Tables:
-
-- Film records: `films`, `genres`, `themes`, `studios`, `countries`, `languages`, `release_types`, `people`, `roles`, `characters`, `authors`, `certifications`, `release_notes`, plus relation tables `film_genres`, `film_themes`, `film_studios`, `film_countries`, `film_languages`, `alternative_titles`, `cast_members`, `crew_members`, `releases`, `reviews`, `review_bodies`, and `films_fts` (title/original/alternative-title full-text index).
-- Crawl state: `scans` (completed release years and months), `scan_positions` (resume page and last href), and `meta` (`schema_version` and `scan_positions_scope`).
-
-Review HTML is stored zlib-deflated in `review_bodies`, with each body prefixed by its 4-byte little-endian length inside the deflated block. Artwork URLs that match Letterboxd's resized template are factored into `F:p:<version>` / `F:b:<id>:<version>` and expanded on read. Opening an archive migrates schema versions 4–8 to 9, repairs a false version-9 stamp with an older shape, and rejects versions outside 4–9 with the original message. `scan_positions` for month scans are discarded once through `scan_positions_scope`.
-
-`letterboxd/ops/` replaces the Python helpers: `sqlite-backup.xsh`, `film-count.xsh`, `validate-sqlite.xsh`, `json-field.xsh`, and `write-manifest.xsh`, plus Python-free `supervised-crawl.sh`, `crawl-watchdog.sh`, and `drive-snapshot.sh` (set `LETTERBOXD_XSH` or put `xsh` on PATH).
-
-## Deliberate difference
-
-- A Cloudflare check met mid-crawl now waits for the user in a visible page instead of ending the run.
+`fixtures/pages` holds saved Letterboxd pages. `fixtures/recorded` holds what the
+TypeScript version made of them, and an archive it wrote. Without
+`SHADOWDRIVER_CHROMIUM_BINARY` the test of `page.js` in a real browser is skipped.
+The Drive test needs `gdrive` and uses a local stand-in for Drive. CI has no XSH
+runtime, so it runs none of these.

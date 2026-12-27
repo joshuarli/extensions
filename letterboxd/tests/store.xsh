@@ -3,35 +3,6 @@ use store
 
 const FILM_JSON = r"""{"capturedAt":"2026-01-01T00:00:00.000Z","ids":{"letterboxd":101,"slug":"example-2025","imdb":"tt0000101","tmdb":55,"tmdbType":"movie"},"title":"Example","originalTitle":"Exemple","year":2025,"tagline":"A tagline","synopsis":"A synopsis","runtimeMinutes":95,"releaseDate":"2025-01-15","genres":["Drama","Thriller"],"themes":["Theme one"],"studios":["Studio one"],"countries":["USA","France"],"primaryLanguage":"English","spokenLanguages":["French","English"],"alternativeTitles":["Alt one","Alt two"],"cast":[{"name":"Actor One","url":"https://letterboxd.com/actor/actor-one/","character":"Character one"},{"name":"Actor Two","url":"https://letterboxd.com/actor/actor-two/","character":null}],"crew":[{"role":"Director","people":[{"name":"Director One","url":"https://letterboxd.com/director/director-one/"}]},{"role":"Writer","people":[{"name":"Writer One","url":"https://letterboxd.com/writer/writer-one/"},{"name":"Writer Two","url":"https://letterboxd.com/writer/writer-two/"}]}],"releases":[{"date":"2025-01-10","type":"Premiere","countries":[{"name":"France","certification":null,"note":"Festival"}]},{"date":"2025-01-15","type":"Theatrical","countries":[{"name":"USA","certification":"R","note":null},{"name":"Canada","certification":"18A","note":null}]}],"artwork":{"posterUrl":"https://a.ltrbxd.com/poster.jpg","backdropUrl":"https://a.ltrbxd.com/backdrop.jpg"},"ratings":{"value":3.5,"count":1000,"reviewCount":200,"distribution":[1,2,3,4,5,6,7,8,9,10]},"statistics":{"watched":5000,"listed":600,"liked":700},"popularReviews":[{"rank":1,"viewingId":"123456","authorUsername":"reviewer","authorDisplayName":"A Reviewer","rating":4.5,"bodyHtml":"<p>Loved it</p>","language":"en","containsSpoilers":false,"likeCount":100,"commentCount":5}]}"""
 
-const TS_STORE_SCRIPT = r"""
-import { openArchiveStore } from "./letterboxd-archive-cli/src/sqlite-store.ts";
-const mode = process.env.MODE;
-const path = process.env.DB;
-const FILM = JSON.parse(process.env.FILM);
-if (mode === "write") {
-  const store = openArchiveStore(path);
-  store.saveFilms([FILM]);
-  store.saveScanPosition(2025, 41, "https://letterboxd.com/film/example/");
-  store.recordScan(2024, 0, 1);
-  store.close();
-  process.stdout.write("written");
-} else {
-  const store = openArchiveStore(path);
-  const out = {
-    count: store.filmCount(),
-    known: store.knownReleaseDate("example-2025"),
-    position: store.scanPosition(2025),
-    years: [...store.completedYears()].sort((a, b) => a - b),
-    reviews: store.filmReviews(101),
-    artwork: store.filmArtwork(101),
-    releases: store.filmReleases(101),
-    cast: store.filmCast(101),
-  };
-  store.close();
-  process.stdout.write(JSON.stringify(out));
-}
-"""
-
 proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx.file)?.parent().parent() }
 
 proc film() -> Result[model.FilmMetadata, Error] {
@@ -655,36 +626,22 @@ test review_html_is_compressed_with_zlib_at_the_storage_boundary { |ctx|
   assert truncated == "error"
 }
 
-proc node_store(ctx: TestContext, mode: Str, database_path: Path, output: Bool = true) -> Result[Str, Error] {
-  let repo = (home_of(ctx)?).parent()
-  var environment: Map[Bytes] = {}
-  environment = environment.set("MODE", bytes.from_text(mode))
-  environment = environment.set("DB", bytes.from_text(database_path.display()))
-  environment = environment.set("FILM", bytes.from_text(FILM_JSON))
-  let got = process.capture(process.command_argv("node", ["node", "--input-type=module", "-e", TS_STORE_SCRIPT], cwd: repo, env: environment))?
-  assert got.status.ok, got.stderr.decode_lossy()
-  Ok(got.stdout.decode_lossy())
-}
-
-test xsh_store_opens_typescript_archive_and_both_produce_equal_rows { |ctx|
+test store_opens_a_typescript_archive_and_writes_equal_rows { |ctx|
   let dir = test.temp_dir(ctx)?
+  let recorded = (home_of(ctx)?) / "fixtures/recorded"
   let ts_database = dir / "ts.sqlite"
   let xsh_database = dir / "xsh.sqlite"
-  assert node_store(ctx, "write", ts_database)? == "written"
-  let expected_text = node_store(ctx, "read", ts_database)?
-  let expected = json.decode(expected_text)?
+  ts_database.write((recorded / "typescript-v9.sqlite").read_bytes()?)?
+  let expected = json.encode(json.read(recorded / "typescript-v9.json")?)?
   let opened_ts = store.open(ts_database)?
-  let ts_summary = read_summary(opened_ts)?
+  assert json.encode(read_summary(opened_ts)?)? == expected
   store.close(opened_ts)?
-  assert json.encode(ts_summary)? == json.encode(expected)?
   let xsh_archive = store.open(xsh_database)?
   store.save_films(xsh_archive, [film()?])?
   store.save_scan_position(xsh_archive, 2025, 41, "https://letterboxd.com/film/example/")?
   store.record_scan(xsh_archive, 2024, 0, 1)?
-  let xsh_summary = read_summary(xsh_archive)?
+  assert json.encode(read_summary(xsh_archive)?)? == expected
   store.close(xsh_archive)?
-  assert json.encode(xsh_summary)? == json.encode(expected)?
-  assert node_store(ctx, "read", xsh_database)? == expected_text
   for table in table_names() {
     assert table_rows(ts_database, table)? == table_rows(xsh_database, table)?, table
   }
