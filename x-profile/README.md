@@ -67,6 +67,19 @@ estimates how much the feeds and threads missed; search more months if it is not
 close to zero. X's search index itself can omit posts, so no result proves that a
 deleted or hidden post never existed.
 
+If X returns an empty page without an end marker, keep that period open.
+Report its dates separately even if the Latest tab also shows no results.
+For example, the Geoffrey Huntley archive has a January 2023 post that X's
+search missed. An empty page cannot establish that the month was empty.
+
+The two HTML exports can have different post counts. The folder export
+includes every saved context post. The single file groups replies into
+conversations and includes only those with a post from the archived account.
+For an offline image check, scroll actual pictures into view and wait for
+decoding. In the single file, an `img[data-image]` starts with a placeholder.
+Its matching `#image-N` holds the picture if saved. A missing media picture
+gets a notice when it enters the viewport.
+
 ## Differences from the TypeScript archiver it replaced
 
 - It opens the older `archive.db` in place and upgrades it. The JSON keeps schema

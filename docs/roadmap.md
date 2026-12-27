@@ -153,50 +153,39 @@ is one step of the Node build, which runs in CI without XSH.
 
 ## XSH profile archive
 
-**Handoff, December 27, 2026. Next: finish the historical search below.** The code is
-cut over and pushed. The first month searches ran on the owner's own account and were
-followed by X's bot check and an account block, so live X work uses only the test account
-the owner signed in to the browser on CDP port 9222.
+**December 27, 2026.** The private archive is at
+`~/.local/share/dl/x/geoffreyhuntley`. Keep the pre-run database copy
+`~/.local/share/dl/geoffreyhuntley-archive-20261227.db` until the owner accepts
+the archive. Neither file belongs in Git.
 
-Before each live run, check without loading a page that the browser is still on the test
-account: the `twid` cookie for x.com (CDP `Storage.getCookies`) must match
-`viewer_user_id` in the `meta` table of the archive's `archive.db`. That row holds the
-last account used, which is the test account. If they differ, stop and ask the owner.
-Keep both IDs out of Git. If X shows a bot check, stop and tell the owner; do not work
-around it.
+The three feeds ended with 15,890 posts and 11,032 context posts. No parent
+lookups remain. X no longer returns 682 parents. The last completed media pass
+reported 7 unavailable files (HTTP 403 or 503) and 212 over the 16 MB limit.
 
-The archive is `~/.local/share/dl/x/geoffreyhuntley`, private and outside Git. A copy of
-its database from before the live runs is
-`~/.local/share/dl/geoffreyhuntley-archive-20261227.db`; delete it when the archive is
-accepted. State after the last run, which was stopped with one Ctrl-C, exported and
-exited 130:
+The database records 50 ended search periods out of 55, with 3,364 matches
+and one addition. April and July 2018, February 2022, and January and February
+2023 returned an empty page without an end marker. Keep them open under the
+[completeness criteria](../x-profile/README.md#is-an-archive-complete).
 
-- 15,890 posts and 11,032 context posts. All three feeds were read to their end, and no
-  reply lookup is outstanding: 682 parents are gone from X.
-- 50 of 55 searched periods ended. They matched 3,364 posts, of which the feeds had
-  missed one. Nothing before 2021 was new.
-- X returns one empty page without an end marker for 2018-04, 2018-07, 2022-02, 2023-01
-  and 2023-02. The two 2023 months did so in every run, on both accounts. January 2023
-  has one saved post that the search does not return.
-- In the last run that finished its media, 7 files were unavailable (HTTP 403 or 503)
-  and 212 were over the 16 MB default limit.
+The owner's original account met a bot check and was blocked. The browser
+cross-check used only the test account on port 9222. Before each search its
+X account ID matched `viewer_user_id` in the archive. Searches used the Latest
+tab with `from:geoffreyhuntley since:YYYY-MM-DD until:YYYY-MM-DD`, exclusive
+end dates and at least a minute between searches. May–December 2008 and each
+calendar year from 2009 through 2017 showed no results. One final check of
+each of the five open months also showed no results, even though the archive
+contains one January 2023 post. Leave those five months open without further
+retries. No bot check appeared. These visible searches did not run the
+collector or add end markers to `search_windows`.
 
-To finish:
-
-1. Search 2008-05 to 2017-12, from the repository root:
-   `xsh/run x-profile/main.xsh geoffreyhuntley --history 2008-05..2017-12 --single-file`.
-   It waits a minute before each search and takes each quiet year as one search. A year
-   that X cuts short falls back to its months, which took over 30 minutes for 2018. A
-   run stops after six hours; repeat the command to continue.
-2. Retry the five open periods once more at most, then record them as a limit of X's
-   search. The [completeness table](../x-profile/README.md#is-an-archive-complete)
-   expects `ended` to equal `periods`, so state the exception there.
-3. Open `archive.html` and `geoffreyhuntley.html` in Chromium with the
-   [Shadowdriver example](https://github.com/joshuarli/shadowdriver/blob/master/examples/evaluate.xsh).
-   The export made before the live runs had about 26,900 posts on each page, no broken
-   picture and no outside request, but only 10 to 13 pictures were sampled. Sample the
-   `img` elements themselves on the final files.
-4. Replace this handoff with the result.
+Chromium opened both exports with networking disabled and registered no HTTP
+or HTTPS requests. The folder page contained 26,922 articles. The single file
+contained 26,702. Grouping saved posts by reply root as in `page.xsh` explains
+the difference. The single file omits 220 articles in 130 conversations containing
+only context posts. Scrolling non-avatar images into view and awaiting `img.decode()`
+succeeded for 124 folder images and 152 single-file pictures with embedded data.
+Of 4,442 non-avatar picture elements counted in the single file, 3,342 had
+matching embedded data. The others cannot be recovered from that file alone.
 
 Live runs have shown incremental updates, threads, media, search, and Ctrl-C with
 export. Expired cursors, rate limits, account changes, malformed answers and concurrent
