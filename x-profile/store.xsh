@@ -212,11 +212,17 @@ export proc mark(store: Store, id: Str, status: Str) -> Result[Unit, Error] {
 
 ## Whether X already listed every search result of this period.
 export proc searched(store: Store, since: Str, until_: Str) -> Result[Bool, Error] {
-  ! store.db.query("SELECT 1 FROM search_windows WHERE target_user_id = ? AND since = ? AND until = ? AND status = 'ended'", [store.user, since, until_])?.rows.is_empty()
+  ! store.db.query("SELECT 1 FROM search_windows WHERE target_user_id = ? AND since <= ? AND until >= ? AND status = 'ended'", [store.user, since, until_])?.rows.is_empty()
 }
 
-## Record what a search of one period returned.
+## How many archived posts were written in a year.
+export proc saved_in(store: Store, year: Str) -> Result[Int, Error] {
+  store.db.query("SELECT COUNT(*) FROM posts WHERE target_user_id = ? AND json_extract(json, '$.created_at') LIKE '% ' || ?", [store.user, year])?.rows[0][0].require()?
+}
+
+## Record what a search of one period returned, in place of unfinished searches inside it.
 export proc save_window(store: Store, since: Str, until_: Str, status: Str, pages: Int, matches: Int, added: Int) -> Result[Unit, Error] {
+  let _ = store.db.execute("DELETE FROM search_windows WHERE target_user_id = ?1 AND since >= ?2 AND until <= ?3 AND status <> 'ended' AND NOT (since = ?2 AND until = ?3)", [store.user, since, until_])?
   let _ = store.db.execute(
     "INSERT INTO search_windows VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (target_user_id, since, until) DO UPDATE SET status = excluded.status, pages = excluded.pages, matches = MAX(matches, excluded.matches), added = added + excluded.added, fetched_at = excluded.fetched_at",
     [store.user, since, until_, status, pages, matches, added, control.now()?],

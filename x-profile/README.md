@@ -37,9 +37,10 @@ not publish it.
   upwards. X's answer that a post is gone is recorded and not asked again. A
   failed lookup is tried at most six times over all runs.
 - **History.** X's feeds leave out some old posts. `--history 2021-11`,
-  `--history 2021-01..2021-12` or `--history all` also searches month by month
-  and adds what the feeds did not list. A month that ended is not searched again,
-  except the current one. The run waits at least a minute before each search, because X
+  `--history 2021-01..2021-12` or `--history all` also searches X
+  and adds what the feeds did not list. It goes month by month, but takes the months
+  of a year with under 100 saved posts as one search, unless X stops that short.
+  A month that ended is not searched again, except the current one. The run waits at least a minute before each search, because X
   showed its bot check to an account that searched faster. A long span takes several runs: each
   run stops after six hours, and the same command continues.
 - **Limits.** The run waits when X's quota is spent, retries passing errors, and

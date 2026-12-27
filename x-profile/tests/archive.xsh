@@ -117,17 +117,47 @@ test a_searched_month_adds_posts_the_feeds_left_out { |ctx|
 }
 
 # paced.xsh runs every wait at one percent, so a minute is 600 ms.
-test searches_are_a_minute_apart_within_and_between_months { |ctx|
+test searches_are_a_minute_apart_within_and_between_periods { |ctx|
   let b = bench(ctx)?
   let searches = b.scenario / "SearchTimeline"
-  (searches / "2021-10-01-1.json").write((searches / "2021-11-01-2.json").read_text()?)
-  let words = ["ada", "--cdp-url", b.scenario.display(), "--history", "2021-10..2021-11", "--collect-only"]
+  (searches / "2022-01-01-1.json").write((searches / "2021-11-01-2.json").read_text()?)
+  let words = ["ada", "--cdp-url", b.scenario.display(), "--history", "2021-11..2022-01", "--collect-only"]
   let got = process.capture(command(b, words, script: "paced"))?
   assert got.status.exit_code()? == 0, got.stderr.decode_lossy()
   let times = [line.parse_int()? for line in (b.scenario / "searches").read_lines()?]
   assert times.len() == 3
-  assert times[1] - times[0] >= 600, "between pages"
-  assert times[2] - times[1] >= 600, "between months"
+  assert times[1] - times[0] >= 600, "between periods"
+  assert times[2] - times[1] >= 600, "between pages"
+}
+
+proc searched(b: Bench) -> Result[List[Str], Error] { [line.split(" ")[1] for line in requests(b)? if line.starts_with("SearchTimeline")] }
+
+test a_quiet_year_is_one_search_and_finished_months_are_left_out { |ctx|
+  let b = bench(ctx)?
+  let searches = b.scenario / "SearchTimeline"
+  let empty = (searches / "2021-11-01-2.json").read_text()?
+  (searches / "2021-04-01-1.json").write(empty)
+  (searches / "2021-12-01-1.json").write(empty)
+  assert save(b, ["--history", "2021-11"])?.code == 0
+  let _ = requests(b)?
+  assert save(b, ["--history", "2021-04..2021-12"])?.code == 0
+  assert searched(b)? == ["2021-12-01-1", "2021-04-01-1"]
+  assert json.get(exported(b)?, ["export_metadata", "collection", "search", "periods"])? == 3
+  assert save(b, ["--history", "2021-05..2021-12"])?.code == 0
+  assert searched(b)? == []
+}
+
+test a_year_that_x_cuts_short_is_searched_by_month { |ctx|
+  let b = bench(ctx)?
+  let searches = b.scenario / "SearchTimeline"
+  (searches / "2021-12-01-1.json").write((searches / "2021-11-01-2.json").read_text()?)
+  let ran = save(b, ["--history", "2021-10..2021-12"])?
+  assert ran.code == 0, ran.err
+  assert "2021-10 to 2021-12: 0 posts found, 0 new; X stopped before the end" in ran.err, ran.err
+  assert searched(b)? == ["2021-12-01-1", "2021-11-01-1", "2021-11-01-2"]
+  let found = json.get(exported(b)?, ["export_metadata", "collection", "search"])?
+  assert json.get(found, ["periods"])? == 3
+  assert json.get(found, ["ended"])? == 2
 }
 
 proc reply(connection: TcpConnection, files: Map[Str]) -> Result[Str, Error] {
