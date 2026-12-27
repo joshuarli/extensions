@@ -76,7 +76,7 @@ describe("raw tweet export fidelity", () => {
     };
     expect(written.bookmarks[0]?.["raw_tweet"]["undeclared_graphql_field"]).toEqual({ card_bindings: ["kept verbatim"] });
 
-    const rendered = await renderArchive({ folder: outDir, noFetch: true, textOnly: true });
+    const rendered = await renderArchive({ folder: outDir, textOnly: true });
     const html = readFileSync(rendered.output, "utf8");
     expect(rendered.posts).toBe(1);
     expect(html).toContain("Raw post text with");

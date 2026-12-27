@@ -2,7 +2,7 @@
 
 `x-archive-cli` can run against a dedicated bctl browser session instead of everyday Helium. The code path is implemented and a real run passed on 2026-11-17. Two conditions are unproven, and both need the owner.
 
-On this path the CLI reads guest X cookies through the CDP gateway, sends GraphQL and media requests from the host over HTTPS, skips seeding from the extension, and refuses to fall back to everyday-browser cookies. `x-archive-cli/test/backend.test.ts` covers session planning, and `x-archive-cli/test/state.test.ts` covers the credential cache.
+On this path the CLI reads guest X cookies through the CDP gateway, sends GraphQL and media requests from the host over HTTPS, skips seeding from the extension, and refuses to fall back to everyday-browser cookies. Profiles take another path that no appliance run has exercised: `dl x download <handle> --backend=bctl` drives a hidden tab in the guest, so the guest itself must reach x.com. `x-archive-cli/test/backend.test.ts` covers session planning, and `x-archive-cli/test/state.test.ts` covers the credential cache.
 
 ## Run it
 

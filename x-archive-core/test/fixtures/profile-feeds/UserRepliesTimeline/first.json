@@ -1,0 +1,295 @@
+{
+ "data": {
+  "user": {
+   "result": {
+    "__typename": "User",
+    "timeline": {
+     "timeline": {
+      "instructions": [
+       {
+        "type": "TimelineAddEntries",
+        "entries": [
+         {
+          "entryId": "profile-conversation-1",
+          "sortIndex": "9001",
+          "content": {
+           "entryType": "TimelineTimelineModule",
+           "items": [
+            {
+             "entryId": "profile-conversation-1-tweet-205",
+             "item": {
+              "itemContent": {
+               "itemType": "TimelineTweet",
+               "tweet_results": {
+                "result": {
+                 "__typename": "Tweet",
+                 "rest_id": "205",
+                 "core": {
+                  "user_results": {
+                   "result": {
+                    "__typename": "User",
+                    "rest_id": "200",
+                    "core": {
+                     "screen_name": "bob",
+                     "name": "Bob",
+                     "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                    },
+                    "avatar": {
+                     "image_url": "https://pbs.twimg.com/profile_images/200/a_normal.jpg"
+                    },
+                    "is_blue_verified": false,
+                    "legacy": {
+                     "followers_count": 3
+                    }
+                   }
+                  }
+                 },
+                 "source": "<a href=\"https://x.example\">Web</a>",
+                 "views": {
+                  "count": "2050",
+                  "state": "EnabledWithCount"
+                 },
+                 "legacy": {
+                  "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                  "full_text": "What do you use?",
+                  "lang": "en",
+                  "conversation_id_str": "205",
+                  "user_id_str": "200",
+                  "favorite_count": 2,
+                  "retweet_count": 1,
+                  "reply_count": 0,
+                  "bookmark_count": 2,
+                  "entities": {
+                   "urls": [],
+                   "hashtags": [],
+                   "user_mentions": []
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "entryId": "profile-conversation-1-tweet-113",
+             "item": {
+              "itemContent": {
+               "itemType": "TimelineTweet",
+               "tweet_results": {
+                "result": {
+                 "__typename": "Tweet",
+                 "rest_id": "113",
+                 "core": {
+                  "user_results": {
+                   "result": {
+                    "__typename": "User",
+                    "rest_id": "100",
+                    "core": {
+                     "screen_name": "ada",
+                     "name": "Ada 🧮 Example",
+                     "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                    },
+                    "avatar": {
+                     "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                    },
+                    "is_blue_verified": true,
+                    "legacy": {
+                     "followers_count": 1200
+                    }
+                   }
+                  }
+                 },
+                 "source": "<a href=\"https://x.example\">Web</a>",
+                 "views": {
+                  "count": "1130",
+                  "state": "EnabledWithCount"
+                 },
+                 "legacy": {
+                  "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                  "full_text": "A slide rule",
+                  "lang": "en",
+                  "conversation_id_str": "205",
+                  "user_id_str": "100",
+                  "favorite_count": 1,
+                  "retweet_count": 1,
+                  "reply_count": 0,
+                  "bookmark_count": 2,
+                  "entities": {
+                   "urls": [],
+                   "hashtags": [],
+                   "user_mentions": []
+                  },
+                  "in_reply_to_status_id_str": "205",
+                  "in_reply_to_user_id_str": "200"
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         },
+         {
+          "entryId": "profile-conversation-2",
+          "sortIndex": "9002",
+          "content": {
+           "entryType": "TimelineTimelineModule",
+           "items": [
+            {
+             "entryId": "profile-conversation-2-tweet-114",
+             "item": {
+              "itemContent": {
+               "itemType": "TimelineTweet",
+               "tweet_results": {
+                "result": {
+                 "__typename": "Tweet",
+                 "rest_id": "114",
+                 "core": {
+                  "user_results": {
+                   "result": {
+                    "__typename": "User",
+                    "rest_id": "100",
+                    "core": {
+                     "screen_name": "ada",
+                     "name": "Ada 🧮 Example",
+                     "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                    },
+                    "avatar": {
+                     "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                    },
+                    "is_blue_verified": true,
+                    "legacy": {
+                     "followers_count": 1200
+                    }
+                   }
+                  }
+                 },
+                 "source": "<a href=\"https://x.example\">Web</a>",
+                 "views": {
+                  "count": "1140",
+                  "state": "EnabledWithCount"
+                 },
+                 "legacy": {
+                  "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                  "full_text": "Agreed",
+                  "lang": "en",
+                  "conversation_id_str": "300",
+                  "user_id_str": "100",
+                  "favorite_count": 2,
+                  "retweet_count": 1,
+                  "reply_count": 0,
+                  "bookmark_count": 2,
+                  "entities": {
+                   "urls": [],
+                   "hashtags": [],
+                   "user_mentions": []
+                  },
+                  "in_reply_to_status_id_str": "300",
+                  "in_reply_to_user_id_str": "300"
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         },
+         {
+          "entryId": "profile-conversation-3",
+          "sortIndex": "9003",
+          "content": {
+           "entryType": "TimelineTimelineModule",
+           "items": [
+            {
+             "entryId": "profile-conversation-3-tweet-115",
+             "item": {
+              "itemContent": {
+               "itemType": "TimelineTweet",
+               "tweet_results": {
+                "result": {
+                 "__typename": "Tweet",
+                 "rest_id": "115",
+                 "core": {
+                  "user_results": {
+                   "result": {
+                    "__typename": "User",
+                    "rest_id": "100",
+                    "core": {
+                     "screen_name": "ada",
+                     "name": "Ada 🧮 Example",
+                     "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                    },
+                    "avatar": {
+                     "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                    },
+                    "is_blue_verified": true,
+                    "legacy": {
+                     "followers_count": 1200
+                    }
+                   }
+                  }
+                 },
+                 "source": "<a href=\"https://x.example\">Web</a>",
+                 "views": {
+                  "count": "1150",
+                  "state": "EnabledWithCount"
+                 },
+                 "legacy": {
+                  "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                  "full_text": "Gone parent",
+                  "lang": "en",
+                  "conversation_id_str": "298",
+                  "user_id_str": "100",
+                  "favorite_count": 3,
+                  "retweet_count": 1,
+                  "reply_count": 0,
+                  "bookmark_count": 2,
+                  "entities": {
+                   "urls": [],
+                   "hashtags": [],
+                   "user_mentions": []
+                  },
+                  "in_reply_to_status_id_str": "298",
+                  "in_reply_to_user_id_str": "300"
+                 }
+                }
+               }
+              }
+             }
+            }
+           ]
+          }
+         },
+         {
+          "entryId": "cursor-top-1",
+          "sortIndex": "1",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "up",
+           "cursorType": "Top"
+          }
+         },
+         {
+          "entryId": "cursor-bottom-0",
+          "sortIndex": "0",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "unused",
+           "cursorType": "Bottom"
+          }
+         }
+        ]
+       },
+       {
+        "type": "TimelineTerminateTimeline",
+        "direction": "Bottom"
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

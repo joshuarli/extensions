@@ -1,0 +1,461 @@
+{
+ "data": {
+  "user": {
+   "result": {
+    "__typename": "User",
+    "timeline": {
+     "timeline": {
+      "instructions": [
+       {
+        "type": "TimelineClearCache"
+       },
+       {
+        "type": "TimelinePinEntry",
+        "entry": {
+         "entryId": "tweet-101",
+         "sortIndex": "9101",
+         "content": {
+          "entryType": "TimelineTimelineItem",
+          "itemContent": {
+           "itemType": "TimelineTweet",
+           "tweet_results": {
+            "result": {
+             "__typename": "Tweet",
+             "rest_id": "101",
+             "core": {
+              "user_results": {
+               "result": {
+                "__typename": "User",
+                "rest_id": "100",
+                "core": {
+                 "screen_name": "ada",
+                 "name": "Ada 🧮 Example",
+                 "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                },
+                "avatar": {
+                 "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                },
+                "is_blue_verified": true,
+                "legacy": {
+                 "followers_count": 1200
+                }
+               }
+              }
+             },
+             "source": "<a href=\"https://x.example\">Web</a>",
+             "views": {
+              "count": "1010",
+              "state": "EnabledWithCount"
+             },
+             "legacy": {
+              "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+              "full_text": "Pinned & proud",
+              "lang": "en",
+              "conversation_id_str": "101",
+              "user_id_str": "100",
+              "favorite_count": 3,
+              "retweet_count": 1,
+              "reply_count": 0,
+              "bookmark_count": 2,
+              "entities": {
+               "urls": [],
+               "hashtags": [],
+               "user_mentions": []
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       },
+       {
+        "type": "TimelineAddEntries",
+        "entries": [
+         {
+          "entryId": "tweet-112",
+          "sortIndex": "9112",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "112",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "rest_id": "100",
+                 "core": {
+                  "screen_name": "ada",
+                  "name": "Ada 🧮 Example",
+                  "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                 },
+                 "avatar": {
+                  "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                 },
+                 "is_blue_verified": true,
+                 "legacy": {
+                  "followers_count": 1200
+                 }
+                }
+               }
+              },
+              "source": "<a href=\"https://x.example\">Web</a>",
+              "views": {
+               "count": "1120",
+               "state": "EnabledWithCount"
+              },
+              "legacy": {
+               "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+               "full_text": "A photo https://t.co/pic",
+               "lang": "en",
+               "conversation_id_str": "112",
+               "user_id_str": "100",
+               "favorite_count": 0,
+               "retweet_count": 1,
+               "reply_count": 0,
+               "bookmark_count": 2,
+               "entities": {
+                "urls": [
+                 {
+                  "url": "https://t.co/a",
+                  "expanded_url": "https://example.com/a",
+                  "display_url": "example.com/a"
+                 }
+                ],
+                "hashtags": [
+                 {
+                  "text": "maths"
+                 }
+                ],
+                "user_mentions": [
+                 {
+                  "screen_name": "bob",
+                  "id_str": "200"
+                 }
+                ]
+               },
+               "extended_entities": {
+                "media": [
+                 {
+                  "media_url_https": "https://pbs.twimg.com/media/pic.jpg",
+                  "url": "https://t.co/pic",
+                  "original_info": {
+                   "width": 640,
+                   "height": 480
+                  },
+                  "type": "photo",
+                  "ext_alt_text": "A slide rule"
+                 }
+                ]
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "tweet-111",
+          "sortIndex": "9111",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "111",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "rest_id": "100",
+                 "core": {
+                  "screen_name": "ada",
+                  "name": "Ada 🧮 Example",
+                  "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                 },
+                 "avatar": {
+                  "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                 },
+                 "is_blue_verified": true,
+                 "legacy": {
+                  "followers_count": 1200
+                 }
+                }
+               }
+              },
+              "source": "<a href=\"https://x.example\">Web</a>",
+              "views": {
+               "count": "1110",
+               "state": "EnabledWithCount"
+              },
+              "legacy": {
+               "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+               "full_text": "A clip",
+               "lang": "en",
+               "conversation_id_str": "111",
+               "user_id_str": "100",
+               "favorite_count": 6,
+               "retweet_count": 1,
+               "reply_count": 0,
+               "bookmark_count": 2,
+               "entities": {
+                "urls": [],
+                "hashtags": [],
+                "user_mentions": []
+               },
+               "extended_entities": {
+                "media": [
+                 {
+                  "media_url_https": "https://pbs.twimg.com/media/pic.jpg",
+                  "url": "https://t.co/pic",
+                  "original_info": {
+                   "width": 640,
+                   "height": 480
+                  },
+                  "type": "video",
+                  "video_info": {
+                   "duration_millis": 4200,
+                   "variants": [
+                    {
+                     "content_type": "application/x-mpegURL",
+                     "url": "https://video.twimg.com/v.m3u8"
+                    },
+                    {
+                     "content_type": "video/mp4",
+                     "bitrate": 256000,
+                     "url": "https://video.twimg.com/low.mp4"
+                    },
+                    {
+                     "content_type": "video/mp4",
+                     "bitrate": 832000,
+                     "url": "https://video.twimg.com/high.mp4"
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "tweet-110",
+          "sortIndex": "9110",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "110",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "rest_id": "100",
+                 "core": {
+                  "screen_name": "ada",
+                  "name": "Ada 🧮 Example",
+                  "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                 },
+                 "avatar": {
+                  "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                 },
+                 "is_blue_verified": true,
+                 "legacy": {
+                  "followers_count": 1200
+                 }
+                }
+               }
+              },
+              "source": "<a href=\"https://x.example\">Web</a>",
+              "views": {
+               "count": "1100",
+               "state": "EnabledWithCount"
+              },
+              "legacy": {
+               "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+               "full_text": "Cut short…",
+               "lang": "en",
+               "conversation_id_str": "110",
+               "user_id_str": "100",
+               "favorite_count": 5,
+               "retweet_count": 1,
+               "reply_count": 0,
+               "bookmark_count": 2,
+               "entities": {
+                "urls": [],
+                "hashtags": [],
+                "user_mentions": []
+               }
+              },
+              "note_tweet": {
+               "note_tweet_results": {
+                "result": {
+                 "text": "A long post that X cuts short in its short text field.",
+                 "entity_set": {
+                  "urls": [],
+                  "hashtags": [
+                   {
+                    "text": "long"
+                   }
+                  ],
+                  "user_mentions": []
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "tweet-109",
+          "sortIndex": "9109",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "109",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "rest_id": "100",
+                 "core": {
+                  "screen_name": "ada",
+                  "name": "Ada 🧮 Example",
+                  "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                 },
+                 "avatar": {
+                  "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                 },
+                 "is_blue_verified": true,
+                 "legacy": {
+                  "followers_count": 1200
+                 }
+                }
+               }
+              },
+              "source": "<a href=\"https://x.example\">Web</a>",
+              "views": {
+               "count": "1090",
+               "state": "EnabledWithCount"
+              },
+              "legacy": {
+               "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+               "full_text": "Quoting myself",
+               "lang": "en",
+               "conversation_id_str": "109",
+               "user_id_str": "100",
+               "favorite_count": 4,
+               "retweet_count": 1,
+               "reply_count": 0,
+               "bookmark_count": 2,
+               "entities": {
+                "urls": [],
+                "hashtags": [],
+                "user_mentions": []
+               }
+              },
+              "quoted_status_result": {
+               "result": {
+                "__typename": "Tweet",
+                "rest_id": "102",
+                "core": {
+                 "user_results": {
+                  "result": {
+                   "__typename": "User",
+                   "rest_id": "100",
+                   "core": {
+                    "screen_name": "ada",
+                    "name": "Ada 🧮 Example",
+                    "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                   },
+                   "avatar": {
+                    "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                   },
+                   "is_blue_verified": true,
+                   "legacy": {
+                    "followers_count": 1200
+                   }
+                  }
+                 }
+                },
+                "source": "<a href=\"https://x.example\">Web</a>",
+                "views": {
+                 "count": "1020",
+                 "state": "EnabledWithCount"
+                },
+                "legacy": {
+                 "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                 "full_text": "Only seen inside a quote",
+                 "lang": "en",
+                 "conversation_id_str": "102",
+                 "user_id_str": "100",
+                 "favorite_count": 4,
+                 "retweet_count": 1,
+                 "reply_count": 0,
+                 "bookmark_count": 2,
+                 "entities": {
+                  "urls": [],
+                  "hashtags": [],
+                  "user_mentions": []
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "who-to-follow-1",
+          "sortIndex": "5",
+          "content": {
+           "entryType": "TimelineTimelineModule",
+           "items": []
+          }
+         },
+         {
+          "entryId": "cursor-top-1",
+          "sortIndex": "1",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "up",
+           "cursorType": "Top"
+          }
+         },
+         {
+          "entryId": "cursor-bottom-0",
+          "sortIndex": "0",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "older",
+           "cursorType": "Bottom"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

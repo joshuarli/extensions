@@ -12,7 +12,7 @@ import {
   type ImageSource,
 } from "./post-html.ts";
 import { availablePosts, parseCreatedMs, postUrl, type Post } from "./thread-markdown.ts";
-import { THREAD_CSS } from "./thread-style.ts";
+import pageAssets from "./page-assets.json" with { type: "json" };
 
 export interface ProfileSnapshot {
   readonly profile: ProfileInfo;
@@ -32,61 +32,6 @@ interface Conversation {
 const FIRST_SNOWFLAKE_ID = 30_000_000_000n;
 const SNOWFLAKE_EPOCH_MS = 1_288_834_974_657n;
 const IMAGES_IN_FLIGHT = 8;
-const BLANK_IMAGE = "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=";
-
-const PROFILE_CSS = `
-.profile { max-width: 676px; margin: 0 auto 56px; display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 16px; align-items: start; }
-.profile > .avatar { grid-row: auto; width: 48px; height: 48px; font-size: 20px; }
-.profile h1 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 650; overflow-wrap: anywhere; }
-.profile .handle { font-size: 15px; }
-.profile p { margin: 12px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
-.profile .facts { color: var(--muted); font-size: 14px; }
-.profile nav { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 16px; font-variant-numeric: tabular-nums; }
-
-.year { font-size: 21px; line-height: 1.3; font-weight: 650; letter-spacing: -0.01em; margin: 72px 0 28px; padding-left: 64px; scroll-margin-top: 24px; font-variant-numeric: tabular-nums; }
-.year:first-child { margin-top: 0; }
-.conversation { margin-top: 36px; content-visibility: auto; contain-intrinsic-size: auto 160px; }
-.year + .conversation { margin-top: 0; }
-.conversation .post { grid-template-columns: 48px minmax(0, 1fr); margin-top: 20px; }
-.conversation .post:first-child { margin-top: 0; }
-.conversation .avatar { justify-self: end; width: 36px; height: 36px; }
-.own > .time { margin: 0; line-height: 25px; text-align: right; }
-.missing { display: block; padding: 12px 16px; border-radius: 10px; background: var(--fill); color: var(--muted); font-size: 14px; }
-footer { padding-left: 64px; }
-
-@media (max-width: 540px) {
-  .profile { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; }
-  .profile > .avatar { width: 44px; height: 44px; }
-  .profile h1 { font-size: 23px; }
-  .conversation .post { grid-template-columns: 44px minmax(0, 1fr); }
-  .conversation .avatar { width: 32px; height: 32px; }
-  .own > .time { font-size: 12px; }
-  .year, footer { padding-left: 56px; }
-}
-`;
-
-const IMAGE_LOADER = `
-const images = document.querySelectorAll("img[data-image]");
-const show = (image) => {
-  const saved = document.getElementById("image-" + image.dataset.image);
-  if (saved) image.src = "data:" + saved.dataset.type + ";base64," + saved.textContent;
-  else if (!image.classList.contains("avatar")) {
-    const note = document.createElement("span");
-    note.className = "missing";
-    note.textContent = "This picture was not saved.";
-    image.replaceWith(note);
-  }
-};
-const nearby = new IntersectionObserver((entries) => {
-  for (const { isIntersecting, target } of entries) {
-    if (!isIntersecting) continue;
-    nearby.unobserve(target);
-    show(target);
-  }
-}, { rootMargin: "1200px" });
-for (const image of images) nearby.observe(image);
-addEventListener("beforeprint", () => images.forEach(show));
-`;
 
 function publishedMs(post: Post): number {
   if (post.repost_of && /^\d+$/u.test(post.tweet_id)) {
@@ -219,7 +164,7 @@ export async function* profilePageHtml(snapshot: ProfileSnapshot, readImage: Rea
   const imageSource: ImageSource = (url) => {
     const index = imageIndexes.get(url) ?? imageIndexes.size;
     imageIndexes.set(url, index);
-    return `src="${BLANK_IMAGE}" data-image="${index}"`;
+    return `src="${pageAssets.blank_image}" data-image="${index}"`;
   };
 
   yield `<!doctype html>
@@ -229,7 +174,7 @@ export async function* profilePageHtml(snapshot: ProfileSnapshot, readImage: Rea
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(profilePageTitle(snapshot.profile))}</title>
-<style>${THREAD_CSS}${PROFILE_CSS}</style>
+<style>${pageAssets.thread_css.join("\n")}${pageAssets.profile_css.join("\n")}</style>
 </head>
 <body>
 ${profileHeaderHtml(snapshot, own, years, imageSource)}
@@ -251,7 +196,7 @@ ${profileHeaderHtml(snapshot, own, years, imageSource)}
     loading.push(imageElementHtml(url, index, readImage));
   }
   for (const element of loading) yield await element;
-  yield `<script>${IMAGE_LOADER}</script>
+  yield `<script>${pageAssets.image_loader.join("\n")}</script>
 </body>
 </html>
 `;

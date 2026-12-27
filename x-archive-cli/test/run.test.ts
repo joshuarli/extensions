@@ -7,8 +7,7 @@ import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
 import { HELIUM_BACKEND } from "../../lib/cli.ts";
 import { FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { credentialsCachePath, writeJsonFile } from "../src/state.ts";
-import { profileDbPath, SqliteProfileStore } from "../src/profile-db.ts";
-import { downloadProfile, downloadSelf, type RunOptions } from "../src/run.ts";
+import { downloadSelf, type RunOptions } from "../src/run.ts";
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(),
@@ -74,10 +73,8 @@ function options(): RunOptions {
     action: "export",
     outRoot,
     render: true,
-    singleFile: false,
     backend: HELIUM_BACKEND,
     cdpUrl: "http://127.0.0.1:9222",
-    offline: true,
     maxMediaBytes: 16 * 1024 * 1024,
     signal: new AbortController().signal,
   };
@@ -95,7 +92,7 @@ beforeEach(async () => {
     features: {},
   });
   mocks.seed.mockReset().mockResolvedValue({
-    bookmarks: { records: 0 }, likes: { records: 0 }, profiles: [],
+    bookmarks: { records: 0 }, likes: { records: 0 },
   });
   mocks.social.mockReset().mockResolvedValue({
     folder: "social-2026-11-25", following: 2, followers: 3, reason: "Following:complete, Followers:complete",
@@ -205,41 +202,5 @@ describe("downloadSelf export orchestration", () => {
     const folder = join(outRoot, first.folder);
     expect((readJson(join(folder, "bookmarks.json"))["bookmarks"] as unknown[])).toHaveLength(1);
     expect(readJson(join(folder, "debug.json"))["failures"]).toEqual(["Rendering failed: render exploded"]);
-  });
-});
-
-describe("downloadProfile export orchestration", () => {
-  it("fails loudly when the local profile archive is empty", async () => {
-    const targetDir = join(stateRoot, "x-archive", "state", "42");
-    mkdirSync(targetDir, { recursive: true });
-    writeJsonFile(join(targetDir, "profile-targets.json"), {
-      current: { targetUserId: "999", screenName: "nobody", operation: "UserOriginalsTimeline", capturedAt: "2026-11-25T00:00:00Z" },
-    });
-    await expect(downloadProfile("@nobody", options())).rejects.toThrow(
-      /The local archive for @nobody under .* is empty\. Run `x download nobody` first\./u,
-    );
-  });
-
-  it("writes the whole profile as one file with the pictures already on disk", async () => {
-    const targetDir = join(stateRoot, "x-archive", "state", "42"), folder = join(outRoot, "alice");
-    mkdirSync(targetDir, { recursive: true });
-    mkdirSync(join(folder, "media"), { recursive: true });
-    writeJsonFile(join(targetDir, "profile-targets.json"), {
-      current: { targetUserId: "42", screenName: "alice", operation: "UserOriginalsTimeline", capturedAt: "2026-11-25T00:00:00Z" },
-    });
-    writeFileSync(join(folder, "media", "300_0.jpg"), Buffer.alloc(2_000, 7));
-    const store = new SqliteProfileStore(profileDbPath(folder), "42");
-    await store.savePage([{
-      ...post("300", "A post with a picture"),
-      media: [{ type: "photo", url: "https://pbs.twimg.com/media/a.jpg?format=jpg&name=orig", alt_text: null }],
-    }], "42");
-    store.close();
-
-    const summary = await downloadProfile("@alice", { ...options(), singleFile: true });
-    expect(summary).toMatchObject({ singleFile: "alice.html", failures: [] });
-    const html = readFileSync(join(folder, "alice.html"), "utf8");
-    expect(html).toContain("A post with a picture");
-    expect(html).toContain('data-type="image/jpeg">' + Buffer.alloc(2_000, 7).toString("base64"));
-    expect(existsSync(join(folder, "alice.html.part"))).toBe(false);
   });
 });

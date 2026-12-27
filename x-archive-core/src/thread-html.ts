@@ -13,7 +13,7 @@ import {
   type ImageSource,
 } from "./post-html.ts";
 import { availablePosts, renderThreadMarkdown, threadTitle, type Post } from "./thread-markdown.ts";
-import { THREAD_CSS } from "./thread-style.ts";
+import pageAssets from "./page-assets.json" with { type: "json" };
 
 function postHtml(
   post: Post,
@@ -58,7 +58,7 @@ export function buildThreadPageHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(threadArchiveTitle(posts))}</title>
-<style>${THREAD_CSS}</style>
+<style>${pageAssets.thread_css.join("\n")}</style>
 </head>
 <body>
 <main class="thread">

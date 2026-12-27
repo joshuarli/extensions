@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/main.ts";
 
 const mocks = vi.hoisted(() => ({
-  downloadProfile: vi.fn(),
+  archiveProfiles: vi.fn(),
   downloadSelf: vi.fn(),
   social: vi.fn(),
   session: vi.fn(),
@@ -10,9 +10,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../src/run.ts", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/run.ts")>(),
-  downloadProfile: mocks.downloadProfile,
   downloadSelf: mocks.downloadSelf,
 }));
+vi.mock("../src/profile.ts", () => ({ archiveProfiles: mocks.archiveProfiles }));
 vi.mock("../src/social.ts", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/social.ts")>(),
   downloadSocialLists: mocks.social,
@@ -33,7 +33,6 @@ const summary = (label: string, failures: string[] = []) => ({
   archiveHtml: null,
   failures,
   collectionReason: "complete",
-  contextPosts: 0,
 });
 
 let stdout: ReturnType<typeof vi.spyOn>;
@@ -44,7 +43,7 @@ function written(spy: ReturnType<typeof vi.spyOn>): string {
 }
 
 beforeEach(() => {
-  mocks.downloadProfile.mockReset();
+  mocks.archiveProfiles.mockReset().mockResolvedValue(0);
   mocks.downloadSelf.mockReset();
   mocks.social.mockReset();
   mocks.session.mockReset().mockResolvedValue({ userId: "42", cookies: [] });
@@ -60,39 +59,41 @@ afterEach(() => {
 const flags = ["--backend=helium", "--cdp-url=http://127.0.0.1:1"];
 
 describe("x archive CLI orchestration", () => {
-  it("processes targets serially in order and prints a summary for each", async () => {
-    mocks.downloadProfile.mockImplementation(async (handle: string) => summary(handle));
-
-    expect(await main(["download", "alice", "bob", ...flags])).toBe(0);
-    const text = written(stderr);
-    expect(text.indexOf("[1/2] alice")).toBeLessThan(text.indexOf("[2/2] bob"));
-    expect(text).toContain("alice → alice/posts.json · 1 posts");
-    expect(text).toContain("bob → bob/posts.json · 1 posts");
-    expect(text).toContain("collection: complete");
-  });
-
-  it("reports non-fatal failures from every summary and exits 1", async () => {
-    mocks.downloadProfile.mockImplementation(async (handle: string) =>
-      summary(handle, [handle + " seeding unavailable"]));
-
-    expect(await main(["download", "alice", "bob", ...flags])).toBe(1);
-    const text = written(stderr);
-    expect(text).toContain("x completed with failures:");
-    expect(text).toContain("  alice seeding unavailable");
-    expect(text).toContain("  bob seeding unavailable");
-  });
-
-  it("stops after a target fails and never starts a later one", async () => {
-    mocks.downloadProfile.mockImplementation(async (handle: string) => {
-      if (handle === "bob") throw new Error("bad archive");
-      return summary(handle);
+  it("runs targets in order, handing neighbouring profiles to one x-profile run", async () => {
+    const order: string[] = [];
+    mocks.archiveProfiles.mockImplementation(async (args: readonly string[]) => {
+      order.push(args.join(" "));
+      return 0;
+    });
+    mocks.downloadSelf.mockImplementation(async () => {
+      order.push("self");
+      return [summary("bookmarks")];
     });
 
-    expect(await main(["download", "alice", "bob", "carol", ...flags])).toBe(1);
-    const text = written(stderr);
-    expect(text).toContain("x download failed: bad archive");
-    expect(text).toContain("[2/3] bob");
-    expect(text).not.toContain("[3/3] carol");
+    expect(await main(["download", "alice", "@bob", "self", "carol", "--no-render", ...flags])).toBe(0);
+    const passed = "--no-render --backend=helium --cdp-url=http://127.0.0.1:1";
+    expect(order).toEqual([`alice @bob ${passed}`, "self", `carol ${passed}`]);
+    expect(written(stderr)).toContain("[3/4] self\nself → bookmarks/posts.json · 1 posts");
+  });
+
+  it("reports non-fatal failures from self after the later profiles and exits 1", async () => {
+    mocks.downloadSelf.mockResolvedValue([summary("bookmarks", ["Rendering failed: disk full"])]);
+
+    expect(await main(["download", "self", "alice", ...flags])).toBe(1);
+    expect(mocks.archiveProfiles).toHaveBeenCalledOnce();
+    expect(written(stderr)).toContain("x completed with failures:\n  Rendering failed: disk full");
+  });
+
+  it("stops at a failed target with its status and never starts a later one", async () => {
+    mocks.archiveProfiles.mockResolvedValue(130);
+    expect(await main(["download", "alice", "self", ...flags])).toBe(130);
+    expect(mocks.downloadSelf).not.toHaveBeenCalled();
+
+    mocks.archiveProfiles.mockClear();
+    mocks.downloadSelf.mockRejectedValue(new Error("bad archive"));
+    expect(await main(["download", "self", "alice", ...flags])).toBe(1);
+    expect(written(stderr)).toContain("x download failed: bad archive");
+    expect(mocks.archiveProfiles).not.toHaveBeenCalled();
   });
 
   it("prints the saved list counts for x lists", async () => {

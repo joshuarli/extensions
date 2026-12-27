@@ -113,35 +113,25 @@ or CI priority changes are implied by this campaign.
 ## XSH profile archive
 
 The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
-keeps browser programs with their hosts. This pilot extends that work to one
-profile download. Follow [the runbook](../x-profile/README.md) to resume.
-Extensions owns X requests, page validation, storage, media and rendering.
+keeps browser programs with their hosts. [x-profile](../x-profile/README.md) is the
+port of the X profile archiver and is the only one: `dl x download HANDLE` runs it,
+and the TypeScript collector, thread backfill, database and page writers for the
+CLI are gone. Extensions owns X requests, validation, storage, media and rendering.
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#xsh-browser-callers)
-owns generic browser operations. Its native example checks the offline page.
-Live XSH capture uses Shadowdriver’s observe example. Keep the TypeScript suite and CLI
-available until real coverage and fixture comparisons justify any cutover.
+owns generic browser operations. Bookmarks, likes and lists stay in TypeScript, as
+does the extension's own profile page.
 
-- First target only, GeoffreyHuntley (14961859). At the start X reported
-  16,158 posts. All three feeds returned bottom termination on December 26,
-  2026 (136 originals pages, 505 replies, 105 reposts). The first pass yielded
-  15,853 distinct posts. Parent lookups added 11. X returned no post for
-  249 referenced IDs. Keep those separate from the 294-post difference
-  against the initial counter. X reported 16,163 during collection.
-  The archive covers the observed feeds, with historical completeness open.
-  Seven first-page Latest searches returned 64 distinct IDs, all present.
-  The windows were November 18–20, 2021, March 9 and October 18, 2022,
-  September 10 and all of November 2023, January 2024 and February 8, 2025.
-  Only March 9 and November 2023 terminated, both empty. Replaying the
-  private search cache produced a byte-identical export. Prioritize pagination
-  in the five open windows before expanding the date range.
-- Offline replay and the Shadowdriver check reached 15,864 distinct articles.
-  Of 5,193 distinct media URLs, 4,993 were saved and 192 exceeded 16 MB.
-  Four posters redirected to takedown notices and their four videos returned
-  HTTP 403. Keep the unavailable references visible. Count distinct files
-  by name in assets.ndjson because several posts can share an attachment.
-- Before broader use, compare both parsers against shared synthetic fixtures,
-  test account changes, expired cursors and interruption. Shadowdriver
-  passed live reads on all three feeds, cursor resume and parent lookups.
-  Eight posts newer than the snapshot are separate in the private updates
-  directory. Exclude them from the historical comparison. No production CLI
-  routing changes in this pilot.
+Evidence for the cutover, December 26, 2026:
+
+- Both decoders read 93 saved timeline pages (2,031 posts) to identical records.
+  They now share one synthetic response set and one expected result in the tests.
+- Both renderers drew the same 9,402-post archive. The single-file pages were byte
+  identical. `archive.html` differed in ten avatar initials where TypeScript cut an
+  emoji in half; that is fixed in the shared bookmark and like renderer.
+- `posts.json` differs on purpose: compact, ordered by post ID, media dimensions,
+  and collection evidence. [The guide](../x-profile/README.md#differences-from-the-typescript-archiver-it-replaced)
+  lists every difference.
+- Chromium opened both page kinds from disk for a 5-post and a 9,402-post archive:
+  every sampled picture decoded, the lightbox and thread viewer worked, and the
+  pages made no network request.
+- Not exercised: a live profile run on a bctl appliance, and Linux.

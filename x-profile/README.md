@@ -1,119 +1,107 @@
-# XSH profile pilot
+# X profile archiver
 
-This pilot is scoped to [Geoffrey Huntley](https://x.com/GeoffreyHuntley),
-account 14961859. The XSH programs run without Node or the TypeScript CLI.
-The signed-in browser supplies the site session. The archive contains private
-viewer-specific data. Keep the directory outside Git and do not publish it.
+Saves an X profile's posts, replies, reposts, reply threads and media to a
+folder, as JSON and as HTML that opens offline. It is written in XSH and
+reaches X through one hidden browser tab driven by
+[shadowdriver-tab](https://github.com/joshuarli/shadowdriver#drive-one-tab-from-another-process).
+`dl x download HANDLE` runs it; the options and output files are described in the
+[CLI guide](../x-archive-cli/README.md).
 
-Use XSH and xsht at 5490e600653dcc7ff29de5d278e29ed51073e8ac and a
-local signed-in Chromium CDP endpoint. Build the observer in the sibling
-Shadowdriver checkout. On the managed Mac you can substitute
-`sh ~/usr/bootstrap/xsh-run aarch64-apple-darwin ~/usr/bootstrap/xsh-runtime.lock`
-for `xsh` after checking the revision with `--version`.
+## Set up
 
-```sh
-umask 077
-d="$HOME/.local/share/dl/x/GeoffreyHuntley-xsh"
-mkdir -p "$d"
-(cd ../shadowdriver && cargo build --locked --example observe)
-driver=../shadowdriver/target/debug/examples/observe
-control=http://127.0.0.1:9222
-xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserOriginalsTimeline 2
-xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserRepliesTimeline 2
-xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserRepostsTimeline 2
-```
+1. Install the browser driver: `cargo install --locked --path ../shadowdriver --bin shadowdriver-tab`.
+   `X_ARCHIVE_SHADOWDRIVER` names another build.
+2. Sign in to X in a Chromium browser that has a CDP endpoint at
+   `http://127.0.0.1:9222`, or pass `--cdp-url`.
+3. Run `pnpm dl x download HANDLE`, or `x-profile/x-profile HANDLE` directly.
 
-Shadowdriver opens a separate tab for each operation. The observer keeps
-the selected request headers in memory and runs same-origin reads.
-Use only a trusted local driver and control URL. The child lifetime is
-four hours. Rerun after a timeout or login change. Forced interruption
-can leave the new tab open.
+The launcher uses the runtime pinned in `xsh-runtime.lock` through
+`~/usr/bootstrap/xsh-run`. Set `X_ARCHIVE_XSH` to an `xsh` binary on a machine
+without it.
 
-The last argument bounds additional pages. Repeat the corresponding command
-with a larger budget to continue. Each feed locks independently. A page
-becomes visible to export when its checkpoint advances after the raw response
-is saved. Ctrl-C stops the XSH process. Interrupting before checkpoint publication
-leaves the previous checkpoint usable. Rerun the command to resume.
-Transport failures stop the run. Each retry opens a fresh tab.
-A run pauses for the reported quota reset with three requests left.
-On HTTP failure, GraphQL errors, stalls, or unfamiliar data, inspect the
-failure and resume from the saved cursor. A zero exit can mean the page
-budget ran out. Check each `User*Timeline.json` for `ended`.
+An archive holds what the signed-in account may see. Keep it out of Git and do
+not publish it.
 
-## Reconcile missing parents
+## What a run does
 
-After all three feeds end, check the reply chains. Any reply in the saved
-pages can identify a missing parent by this account, including a reply by
-another user. Lookups follow further links from recovered posts.
-The driver opens a public status to observe TweetDetail.
-Use a small batch first.
+- **Feeds.** The tab opens the profile's Posts, Replies and Reposts pages. Each
+  request repeats the one the page just sent, with another cursor, so query IDs
+  and credentials are always current and never leave the tab. A page is saved in
+  one transaction with the cursor that follows it. A feed that already reached
+  its end stops at the first page whose posts are all saved.
+- **Resuming.** An interrupted feed continues from its cursor, then reads again
+  from the newest post down to what it already has. If X refuses a saved cursor,
+  that feed starts over once and keeps its posts.
+- **Threads.** Every saved reply names the post it answers. Posts the archive
+  lacks are looked up one at a time, this account's own first, and followed
+  upwards. X's answer that a post is gone is recorded and not asked again. A
+  failed lookup is tried at most six times over all runs.
+- **History.** X's feeds leave out some old posts. `--history 2021-11`,
+  `--history 2021-01..2021-12` or `--history all` also searches month by month
+  and adds what the feeds did not list. A month that ended is not searched again,
+  except the current one. X allows about 200 searches an hour.
+- **Limits.** The run waits when X's quota is spent, retries passing errors, and
+  stops if the browser signs out or changes account. An answer that arrives after
+  an account change is discarded.
+- **Files.** Each output is written beside its target and renamed into place, so
+  a failed or interrupted write leaves the previous file. A second run on the same
+  folder is refused.
 
-```sh
-xsh x-profile/download.xsh -- "$d" "$driver" "$control" TweetDetail 5
-```
+## Is an archive complete?
 
-Each lookup saves only the requested ID after checking the author. A
-tombstone or empty result for the specific entry writes JSON null in
-`parents/<id>.json`. A missing entry or an error stops the run. The command
-stops with three requests left in the quota. Repeat after reset and export
-again to include recovered posts.
-Remove an individual null marker only to request a fresh availability check.
-The archive never treats an unavailable reference as a recovered post.
+X's post counter also counts posts that it no longer shows, so the counter
+cannot decide. `export_metadata` in `posts.json` records what can:
 
-## Compare a historical window
+| Field | Complete when |
+| --- | --- |
+| `collection.feeds` | all three feeds say `terminated`: X marked the end of the list |
+| `stats.context_unchecked`, `context_failed` | both 0: every reply's parent is saved or known to be gone |
+| `stats.context_unreachable` | any number: X no longer returns these posts |
+| `collection.search` | `ended` equals `periods`, and `added` is small beside `matches` |
 
-Start with an existing posts.ndjson. Supply a start date and an exclusive
-end date up to 31 days later.
+The search row is a sample. `added / matches` over the searched months
+estimates how much the feeds and threads missed; search more months if it is not
+close to zero. X's search index itself can omit posts, so no result proves that a
+deleted or hidden post never existed.
 
-```sh
-xsh x-profile/search.xsh -- "$d" "$driver" "$control" 2022-03-09 2022-03-10
-```
+## Differences from the TypeScript archiver it replaced
 
-This samples the first Latest page that X sends to Chromium. X returned
-HTTP 404 on a separate search fetch. The pilot checks the observed query,
-product and numeric author ID, and caches the response under `search/`.
-Repeating a window uses that cache. The next export merges any new IDs
-after the parent lookups. A sample with `ended false` leaves pagination
-open. Even a terminated search cannot establish historical completeness.
+- It opens the older `archive.db` in place and upgrades it. The JSON keeps schema
+  version 2.
+- It needs no extension and no captured credentials, and it does not import
+  profile archives that old extension versions kept in the browser.
+- Only the current Posts, Replies and Reposts requests are used. The two retired
+  timeline requests are gone.
+- `posts.json` is compact, ordered newest first by post ID, and adds
+  `collection.feeds`, `collection.search` and `stats.context_unchecked`.
+- `debug.json` no longer lists request features.
+- `--export-only` needs no browser.
+- On the bctl backend, X is asked from the guest's browser instead of from the host.
 
-## Offline export and media
+## Code
 
-Run one export at a time. Keep the previous snapshot until its replacement
-succeeds. The export preserves post objects and deduplicates by string ID
-across pins, conversation modules and tabs. It groups posts by source feed.
-A new export includes pages committed since the last pass.
-
-```sh
-xsh x-profile/export.xsh -- "$d" >"$d/posts.part" && mv "$d/posts.part" "$d/posts.ndjson"
-xsh x-profile/media.xsh -- "$d" 100
-xsh x-profile/render.xsh -- "$d" >"$d/archive.part" && mv "$d/archive.part" "$d/archive.html"
-```
-
-The media argument bounds new attempts. Zero audits the cache offline.
-The media command atomically replaces assets.ndjson with one row per
-post and attachment, including the URL and outcome (saved, oversize, failed
-or pending). Exit 1 indicates outstanding files or invalid cached media.
-The renderer also refuses an oversized local file. Inspect diagnostics and
-retry with the same directory.
-Original photos, video posters and highest-bitrate MP4s are subject to
-the same 16 MB (16,777,216 byte) per-file maximum as the existing CLI.
-An oversized attachment retains its URL in the manifest and an entry in
-`oversize/`, without a local media file. Re-render after downloading.
-The renderer links only local files. The HTML is a snapshot and can be
-opened while another feed runs.
+`command.xsh` parses options and orders the work. `browser.xsh` owns the tab and
+retries, `collect.xsh`, `history.xsh` and `threads.xsh` choose what to ask for,
+`model.xsh` decodes X's answers and `store.xsh` keeps them. `output.xsh`,
+`media.xsh`, `render.xsh` and `page.xsh` write the files. The styles and page
+scripts are shared with the extension in `x-archive-core/src/render-assets.json`
+and `page-assets.json`.
 
 ## Checks
 
 ```sh
-(cd x-profile && xsht check . && xsht test)
-xsh x-profile/replay.xsh
-(cd ../shadowdriver && cargo build --locked --example evaluate)
-mkdir -p .work/tmp
-TMPDIR="$PWD/.work/tmp" xsh ../shadowdriver/examples/evaluate.xsh -- ../shadowdriver/target/debug/examples/evaluate "file://$d/archive.html" x-profile/tests/archive.js
+cd x-profile
+X_ARCHIVE_XSH=/path/to/xsh xsht test .
+xsht check .
+xsht lint .
 ```
 
-The Shadowdriver example uses a new native Chromium profile. Compare the
-reported count and unique IDs with `wc -l < "$d/posts.ndjson"`. Expect
-zero scripts and external references. Check that the first image has
-decoded when one is available. See the [roadmap](../docs/roadmap.md#xsh-profile-archive)
-for the completeness criteria.
+`tests/archive.xsh` runs the command against `fixtures/driver.xsh`, which replays
+recorded-shape answers in place of a browser: first and repeated runs, searches,
+media, both Ctrl-C steps, SIGKILL, a lost browser, a second run, refused cursors,
+account changes, rate limits and failed writes. `tests/model.xsh` and
+`x-archive-core/test/profile-feeds.test.ts` check the XSH and TypeScript decoders
+against the same responses and the same expected posts. Neither contacts X.
+
+To check a page in Chromium, evaluate JavaScript in it with the
+[Shadowdriver example](https://github.com/joshuarli/shadowdriver/blob/master/examples/evaluate.xsh).

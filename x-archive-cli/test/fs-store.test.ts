@@ -214,8 +214,7 @@ describe("sqlite collection stores", () => {
         checkpoint: async (key, cursor) => { checkpoints.push([key, cursor]); },
         deps: {
           credentials: async () => ({ authorization: "test", queryIds: { Bookmarks: "test" }, features: {} }),
-          currentUserId: async () => "123", readProfileTarget: async () => null,
-          writeProfileTarget: async () => {}, session: async () => ({ userId: "123", csrfToken: "test" }),
+          currentUserId: async () => "123", session: async () => ({ userId: "123", csrfToken: "test" }),
         },
       }, "Bookmarks")).rejects.toThrow("disk full");
       expect(checkpoints).toEqual([]);

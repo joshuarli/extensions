@@ -18,7 +18,8 @@ describe("x arguments", () => {
     expect(split).toEqual(joined);
     expect(split).toMatchObject({ kind: "download", args: {
       targets: ["self"],
-      options: { action: "download", outRoot: "./saved", backend: "bctl", render: false, noContext: true },
+      options: { action: "download", outRoot: "./saved", backend: "bctl", render: false },
+      profileOptions: ["--no-render", "--no-context", "--out=./saved", "--backend=bctl"],
     } });
   });
 
@@ -41,18 +42,18 @@ describe("x arguments", () => {
   });
 
   it("selects the action from flags and rejects contradictory ones", () => {
-    expect(parseArgs(["download", "self", "--export-only"])).toMatchObject({ args: { options: { action: "export", offline: true } } });
-    expect(parseArgs(["download", "self", "--offline"])).toMatchObject({ args: { options: { offline: true } } });
-    expect(parseArgs(["download", "self"])).toMatchObject({ args: { options: { offline: false } } });
+    expect(parseArgs(["download", "self", "--export-only"])).toMatchObject({ args: { options: { action: "export" } } });
     expect(parseArgs(["download", "self", "--collect-only"])).toMatchObject({ args: { options: { action: "collect" } } });
     expect(() => parseArgs(["download", "self", "--export-only", "--collect-only"])).toThrow("mutually exclusive");
   });
 
-  it("accepts --single-file for profile exports only", () => {
-    expect(parseArgs(["download", "alice", "--single-file"])).toMatchObject({ args: { options: { singleFile: true } } });
-    expect(parseArgs(["download", "alice"])).toMatchObject({ args: { options: { singleFile: false } } });
+  it("accepts --single-file and --history for profiles only", () => {
+    expect(parseArgs(["download", "alice", "--single-file", "--history", "2021-11"]))
+      .toMatchObject({ args: { profileOptions: ["--single-file", "--history=2021-11"] } });
+    expect(parseArgs(["download", "alice"])).toMatchObject({ args: { profileOptions: [] } });
     expect(() => parseArgs(["download", "alice", "self", "--single-file"])).toThrow("--single-file works only");
     expect(() => parseArgs(["download", "alice", "--single-file", "--collect-only"])).toThrow("--single-file works only");
+    expect(() => parseArgs(["download", "alice", "self", "--history=all"])).toThrow("--history works only");
   });
 
   it("defaults the downloads root and the media size limit", () => {

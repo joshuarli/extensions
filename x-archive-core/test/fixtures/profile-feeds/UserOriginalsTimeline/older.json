@@ -1,0 +1,204 @@
+{
+ "data": {
+  "user": {
+   "result": {
+    "__typename": "User",
+    "timeline": {
+     "timeline": {
+      "instructions": [
+       {
+        "type": "TimelineAddEntries",
+        "entries": [
+         {
+          "entryId": "tweet-108",
+          "sortIndex": "9108",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "Tweet",
+              "rest_id": "108",
+              "core": {
+               "user_results": {
+                "result": {
+                 "__typename": "User",
+                 "rest_id": "100",
+                 "core": {
+                  "screen_name": "ada",
+                  "name": "Ada 🧮 Example",
+                  "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                 },
+                 "avatar": {
+                  "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                 },
+                 "is_blue_verified": true,
+                 "legacy": {
+                  "followers_count": 1200
+                 }
+                }
+               }
+              },
+              "source": "<a href=\"https://x.example\">Web</a>",
+              "views": {
+               "count": "1080",
+               "state": "EnabledWithCount"
+              },
+              "legacy": {
+               "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+               "full_text": "A link",
+               "lang": "en",
+               "conversation_id_str": "108",
+               "user_id_str": "100",
+               "favorite_count": 3,
+               "retweet_count": 1,
+               "reply_count": 0,
+               "bookmark_count": 2,
+               "entities": {
+                "urls": [],
+                "hashtags": [],
+                "user_mentions": []
+               }
+              },
+              "card": {
+               "legacy": {
+                "name": "summary",
+                "binding_values": [
+                 {
+                  "key": "title",
+                  "value": {
+                   "string_value": "Card title"
+                  }
+                 },
+                 {
+                  "key": "description",
+                  "value": {
+                   "string_value": "Card text"
+                  }
+                 },
+                 {
+                  "key": "card_url",
+                  "value": {
+                   "string_value": "https://t.co/card"
+                  }
+                 }
+                ]
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "tweet-107",
+          "sortIndex": "9107",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "TweetWithVisibilityResults",
+              "tweet": {
+               "__typename": "Tweet",
+               "rest_id": "107",
+               "core": {
+                "user_results": {
+                 "result": {
+                  "__typename": "User",
+                  "rest_id": "100",
+                  "core": {
+                   "screen_name": "ada",
+                   "name": "Ada 🧮 Example",
+                   "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+                  },
+                  "avatar": {
+                   "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+                  },
+                  "is_blue_verified": true,
+                  "legacy": {
+                   "followers_count": 1200
+                  }
+                 }
+                }
+               },
+               "source": "<a href=\"https://x.example\">Web</a>",
+               "views": {
+                "count": "1070",
+                "state": "EnabledWithCount"
+               },
+               "legacy": {
+                "created_at": "Mon Nov 15 10:00:00 +0000 2021",
+                "full_text": "Limited replies",
+                "lang": "en",
+                "conversation_id_str": "107",
+                "user_id_str": "100",
+                "favorite_count": 2,
+                "retweet_count": 1,
+                "reply_count": 0,
+                "bookmark_count": 2,
+                "entities": {
+                 "urls": [],
+                 "hashtags": [],
+                 "user_mentions": []
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "tweet-106",
+          "sortIndex": "9106",
+          "content": {
+           "entryType": "TimelineTimelineItem",
+           "itemContent": {
+            "itemType": "TimelineTweet",
+            "tweet_results": {
+             "result": {
+              "__typename": "TweetTombstone",
+              "tombstone": {
+               "text": {
+                "text": "This post was deleted."
+               }
+              }
+             }
+            }
+           }
+          }
+         },
+         {
+          "entryId": "cursor-top-1",
+          "sortIndex": "1",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "up",
+           "cursorType": "Top"
+          }
+         },
+         {
+          "entryId": "cursor-bottom-0",
+          "sortIndex": "0",
+          "content": {
+           "entryType": "TimelineTimelineCursor",
+           "value": "unused",
+           "cursorType": "Bottom"
+          }
+         }
+        ]
+       },
+       {
+        "type": "TimelineTerminateTimeline",
+        "direction": "Bottom"
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

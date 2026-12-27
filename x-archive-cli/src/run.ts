@@ -3,12 +3,10 @@ import { join } from "node:path";
 import {
   collect,
   collectLikes,
-  collectProfile,
 } from "../../x-archive-core/src/collector.ts";
 import {
   assembleBookmarkArchive,
   assembleLikesArchive,
-  assembleProfileArchive,
 } from "../../x-archive-core/src/storage.ts";
 import { buildMediaManifest, collectMediaJobs } from "../../x-archive-core/src/media.ts";
 import {
@@ -16,28 +14,20 @@ import {
   likesFolderName,
 } from "../../x-archive-core/src/export-paths.ts";
 import { buildDebugReport } from "../../x-archive-core/src/debug.ts";
-import { Effect } from "effect";
-import { graphqlRequest, RequestFailure } from "../../x-archive-core/src/api.ts";
-import { extractLookupUserId } from "../../x-archive-core/src/collector.ts";
-import { rederiveBookmark } from "../../x-archive-core/src/raw.ts";
+import { RequestFailure } from "../../x-archive-core/src/api.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
-import { PROFILE_TABS, parseProfileScreenName, type Credentials } from "../../x-archive-core/src/capture.ts";
+import type { Credentials } from "../../x-archive-core/src/capture.ts";
 import { FsBookmarksStore, FsLikesStore } from "./fs-store.ts";
-import { SqliteProfileStore, profileDbPath } from "./profile-db.ts";
 import type { Backend } from "./backend.ts";
 import {
   buildDeps,
-  cookieSession,
   readCapturedCredentials,
   readBrowserSession,
   type XSession,
 } from "./deps.ts";
 import { downloadPostsMedia, filterCompletedMedia, formatSize } from "./media.ts";
 import { downloadSocialLists, ownScreenName } from "./social.ts";
-import { writeProfilePage } from "./profile-page.ts";
 import { writeJsonFile } from "./state.ts";
-import { syncContextThreads } from "./context.ts";
-import { openConversationFetcher, type ConversationFetcherSession } from "./conversation-browser.ts";
 import { seedFromHelium } from "./seed.ts";
 import { createProgressReporter, type ProgressReporter } from "../../lib/progress.ts";
 
@@ -48,11 +38,8 @@ export interface RunOptions {
   action: "download" | "collect" | "export";
   outRoot: string;
   render: boolean;
-  singleFile: boolean;
   backend: Backend;
   cdpUrl: string;
-  noContext?: boolean;
-  offline?: boolean;
   maxMediaBytes: number;
   signal: AbortSignal;
 }
@@ -74,10 +61,8 @@ export interface RunSummary {
   mediaFailed: number;
   mediaSkipped: number;
   archiveHtml: string | null;
-  singleFile?: string;
   failures: string[];
   collectionReason: string;
-  contextPosts: number;
 }
 
 class StatusLog {
@@ -109,45 +94,6 @@ export function progressLogger(progress: ProgressReporter, label: string): ({ po
   };
 }
 
-async function resolveTargetUserId(
-  session: XSession,
-  credentials: Credentials,
-  screenName: string,
-  status: StatusLog,
-  signal: AbortSignal,
-): Promise<string> {
-  const cached = await buildDeps(session, credentials).readProfileTarget(session.userId);
-  if (cached?.screenName === screenName && cached.targetUserId) return cached.targetUserId;
-  const queryId = credentials.queryIds["UserByScreenName"];
-  if (!queryId) {
-    throw new Error("The UserByScreenName lookup was never captured. Open https://x.com/" + screenName + " in Helium once, then retry.");
-  }
-  const authorization = credentials.authorization;
-  if (!authorization) throw new Error("Captured credentials carry no authorization header. Open x.com in Helium once, then retry.");
-  status.say("session", "Resolving @" + screenName + " to an X user id…");
-  void queryId;
-  const body = await Effect.runPromise(
-    graphqlRequest(session.userId, credentials, "UserByScreenName", { screen_name: screenName }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]), async () => cookieSession(session)),
-  ).catch((cause: unknown) => {
-    if (wasStopped(cause)) throw cause;
-    throw new Error("X could not resolve @" + screenName + ": " + (cause instanceof Error ? cause.message : String(cause)));
-  });
-  const restId = extractLookupUserId(body);
-  if (!restId) {
-    throw new Error("X could not resolve @" + screenName + " to a user id. Check the handle and reopen the profile in Helium.");
-  }
-  const target = {
-    targetUserId: restId,
-    screenName,
-    operation: (credentials.queryIds["UserOriginalsTimeline"] ? "UserOriginalsTimeline"
-      : credentials.queryIds["UserRepliesTimeline"] ? "UserRepliesTimeline"
-      : "UserTweetsAndReplies") as "UserOriginalsTimeline" | "UserRepliesTimeline" | "UserTweetsAndReplies",
-    capturedAt: new Date().toISOString(),
-  };
-  await buildDeps(session, credentials).writeProfileTarget(session.userId, target);
-  return restId;
-}
-
 interface FinishExportInput {
   session: XSession;
   credentials: Credentials;
@@ -162,7 +108,6 @@ interface FinishExportInput {
   debugTool: string;
   archiveMeta: unknown;
   collectionReason: string;
-  contextPosts: number;
 }
 
 async function finishExport(input: FinishExportInput): Promise<RunSummary> {
@@ -225,7 +170,7 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   if (options.render) {
     status.say("rendering", "Rendering archive.html…");
     try {
-      const rendered = await renderArchive({ folder: outDir, noFetch: options.offline === true });
+      const rendered = await renderArchive({ folder: outDir });
       archiveHtml = rendered.output;
       status.say("rendering", "Rendered archive.html (" + rendered.posts + " posts).");
     } catch (error) {
@@ -246,7 +191,6 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
     archiveHtml,
     failures,
     collectionReason,
-    contextPosts: input.contextPosts,
   };
 }
 
@@ -272,7 +216,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
       const state = await store.loadState();
       return { folder: "-", jsonFile: "-", posts: (await store.allRecords()).length,
         mediaTotal: 0, mediaDownloaded: 0, mediaFailed: 0, mediaSkipped: 0, archiveHtml: null, failures: [],
-        collectionReason: state?.reason ?? "unknown", contextPosts: 0 };
+        collectionReason: state?.reason ?? "unknown" };
     }
   }
   const state = await store.loadState();
@@ -292,7 +236,6 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
     archive: archive as unknown as Record<string, unknown>,
     posts: archive.bookmarks,
     mediaFailedInArchive: 0,
-    contextPosts: 0,
     debugTool: "x-bookmarks-debug",
     archiveMeta: archive.export_metadata,
     collectionReason: (archive.export_metadata as Record<string, unknown>)["collection"]
@@ -323,7 +266,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
       const state = await store.loadState();
       return { folder: "-", jsonFile: "-", posts: (await store.allRecords()).length,
         mediaTotal: 0, mediaDownloaded: 0, mediaFailed: 0, mediaSkipped: 0, archiveHtml: null, failures: [],
-        collectionReason: state?.reason ?? "unknown", contextPosts: 0 };
+        collectionReason: state?.reason ?? "unknown" };
     }
   }
   const state = await store.loadState();
@@ -343,147 +286,10 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
     archive: archive as unknown as Record<string, unknown>,
     posts: archive.likes,
     mediaFailedInArchive: 0,
-    contextPosts: 0,
     debugTool: "x-likes-debug",
     archiveMeta: archive.export_metadata,
     collectionReason: String(((archive.export_metadata as Record<string, unknown>)["collection"] as Record<string, unknown> | undefined)?.["reason"] ?? "unknown"),
   });
-}
-
-export async function downloadProfile(handle: string, options: RunOptions): Promise<RunSummary> {
-  const input = handle.replace(/^@/u, "");
-  const screenName = parseProfileScreenName(input.startsWith("http") ? input : "https://x.com/" + input);
-  if (!screenName) {
-    throw new Error("Could not read a profile handle from \"" + handle + "\". Pass @handle, a bare handle, or an x.com profile URL.");
-  }
-  const progress = createProgressReporter();
-  const status = new StatusLog(progress);
-  status.say("session", "Connecting to " + options.cdpUrl + "…");
-  const session = await readBrowserSession(options.cdpUrl, options.backend);
-  status.say("session", "Reading captured X credentials…");
-  const credentials = await readCapturedCredentials(session, options.cdpUrl, options.backend, {
-    required: [["UserByScreenName"], ...PROFILE_TABS.map(({ operation }) => [operation])],
-    screenName,
-    onStatus: (text) => status.say("session", text),
-    signal: options.signal,
-  });
-  const targetUserId = await resolveTargetUserId(session, credentials, screenName, status, options.signal);
-  const profileDir = screenName.toLowerCase();
-  const outDir = join(options.outRoot, profileDir);
-  mkdirSync(outDir, { recursive: true });
-  const store = new SqliteProfileStore(profileDbPath(outDir), targetUserId);
-  let contextGaps: { failed: number; unreachable: number } | null = null;
-  status.say("session", "Checking legacy extension archives…");
-  if (options.backend.kind === "bctl") {
-    status.say("session", "Seeding needs the Helium extension, which the bctl appliance does not have; continuing with the local store.");
-  } else {
-    try {
-      const seed = await seedFromHelium(session, options.cdpUrl, { onlyProfileTarget: targetUserId, profileStore: store });
-      const profile = seed.profiles[0];
-      if (profile) status.say("session", "Seeded from Helium: " + profile.records + " saved posts"
-        + (profile.already ? " (already up to date)" : ` (${profile.added ?? 0} added, ${profile.updated ?? 0} updated)`) + ".");
-    } catch (error) {
-      status.say("session", "Helium seeding unavailable: " + (error instanceof Error ? error.message : String(error)) + ". Continuing with the local store.");
-    }
-  }
-  const deps = buildDeps(session, credentials);
-  if (options.action !== "export") {
-    status.say("collecting", "Scanning @" + screenName + " (existing saved posts are retained)…");
-    try {
-      await collectProfile({
-        userId: session.userId,
-        store,
-        deps,
-        signal: runSignal(options),
-        report: (text) => status.report(text),
-        onProgress: progressLogger(status.progress, screenName),
-      });
-    } catch (error) {
-      if (!wasStopped(error)) throw error;
-      status.say("stopping", "Stopped; exporting what was saved.");
-    }
-    if (options.signal.aborted) {
-      status.say("stopping", "Skipping thread context after interrupt.");
-    } else if (options.noContext) {
-      status.say("collecting", "Skipping thread context fetch (--no-context).");
-    } else {
-      status.say("collecting", "Fetching thread context — ancestors of archived replies (text only, no media)…");
-      let fetcher: ConversationFetcherSession | null = null;
-      try {
-        fetcher = await openConversationFetcher(options.cdpUrl);
-        const context = await syncContextThreads({
-          store,
-          targetUserId,
-          signal: runSignal(options),
-          report: (text) => status.report(text),
-          fetchConversation: (focalId, signal) => fetcher!.fetchConversation(focalId, signal),
-        });
-        contextGaps = { failed: context.failed, unreachable: context.unreachable };
-        status.say("collecting", "Context: " + context.stored + " posts stored (" + context.fetched + " pages fetched, " + context.failed + " failed, " + context.unreachable + " unreachable).");
-      } catch (error) {
-        status.say("collecting", "Context backfill failed: " + (error instanceof Error ? error.message : String(error)) + ". Re-running `x download " + screenName + "` resumes it; the archive exports with what it has.");
-      } finally {
-        await fetcher?.close();
-      }
-    }
-    if (options.action === "collect") {
-      const state = await store.loadState(targetUserId);
-      progress.finish();
-      return { folder: "-", jsonFile: "-", posts: (await store.allRecords()).length,
-        mediaTotal: 0, mediaDownloaded: 0, mediaFailed: 0, mediaSkipped: 0, archiveHtml: null, failures: [],
-        collectionReason: state?.reason ?? "unknown", contextPosts: await store.contextCount() };
-    }
-  }
-  const state = await store.loadState(targetUserId);
-  const raw = await store.allRecords();
-  if (options.action === "export" && raw.length === 0) {
-    throw new Error("The local archive for @" + screenName + " under " + outDir + " is empty. Run `x download " + screenName + "` first.");
-  }
-  const rawContext = await store.allContextRecords();
-  status.say("export", "Assembling posts.json…");
-  const archive = assembleProfileArchive(raw, state, session.userId, targetUserId, rawContext);
-  (archive.export_metadata as Record<string, unknown>)["requested_profile"] = screenName;
-  if (contextGaps) {
-    const stats = (archive.export_metadata as { stats?: Record<string, unknown> }).stats;
-    if (stats) {
-      stats["context_failed"] = contextGaps.failed;
-      stats["context_unreachable"] = contextGaps.unreachable;
-    }
-  }
-  const folder = profileDir;
-  mkdirSync(outDir, { recursive: true });
-  writeJsonFile(join(outDir, "posts.json"), archive, 0o644);
-  const summary = await finishExport({
-    session, credentials, options, status, outDir, folder,
-    jsonFile: "posts.json",
-    archive: archive as unknown as Record<string, unknown>,
-    posts: archive.posts,
-    mediaFailedInArchive: 0,
-    contextPosts: rawContext.length,
-    debugTool: "x-profile-posts-debug",
-    archiveMeta: archive.export_metadata,
-    collectionReason: String(((archive.export_metadata as Record<string, unknown>)["collection"] as Record<string, unknown> | undefined)?.["reason"] ?? "unknown"),
-  });
-  if (options.singleFile) {
-    const filename = profileDir + ".html";
-    status.say("rendering", "Writing " + filename + " with its pictures…");
-    try {
-      const page = await writeProfilePage({
-        profile: { ...archive.profile, screen_name: archive.profile.screen_name ?? screenName },
-        posts: raw.map(rederiveBookmark),
-        context: rawContext.map(rederiveBookmark),
-        capturedAtIso: new Date().toISOString(),
-        stoppedEarly: state?.posts === "partial",
-      }, { folder: outDir, filename, offline: options.offline === true, signal: options.signal });
-      summary.singleFile = filename;
-      status.say("rendering", "Wrote " + filename + " with " + page.pictures + " pictures"
-        + (page.missingPictures ? "; " + page.missingPictures + " could not be saved" : "") + ".");
-    } catch (error) {
-      summary.failures.push("Writing " + filename + " failed: " + (error instanceof Error ? error.message : String(error)));
-    }
-  }
-  progress.finish();
-  return summary;
 }
 
 const SELF_FOLDER_PREFIXES = ["bookmarks-", "likes-", "social-"] as const;
@@ -538,7 +344,7 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
         + (seed.bookmarks.already ? " (already up to date)" : ` (${seed.bookmarks.added ?? 0} added, ${seed.bookmarks.updated ?? 0} updated)`)
         + ", likes " + seed.likes.records + " posts"
         + (seed.likes.already ? " (already up to date)" : ` (${seed.likes.added ?? 0} added, ${seed.likes.updated ?? 0} updated)`)
-        + (seed.profiles.length ? ", " + seed.profiles.length + " profile archive(s)" : "") + ".");
+        + ".");
     } catch (error) {
       if (!options.signal.aborted) selfFailures.push("Helium seeding unavailable: " + (error instanceof Error ? error.message : String(error)));
       status.say("session", "Helium seeding unavailable: " + (error instanceof Error ? error.message : String(error)) + ". Continuing with the local store.");
@@ -582,14 +388,13 @@ export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
 }
 
 export function printSummary(label: string, summary: RunSummary): void {
-  const html = (summary.archiveHtml ? " · archive.html" : "") + (summary.singleFile ? " · " + summary.singleFile : "");
+  const html = summary.archiveHtml ? " · archive.html" : "";
   process.stderr.write(
     label + " → " + summary.folder + "/" + summary.jsonFile
     + " · " + summary.posts + " posts"
     + " · media " + summary.mediaDownloaded + "/" + summary.mediaTotal + " downloaded"
     + (summary.mediaFailed ? " (" + summary.mediaFailed + " unavailable)" : "")
     + (summary.mediaSkipped ? " (" + summary.mediaSkipped + " skipped: too large)" : "")
-    + (summary.contextPosts ? " · context " + summary.contextPosts + " posts" : "")
     + (summary.failures.length ? " · " + summary.failures.length + " failure(s)" : "")
     + " · collection: " + summary.collectionReason
     + html + "\n",

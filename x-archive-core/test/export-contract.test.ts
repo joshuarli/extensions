@@ -45,14 +45,13 @@ describe("X export contract", () => {
         author: { name: "Alice", screen_name: "alice" },
       },
     ];
-    writeFileSync(join(folder, "posts.json"), JSON.stringify({
-      posts,
-      profile: { name: "Alice", screen_name: "alice" },
-      export_metadata: { exported_at: "2026-01-01", collection: { posts: "complete" } },
+    writeFileSync(join(folder, "bookmarks.json"), JSON.stringify({
+      bookmarks: posts,
+      export_metadata: { exported_at: "2026-01-01", collection: { bookmarks: "complete" } },
     }));
 
-    const first = await renderArchive({ folder, output: join(folder, "one.html"), noFetch: true });
-    const second = await renderArchive({ folder, output: join(folder, "two.html"), noFetch: true });
+    const first = await renderArchive({ folder, output: join(folder, "one.html") });
+    const second = await renderArchive({ folder, output: join(folder, "two.html") });
     expect(readFileSync(first.output, "utf8")).toBe(readFileSync(second.output, "utf8"));
 
     const html = readFileSync(first.output, "utf8");
@@ -64,7 +63,6 @@ describe("X export contract", () => {
     expect(html).toContain("@carol");
     expect(html).toContain("Oct 10, 2018 · 8:19 PM");
     expect(html).toContain("A card");
-    expect(html).toContain('<div class="handle">@alice</div>');
     expect(html).not.toContain("unknown date");
   });
 });

@@ -25,8 +25,8 @@ The save reads the conversation from the page, or asks X with the last captured
 new request. It follows up to 20 further pages of replies; if X fails or has
 more, the footer and the status say that some replies are missing.
 
-Rendering lives in `x-archive-core/src/thread-html.ts`, `post-html.ts` and
-`thread-style.ts`.
+Rendering lives in `x-archive-core/src/thread-html.ts` and `post-html.ts`; the
+styles and page scripts are in `page-assets.json`.
 
 ## Save a profile
 
@@ -48,7 +48,9 @@ parent was not read links to it on X. The terminal command
 parents. Pictures are stored in the file and decoded when they scroll near, so
 a file with thousands of posts still opens quickly.
 
-Rendering lives in `x-archive-core/src/profile-html.ts`.
+Rendering lives in `x-archive-core/src/profile-html.ts`. The terminal command is a
+separate program, [x-profile](../x-profile/README.md), that shares its styles, page
+scripts and test responses.
 
 ## Credential capture
 
@@ -61,10 +63,10 @@ with page requests; it never records post content or writes secrets into an
 export.
 
 `x-archive-cli` reads that storage key from the extension service worker over
-CDP to authenticate its own GraphQL calls (see `x-archive-cli/src/deps.ts`).
+CDP to authenticate its GraphQL calls for bookmarks, likes and lists (see `x-archive-cli/src/deps.ts`).
 It reads cookies itself over CDP and keeps a 30-day credential cache when no
 extension or signed-in browser is available.
 
-Archives previously collected into the extension's IndexedDB are still read
+Bookmarks and likes previously collected into the extension's IndexedDB are still read
 by the CLI's legacy seeding path (`x-archive-cli/src/seed.ts`); the extension
 no longer writes those databases and no migration is required.

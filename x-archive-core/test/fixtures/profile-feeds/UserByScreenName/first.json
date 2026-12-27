@@ -1,0 +1,40 @@
+{
+ "data": {
+  "user": {
+   "result": {
+    "__typename": "User",
+    "rest_id": "100",
+    "core": {
+     "screen_name": "ada",
+     "name": "Ada 🧮 Example",
+     "created_at": "Tue Mar 02 09:00:00 +0000 2021"
+    },
+    "avatar": {
+     "image_url": "https://pbs.twimg.com/profile_images/100/a_normal.jpg"
+    },
+    "is_blue_verified": true,
+    "legacy": {
+     "followers_count": 1200
+    },
+    "privacy": {
+     "protected": false
+    },
+    "relationship_perspectives": {
+     "following": false
+    },
+    "tweet_counts": {
+     "tweets": 12
+    },
+    "relationship_counts": {
+     "followers": 1200
+    },
+    "profile_bio": {
+     "description": "Counting <things> & more"
+    },
+    "banner": {
+     "image_url": "https://pbs.twimg.com/profile_banners/100/1"
+    }
+   }
+  }
+ }
+}

@@ -26,9 +26,12 @@ const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 export interface ArchiveDeps {
   credentials(userId: string): Promise<Credentials>;
   currentUserId(): Promise<string | null>;
+  session: XSessionProvider;
+}
+
+export interface ProfileDeps extends ArchiveDeps {
   readProfileTarget(userId: string): Promise<ProfileTarget | null>;
   writeProfileTarget(userId: string, target: ProfileTarget): Promise<void>;
-  session: XSessionProvider;
 }
 
 export interface BookmarksStore {
@@ -48,7 +51,6 @@ export interface ProfileStore {
   savePage(items: RawBookmark[], targetUserId: string): Promise<void>;
   loadState(targetUserId: string): Promise<ProfileScanState | null>;
   saveState(targetUserId: string, state: ProfileScanState): Promise<void>;
-  allKnown?(items: RawBookmark[], targetUserId: string): Promise<boolean>;
 }
 
 const MAX_EMPTY_PAGES = 3;
@@ -138,7 +140,6 @@ interface CollectionOptions<Store> {
   progressBase?: { posts: number; pages: number };
   resumeCursors?: Record<string, string>;
   checkpoint?: (key: string, cursor: string | null) => Promise<void>;
-  stopWhenAllKnown?: (items: RawBookmark[]) => Promise<boolean>;
 }
 
 interface PageSpec<Item> {
@@ -151,7 +152,7 @@ interface PageSpec<Item> {
   invalidMessage: string;
 }
 
-async function scanPages<Item extends Bookmark>(options: CollectionOptions<unknown>, spec: PageSpec<Item>): Promise<{ total: number; stoppedEarly: boolean }> {
+async function scanPages<Item extends Bookmark>(options: CollectionOptions<unknown>, spec: PageSpec<Item>): Promise<number> {
   const { userId, signal, report } = options;
   const resumeKey = spec.stateKey ?? spec.operation;
   const visited = new Set<string>();
@@ -186,9 +187,6 @@ async function scanPages<Item extends Bookmark>(options: CollectionOptions<unkno
     const result = spec.parse(response, new Date().toISOString());
     if (!result.valid) throw new Error(spec.invalidMessage + (result.detail ? " Details: " + result.detail : ""));
     pages++;
-    const stopAfterThisPage = options.stopWhenAllKnown && !recoveredFromCursor && result.items.length > 0
-      ? await options.stopWhenAllKnown(result.items)
-      : false;
     if (result.items.length) {
       await spec.save(result.items);
       total += result.items.length;
@@ -202,15 +200,10 @@ async function scanPages<Item extends Bookmark>(options: CollectionOptions<unkno
       pages: pages + (options.progressBase?.pages ?? 0),
     });
     const next = result.terminated ? null : result.nextCursor;
-    if (stopAfterThisPage) {
-      await options.checkpoint?.(resumeKey, null);
-      report(spec.label + ": caught up to archived posts; stopped after " + pages + " page(s).");
-      return { total, stoppedEarly: true };
-    }
     await options.checkpoint?.(resumeKey, next);
-    if (!next) return { total, stoppedEarly: false };
+    if (!next) return total;
     if (visited.has(next) || next === cursor) {
-      if (result.items.length === 0) return { total, stoppedEarly: false };
+      if (result.items.length === 0) return total;
       throw new Error("X returned a repeated cursor. Collection is partial.");
     }
     if (empty >= MAX_EMPTY_PAGES) throw new Error("X returned three empty pages. Collection is partial.");
@@ -225,7 +218,7 @@ export async function collectTimeline(
   operation: "Bookmarks" | "BookmarkFolderTimeline",
   folderId?: string,
 ): Promise<number> {
-  const { total } = await scanPages(options, {
+  return scanPages(options, {
     operation,
     buildVariables: (cursor) => {
       const variables: Record<string, unknown> = operation === "Bookmarks"
@@ -243,7 +236,6 @@ export async function collectTimeline(
     label: operation,
     invalidMessage: "X changed its timeline response. Partial results were preserved.",
   });
-  return total;
 }
 
 async function collectFolderList(options: CollectionOptions<BookmarksStore>): Promise<Folder[]> {
@@ -433,9 +425,9 @@ async function collectProfileTimeline(
   options: CollectionOptions<ProfileStore>,
   operation: ProfileOperation,
   targetUserId: string,
-): Promise<{ total: number; profile: ProfileInfo | null; stoppedEarly: boolean }> {
+): Promise<{ total: number; profile: ProfileInfo | null }> {
   let profile: ProfileInfo | null = null;
-  const { total, stoppedEarly } = await scanPages(options, {
+  const total = await scanPages(options, {
     operation,
     buildVariables: (cursor) => profileTimelineVariables(operation, targetUserId, cursor),
     parse: (data, observedAt) => {
@@ -449,7 +441,7 @@ async function collectProfileTimeline(
     label: operation,
     invalidMessage: "X changed its profile timeline response. Partial results were preserved.",
   });
-  return { total, profile, stoppedEarly };
+  return { total, profile };
 }
 
 export function extractLookupUserId(response: unknown): string | null {
@@ -465,7 +457,7 @@ export function extractLookupUserId(response: unknown): string | null {
 }
 
 export async function collectProfile(
-  options: CollectionOptions<ProfileStore>,
+  options: CollectionOptions<ProfileStore> & { deps: ProfileDeps },
   requested?: { screenName?: string },
 ): Promise<ProfileScanState> {
   const { signal, userId, report } = options;
@@ -536,7 +528,6 @@ export async function collectProfile(
   }
   const lookedUpProfile = parseProfileLookup(lookup);
   const saved = await options.store.loadState(targetUserId);
-  const completedOperations = new Set(saved?.completed_operations ?? []);
   const started = new Date().toISOString();
   const baseProfile: ProfileScanProfile = {
     user_id: targetUserId,
@@ -555,7 +546,6 @@ export async function collectProfile(
     ...(operations.length ? { operation: operations[0] } : {}),
     profile: lookedUpProfile ?? saved?.profile ?? baseProfile,
     cursors: saved?.cursors,
-    completed_operations: [...completedOperations],
   };
   state.cursors = state.cursors ?? {};
   const withCursor: CollectionOptions<ProfileStore> = {
@@ -582,37 +572,27 @@ export async function collectProfile(
     let cumulativePosts = 0;
     let cumulativePages = 0;
     let mergedProfile: ProfileScanProfile | null = null;
-    let stoppedOperations = 0;
-    const allKnown = options.store.allKnown?.bind(options.store);
     for (const operation of operations) {
-      const stopWhenAllKnown = completedOperations.has(operation) && allKnown
-        ? (items: Bookmark[]) => allKnown(items, targetUserId)
-        : undefined;
       stopped(signal);
       let opPages = 0;
       const base = { posts: cumulativePosts, pages: cumulativePages };
       const opOptions: CollectionOptions<ProfileStore> = {
         ...withCursor,
         progressBase: base,
-        ...(stopWhenAllKnown ? { stopWhenAllKnown } : {}),
         onProgress: (snapshot) => {
           opPages = snapshot.pages - base.pages;
           options.onProgress?.(snapshot);
         },
       };
-      let result: { total: number; profile: ProfileScanProfile | null; stoppedEarly: boolean };
+      let result: { total: number; profile: ProfileScanProfile | null };
       try {
         result = await collectProfileTimeline(opOptions, operation, targetUserId);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error("Scan of " + operation + " failed: " + message);
       }
-      completedOperations.add(operation);
-      state.completed_operations = [...completedOperations];
-      await persist();
       cumulativePosts += result.total;
       cumulativePages += opPages;
-      if (result.stoppedEarly) stoppedOperations += 1;
       if (result.profile) mergedProfile = mergedProfile ?? result.profile;
     }
     if (mergedProfile && !lookedUpProfile) state.profile = mergedProfile;
@@ -622,18 +602,15 @@ export async function collectProfile(
       await options.deps.writeProfileTarget(userId, target);
     }
     state.posts = "complete";
-    const allStoppedEarly = operations.length > 0 && stoppedOperations === operations.length;
     const absent = tabs.length
       ? PROFILE_TABS.filter((tab) => !tabs.includes(tab)).map(({ contents }) => contents)
       : operations.includes("UserTweets") ? ["replies"] : [];
-    state.reason = absent.length ? "complete_without_" + absent.join("_and_")
-      : allStoppedEarly ? "up_to_date" : "complete";
-    if (allStoppedEarly) report("Profile is up to date. Re-running after new activity fetches only the new posts.");
+    state.reason = absent.length ? "complete_without_" + absent.join("_and_") : "complete";
     if (absent.length) {
       report("X's " + absent.join(" and ") + " requests were never captured. Open those tabs of the profile on x.com, then collect again to include them.");
     }
     await persist();
-    report("Profile collection complete. Run `x download <handle>` to export JSON and media.");
+    report("Profile collection complete.");
     return state;
   } catch (error) {
     state.reason = error instanceof Error ? error.message : String(error);

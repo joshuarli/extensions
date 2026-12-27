@@ -28,7 +28,7 @@ ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
 | [`dl letterboxd`](letterboxd-archive-cli/README.md) | Archive public Letterboxd film metadata | `$DL_ROOT/letterboxd` |
 | [`dl oedo`](oedo-researcher/README.md) | Research Oedo Antique Market photos and vendors | `$DL_ROOT/oedo-researcher` |
 | [`dl onefile`](onefile-cli/README.md) | Save pages as self-extracting HTML archives | `$DL_ROOT/onefile` |
-| [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and profiles | `$DL_ROOT/x` |
+| [`dl x`](x-archive-cli/README.md) | Archive X bookmarks, likes, and [profiles](x-profile/README.md) | `$DL_ROOT/x` |
 | [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `$DL_ROOT/x/discovery/<project>` |
 | [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
 | [`dl apple-notes`](apple-notes-cli/README.md) | Copy Apple Notes into Tansu once | Tansu |

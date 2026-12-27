@@ -75,23 +75,13 @@ describe("legacy extension seeding", () => {
       close: vi.fn(async () => {}),
     };
     const connect = vi.spyOn(chromium, "connectOverCDP").mockResolvedValue(browser as never);
-    const profileStore = {
-      allRecords: vi.fn(async () => []),
-      loadState: vi.fn(async () => null),
-      savePage: vi.fn(async () => {}),
-      saveState: vi.fn(async () => {}),
-    };
     try {
       const report = await Promise.race([
-        seedFromHelium({ userId, cookies: [] }, "http://127.0.0.1:9222", {
-          onlyProfileTarget: "999",
-          profileStore: profileStore as never,
-        }),
+        seedFromHelium({ userId, cookies: [] }, "http://127.0.0.1:9222"),
         new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("seedFromHelium hung")), 2000)),
       ]);
       expect(report.bookmarks.records).toBe(0);
       expect(report.likes.records).toBe(0);
-      expect(report.profiles).toEqual([]);
     } finally {
       connect.mockRestore();
     }

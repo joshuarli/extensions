@@ -1,8 +1,11 @@
 # x-archive-cli
 
 `x` archives your X data to local folders you own — cumulative archives driven
-entirely from the terminal. The installed extension supplies captured X GraphQL
-credentials; its own popup can save one profile or thread as an HTML file.
+entirely from the terminal. Bookmarks, likes and lists use the X GraphQL
+credentials that the suite extension captures. Profiles are archived by
+[x-profile](../x-profile/README.md), which works in a hidden browser tab and needs
+no extension. The extension's own popup can save one profile or thread as an HTML
+file.
 
 It does not need a browser download pipeline (which keeps failing on
 long MV3 exports) and it never stores cookies on disk: the session is
@@ -20,10 +23,11 @@ pnpm dl x download token___garden       # same command updates it: only newer po
 pnpm dl x download inve1ns cleanjpg     # several profiles, one after another (serial)
 pnpm dl x download self inve1ns         # self and profiles in one run
 pnpm dl x download cleanjpg --single-file  # also save the profile as one HTML file
+pnpm dl x download cleanjpg --history 2021-11  # also search one month for missed posts
 pnpm dl x lists                         # save your following and followers lists
 pnpm dl x download self --export-only   # re-export from saved data, no re-collection
 pnpm dl x download self --no-render     # skip archive.html
-pnpm dl x download self --offline       # render from saved files only
+pnpm dl x download cleanjpg --offline   # render without fetching missing pictures
 pnpm dl x download self --collect-only  # collect only
 pnpm dl x download cleanjpg --max-media-size=0   # no media size limit
 pnpm dl x download token___garden --out=/path   # downloads root (default $DL_ROOT/x)
@@ -69,12 +73,17 @@ and hash. The HTML uses it to link local files and marks skipped or failed
 media instead of leaving a broken image.
 
 `collection: complete` in `debug.json` means X's timeline was fully
-scanned. X rate-limits large timelines aggressively; if a run stops
-early, re-running resumes from the saved cursor — saved pages are
-retained either way.
+scanned; [x-profile](../x-profile/README.md#is-an-archive-complete) explains what
+that proves for a profile. X rate-limits large timelines aggressively; if a run
+stops early, re-running resumes from the saved cursor — saved pages are retained
+either way.
 
 ## How it works
 
+- **Profiles**: `x` hands neighbouring profile targets to one
+  [x-profile](../x-profile/README.md) run, which owns their collection, resuming,
+  threads, history search and output. The points below describe `self` and
+  `lists` unless they name profiles.
 - **Session**: the CLI attaches to a browser over CDP — the Helium
   browser on `127.0.0.1:9222` by default (override with `--cdp-url` or
   `X_ARCHIVE_CDP_URL`), or a dedicated bctl appliance with
@@ -85,7 +94,7 @@ retained either way.
   extension from a cache directory over CDP; its manifest key pins the ID
   across machines. The extension is session-only, so this is repeated each
   run. If an operation was never captured, the CLI opens the relevant x.com
-  page (bookmarks, likes, or the profile) and caches the credentials for 30
+  page (bookmarks or likes) and caches the credentials for 30
   days. No checkout, build, or manual extension install is needed. A
   reachable CDP browser is required; cached credentials are used only when
   the browser cannot be reached.
@@ -98,31 +107,11 @@ retained either way.
   replaces the `~/.local/state` part. Older `bookmarks.json`, `likes.json`,
   and `folders.json` files are imported on first open and renamed with a
   `.migrated` suffix. A malformed one stops the run and changes nothing.
-- **Incremental updates**: a profile scan always starts from the newest
-  posts. Once an earlier run completed, each timeline stops fetching after
-  the first page whose posts are all already archived, so re-downloading a
-  quiet profile costs a page per timeline. If a previous scan was
-  interrupted, it resumes from the checkpointed cursor as before; an
-  interrupted scan never looks caught up until it reaches archived pages.
-- **Thread context**: profile downloads also fetch the strangers' ancestor
-  posts that archived replies reply to — one request per missing ancestor,
-  resumable per page, text and metrics only, no profile photos and no
-  media — and store them in the same archive.db, so `posts.json` carries a
-  separate `context_posts` array (readers ignore the extra top-level key)
-  and the archive page renders threads fully offline. `--no-context` skips
-  the backfill; the first run takes a while, and re-running resumes it.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy
   extension IndexedDB archive still in the browser, by count, so earlier
   extension archives carry over without re-collection. The extension no
   longer writes those databases; fresh installs start from the CLI's own
-  store. A profile archive is seeded the same way when you run
-  `x download <handle>`; `x download self` no longer pre-seeds profile
-  archives.
-- **Collection**: same pagination, rate-limit handling, cursor
-  checkpoint/resume, and reposts/replies unwrapping as the extension.
-  X serves a profile's posts, replies and reposts from three tabs, each with
-  its own request. All three must be captured, so a download stops with an
-  error instead of leaving one out.
+  store.
 - **Media**: fetched over plain HTTPS (photos, best-bitrate MP4s, quoted
   post media included) with the archive's own filenames, skipping files
   already on disk, and verified (HTTP 200, non-text content type, min
@@ -167,9 +156,11 @@ x download self --backend=bctl
 One manual sign-in is all; `x` launches or reuses the session (profile
 and session both default to `xarchive`, `--session=NAME` or
 `X_ARCHIVE_SESSION` to override), reads the X session cookies from the
-guest over CDP and collects exactly as on the Helium path. The appliance
-holds the signed-in session between runs and never needs x.com access
-during a collection; GraphQL and media stay host-HTTPS. Stop the session
+guest over CDP and collects exactly as on the Helium path. For `self` and
+`lists` the appliance never needs x.com access during a collection; GraphQL and
+media stay host-HTTPS. A profile download asks X from the guest's own tab, so there
+the guest must reach x.com. The appliance holds the signed-in session between
+runs. Stop the session
 when you are done with `bctl down xarchive`.
 
 The appliance has no extension and no access to your Helium profile, so:
@@ -192,8 +183,7 @@ already-minted endpoint instead of launching) are supported.
 
 - The CLI inherits the old extension's archive format and update semantics
   (`x-archive-core/src/render.ts`, export folders, `debug.json`); collection and export
-  now happen only here. The extension's remaining job is to capture fresh X
-  GraphQL query IDs, features, and authorization from normal browsing.
+  of bookmarks and likes now happen only here.
   Profile stores written before the per-folder SQLite store landed live
   under `~/.local/state/x-archive/stores/<account>/profile/<target>/` and
   are no longer read.

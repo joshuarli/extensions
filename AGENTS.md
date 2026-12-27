@@ -56,7 +56,8 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Oedo Antique Market photo and vendor researcher: [oedo-researcher/README.md](oedo-researcher/README.md)
 - X home-feed discovery SDK: [x-discovery-core](x-discovery-core/src/index.ts), [x-discovery-cli/README.md](x-discovery-cli/README.md)
 - Site-specific client boundary and operation recipes: [x-client-core](x-client-core/src/index.ts), [recipes](x-client-core/recipes)
-- X following and followers lists: [x-archive-cli/README.md](x-archive-cli/README.md)
+- X bookmarks, likes, following and followers from the terminal: [x-archive-cli/README.md](x-archive-cli/README.md)
+- X profile archiver (XSH, driven through Shadowdriver), completeness criteria: [x-profile/README.md](x-profile/README.md)
 - Project-isolated X discovery and find ledgers: [docs/x-discover/README.md](docs/x-discover/README.md)
 
 ## Verification
@@ -72,8 +73,9 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - Onefile capture messages: `extension-onefile/test/message-contract.test.ts`; ZIP and HTML formats: `zip.test.ts`, `polyglot.test.ts`, `archive-integrity.test.ts`; Chromium capture: `test/browser/capture.spec.ts`.
 - X GraphQL request and response handling: `x-archive-core/test/api.test.ts`, `parser.test.ts`, `merge.test.ts`, `collector.test.ts`, `debug.test.ts`; extension credential capture: `extension-x-archive/test/capture.test.ts`.
 - X thread archive: conversation parsing, Markdown, page HTML and Onefile assembly in `x-archive-core/test/thread-archive.test.ts`; popup progress in `extension-x-archive/test/thread-progress.test.ts`. Reload capture, reply paging and opening the saved file from disk: `extension-onefile/test/browser/installed-x-thread.spec.ts` (needs `openssl`). Live X is not tested.
-- X profile page: conversation order, reposts, pictures and escaping in `x-archive-core/test/profile-html.test.ts`; the popup button and its stop control: `extension-onefile/test/browser/installed-x-profile.spec.ts` (needs `openssl`); `--single-file` in `x-archive-cli/test/run.test.ts`.
+- X profile page: conversation order, reposts, pictures and escaping in `x-archive-core/test/profile-html.test.ts`; the popup button and its stop control: `extension-onefile/test/browser/installed-x-profile.spec.ts` (needs `openssl`).
 - X CLI flags and exit codes: `x-archive-cli/test/args.test.ts`; backend selection: `x-archive-cli/test/backend.test.ts`; filesystem state: `fs-store.test.ts`; CDP extension hot-load and credential capture: `extension.test.ts`, `credential-capture.test.ts`; archive rendering: `x-archive-core/test/render.test.ts`.
+- X profile archiver: `cd x-profile && X_ARCHIVE_XSH=/path/to/xsh xsht test .` runs the command against a replayed browser (not in `make test` or CI, which have no XSH runtime). `x-archive-core/test/profile-feeds.test.ts` and `x-profile/tests/model.xsh` hold the TypeScript and XSH decoders to one set of responses in `x-archive-core/test/fixtures/profile-feeds`; change both when either changes. `x-archive-cli/test/profile.test.ts` covers the process boundary: arguments, exit status and Ctrl-C.
 - X exported JSON/media/HTML agreement and offline determinism: `x-archive-core/test/export-contract.test.ts`. Live X and YouTube endpoints remain unqualified; other tests use fixtures or mocks.
 - Hacker News archive: public item decoding, ranked graph traversal, safe offline HTML and embedded JSON in `hackernews-archive-core/test/`; CLI flags in `hackernews-archive-cli/test/`.
 - Instagram archive: timeline parsing, media selection, completion and site rendering in `instagram-archive-core/test/`; account guard, parking failures, retry policy and recipe drift in `instagram-client-core/test/`; flags, parked job, scan/resume and media paths in `instagram-archive-cli/test/`. Live CDP validation lives in `.work/tmp` scratch scripts and is not committed.

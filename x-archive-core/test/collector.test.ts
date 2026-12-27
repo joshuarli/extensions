@@ -52,14 +52,11 @@ describe("collectTimeline", () => {
           credentials: async () => ({ authorization: "Bearer token", queryIds: { Bookmarks: "AbC_123" }, features: {} }),
           session: async () => ({ userId: "123", csrfToken: "csrf" }),
           currentUserId: async () => "123",
-          readProfileTarget: async () => null,
-          writeProfileTarget: async () => {},
         },
         signal: new AbortController().signal,
         report: (text) => notes.push(text),
         resumeCursors: { Bookmarks: "stale-cursor" },
         checkpoint: async (_key, cursor) => { checkpoints.push(cursor); },
-        stopWhenAllKnown: async () => true,
       }, "Bookmarks");
       await vi.advanceTimersByTimeAsync(15 * 60_000);
       await expect(result).resolves.toBe(0);

@@ -1,0 +1,24 @@
+{
+ "data": {
+  "threaded_conversation_with_injections_v2": {
+   "instructions": [
+    {
+     "type": "TimelineAddEntries",
+     "entries": [
+      {
+       "entryId": "tweet-298",
+       "sortIndex": "9298",
+       "content": {
+        "entryType": "TimelineTimelineItem",
+        "itemContent": {
+         "itemType": "TimelineTweet",
+         "tweet_results": {}
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

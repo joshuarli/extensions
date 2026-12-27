@@ -1,21 +1,6 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { writeAtomicFile } from "../../lib/storage.ts";
-import {
-  CSS,
-  ICON_BOOKMARK,
-  ICON_LIKE,
-  ICON_PLAY,
-  ICON_REPLY,
-  ICON_REPOST_HEADER,
-  ICON_RETWEET,
-  ICON_THREAD,
-  ICON_VIEWS,
-  LIGHTBOX_HTML,
-  THREAD_HTML,
-  X_LINK,
-  X_LOGO,
-} from "./render-assets.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import page from "./render-assets.json" with { type: "json" };
 
 type Json = Record<string, unknown>;
 
@@ -23,7 +8,6 @@ export interface RenderArchiveOptions {
   readonly folder: string;
   readonly output?: string;
   readonly textOnly?: boolean;
-  readonly noFetch?: boolean;
 }
 
 export interface RenderArchiveResult {
@@ -40,14 +24,6 @@ interface MediaItem {
   readonly unavailable?: string;
 }
 
-interface ProfileAssets {
-  image: string | null;
-  banner: string | null;
-  profile_handle: string;
-}
-
-const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_INDEXES: Record<string, number> = {
   Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5,
@@ -115,20 +91,15 @@ function initialsColor(seed: string): string {
 function initials(value: string): string {
   const parts = (value || "?").trim().split(/\s+/u).filter((part) => part.length > 0);
   if (parts.length === 0) return "?";
-  return (parts[0]!.slice(0, 1) + (parts.length > 1 ? parts[parts.length - 1]!.slice(0, 1) : "")).toUpperCase();
+  const first = (part: string): string => [...part][0]!;
+  return (first(parts[0]!) + (parts.length > 1 ? first(parts[parts.length - 1]!) : "")).toUpperCase();
 }
 
-function avatarHtml(authorValue: unknown, size: number, assets: ProfileAssets | null): string {
+function avatarHtml(authorValue: unknown, size: number): string {
   const author = record(authorValue),
     name = text(author["name"]) || text(author["screen_name"]) || "?",
-    handle = text(author["screen_name"]) || "unknown",
-    style = `width:${size}px;height:${size}px;flex-basis:${size}px`,
-    image = assets?.image,
-    profileHandle = assets?.profile_handle ?? "";
-  if (image && handle.toLowerCase() === profileHandle.toLowerCase()) {
-    return `<div class="avatar" style="${style}"><img loading="lazy" decoding="async" src="${esc(image)}" alt="${esc(name)}"></div>`;
-  }
-  return `<div class="avatar" style="background:${initialsColor(handle)};${style}">${esc(initials(name))}</div>`;
+    handle = text(author["screen_name"]) || "unknown";
+  return `<div class="avatar" style="background:${initialsColor(handle)};width:${size}px;height:${size}px;flex-basis:${size}px">${esc(initials(name))}</div>`;
 }
 
 function linkify(value: unknown, urls: unknown, mentions: unknown, hashtags: unknown): string {
@@ -219,7 +190,7 @@ function renderMedia(items: readonly MediaItem[]): string {
     } else if (kind === "gif") {
       parts.push(`<video preload="none" muted loop playsinline src="${esc(src)}"></video><span class="badge-gif">GIF</span>`);
     } else {
-      parts.push(`<video preload="none" src="${esc(src)}"></video><span class="play">${ICON_PLAY}</span>`);
+      parts.push(`<video preload="none" src="${esc(src)}"></video><span class="play">${page.icon_play}</span>`);
     }
     parts.push("</a>");
   }
@@ -231,7 +202,7 @@ function metric(icon: string, number: unknown): string {
   return `<span class="metric">${icon}<span>${formatNumber(number)}</span></span>`;
 }
 
-function renderQuoted(quotedValue: unknown, tweetId: string, mode: string, assets: ProfileAssets | null, mediaDir: string, manifest: Map<string, Json>): string {
+function renderQuoted(quotedValue: unknown, tweetId: string, mode: string, mediaDir: string, manifest: Map<string, Json>): string {
   const quoted = record(quotedValue);
   if (Object.keys(quoted).length === 0) return "";
   if (quoted["status"] === "unavailable") {
@@ -240,13 +211,13 @@ function renderQuoted(quotedValue: unknown, tweetId: string, mode: string, asset
   const author = record(quoted["author"]),
     urls = array(record(quoted["entities"])["urls"]),
     metrics = record(quoted["metrics"]);
-  return `<div class="quoted"><div class="post" style="padding:0;border:0">${avatarHtml(author, 28, assets)}<div class="post-body">`
+  return `<div class="quoted"><div class="post" style="padding:0;border:0">${avatarHtml(author, 28)}<div class="post-body">`
     + `<div class="p-head"><span class="p-name">${esc(text(author["name"]) || text(author["screen_name"]) || "?")}</span>`
     + `<span class="p-handle">@${esc(text(author["screen_name"]) || "unknown")}</span><span class="dot">·</span>`
     + `<span class="p-time">${esc(fmtDate(quoted["created_at"]))}</span></div>`
     + `<div class="p-text quoted-text">${linkify(quoted["full_text"], urls, null, null)}</div>`
     + renderMedia(mediaItems(quoted, tweetId, true, mode, mediaDir, manifest))
-    + `<div class="metrics" style="max-width:280px">${metric(ICON_REPLY, metrics["replies"])}${metric(ICON_RETWEET, metrics["retweets"])}${metric(ICON_LIKE, metrics["likes"])}</div>`
+    + `<div class="metrics" style="max-width:280px">${metric(page.icon_reply, metrics["replies"])}${metric(page.icon_retweet, metrics["retweets"])}${metric(page.icon_like, metrics["likes"])}</div>`
     + "</div></div></div>";
 }
 
@@ -272,7 +243,7 @@ function renderCard(cardValue: unknown): string {
     : block;
 }
 
-function renderPost(postValue: unknown, mode: string, assets: ProfileAssets | null, convCounts: Map<string, number>, mediaDir: string, manifest: Map<string, Json>): string {
+function renderPost(postValue: unknown, mode: string, convCounts: Map<string, number>, mediaDir: string, manifest: Map<string, Json>): string {
   const post = record(postValue),
     tweetId = text(post["tweet_id"]) || "?",
     author = record(post["author"]),
@@ -291,10 +262,10 @@ function renderPost(postValue: unknown, mode: string, assets: ProfileAssets | nu
   if (post["repost_of"]) {
     const reposter = record(post["reposted_by"]),
       reposterName = text(reposter["name"]) || text(reposter["screen_name"]) || name;
-    headBits.push(`<div class="rp">${ICON_REPOST_HEADER}<span><b>${esc(reposterName)}</b> reposted</span></div>`);
+    headBits.push(`<div class="rp">${page.icon_repost_header}<span><b>${esc(reposterName)}</b> reposted</span></div>`);
   }
   if (parentId) {
-    headBits.push(`<div class="reply-note">Replying to <a href="${X_LINK}${esc(parentAttr)}" rel="noopener">post ${esc(parentAttr)}</a></div>`);
+    headBits.push(`<div class="reply-note">Replying to <a href="${page.x_link}${esc(parentAttr)}" rel="noopener">post ${esc(parentAttr)}</a></div>`);
   }
   const folders = array(post["folders"]).filter((folder): folder is string => typeof folder === "string" && folder.length > 0);
   if (folders.length > 0) {
@@ -308,13 +279,12 @@ function renderPost(postValue: unknown, mode: string, assets: ProfileAssets | nu
   }
   const entities = record(post["entities"]),
     urlValues = array(entities["urls"]),
-    isContext = mode === "context",
     quoted = record(post["quoted_tweet"]),
-    quotedHtml = renderQuoted(quoted, tweetId, isContext ? "text-only" : mode, assets, mediaDir, manifest),
+    quotedHtml = renderQuoted(quoted, tweetId, mode, mediaDir, manifest),
     cardHtml = renderCard(post["card"]),
     metrics = record(post["metrics"]);
-  const metricsHtml = `<div class="metrics">${metric(ICON_REPLY, metrics["replies"])}${metric(ICON_RETWEET, metrics["retweets"])}${metric(ICON_LIKE, metrics["likes"])}${metric(ICON_BOOKMARK, metrics["bookmarks"])}`
-    + `<span class="metric views">${ICON_VIEWS}<span>${formatNumber(Number(metrics["views"] ?? 0))}</span></span></div>`;
+  const metricsHtml = `<div class="metrics">${metric(page.icon_reply, metrics["replies"])}${metric(page.icon_retweet, metrics["retweets"])}${metric(page.icon_like, metrics["likes"])}${metric(page.icon_bookmark, metrics["bookmarks"])}`
+    + `<span class="metric views">${page.icon_views}<span>${formatNumber(Number(metrics["views"] ?? 0))}</span></span></div>`;
   let body: string;
   if (unavailable) {
     body = `<div class="unavailable">${esc(text(post["unavailable_reason"]) || "This post is unavailable.")}</div>`;
@@ -322,84 +292,19 @@ function renderPost(postValue: unknown, mode: string, assets: ProfileAssets | nu
     body = `<div class="p-text">${linkify(post["full_text"], urlValues, entities["mentions"], entities["hashtags"])}</div>`
       + renderMedia(mediaItems(post, tweetId, false, mode, mediaDir, manifest)) + quotedHtml + cardHtml + metricsHtml;
   }
-  if (showThread && !isContext) {
-    body += `<button class="thread-btn" data-thread="${esc(conversationId)}">${ICON_THREAD}Thread</button>`;
+  if (showThread) {
+    body += `<button class="thread-btn" data-thread="${esc(conversationId)}">${page.icon_thread}Thread</button>`;
   }
-  return `<article class="${isContext ? "post context-post" : "post"}" id="post-${esc(tweetId)}"${dataAttrs}>${avatarHtml(author, 40, assets)}<div class="post-body">`
+  return `<article class="post" id="post-${esc(tweetId)}"${dataAttrs}>${avatarHtml(author, 40)}<div class="post-body">`
     + headBits.join("")
-    + `<div class="p-head"><span class="p-name">${esc(name)}</span>${author["verified"] === true ? '<span title="Verified" style="color:var(--accent)">✓</span>' : ""}${isContext ? ' <span class="context-note">thread context</span>' : ""}`
-    + `<span class="p-handle">@${esc(handle)}<span class="dot"> · </span><a href="${X_LINK}${esc(tweetId)}" rel="noopener"><span class="p-time">${esc(fmtDate(post["created_at"]))}</span></a></span></div>`
+    + `<div class="p-head"><span class="p-name">${esc(name)}</span>${author["verified"] === true ? '<span title="Verified" style="color:var(--accent)">✓</span>' : ""}`
+    + `<span class="p-handle">@${esc(handle)}<span class="dot"> · </span><a href="${page.x_link}${esc(tweetId)}" rel="noopener"><span class="p-time">${esc(fmtDate(post["created_at"]))}</span></a></span></div>`
     + body + "</div></article>";
-}
-
-async function httpGet(url: string): Promise<Uint8Array> {
-  const response = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA, Accept: "text/html,image/*,*/*;q=0.8" },
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-function cachedAsset(mediaDir: string, base: string): string | null {
-  if (!existsSync(mediaDir)) return null;
-  const matches = readdirSync(mediaDir)
-    .filter((name) => {
-      const dot = name.lastIndexOf("."),
-        extension = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
-      return dot > 0 && name.slice(0, dot) === base && IMAGE_EXTENSIONS.has(extension);
-    })
-    .sort();
-  return matches[0] ? join(mediaDir, matches[0]) : null;
-}
-
-function assetFromBytes(mediaDir: string, base: string, url: string, payload: Uint8Array, fallback: string): string {
-  let extension = extFromUrl(url, fallback);
-  if (!IMAGE_EXTENSIONS.has(extension)) extension = fallback;
-  const target = join(mediaDir, `${base}.${extension}`);
-  writeAtomicFile(target, payload, 0o666);
-  return target;
-}
-
-async function fetchProfileAssets(profileValue: unknown, mediaDir: string, allowFetch: boolean): Promise<ProfileAssets> {
-  const profile = record(profileValue),
-    assets: ProfileAssets = { image: null, banner: null, profile_handle: text(profile["screen_name"]) };
-  if (Object.keys(profile).length === 0) return assets;
-  const handle = assets.profile_handle,
-    imageFile = cachedAsset(mediaDir, "profile"),
-    imageUrl = text(profile["profile_image_url"]);
-  if (imageFile) {
-    assets.image = `media/${basename(imageFile)}`;
-  } else if (allowFetch && imageUrl) {
-    try {
-      const large = imageUrl.replace(/_normal(\.[A-Za-z0-9]+)$/u, "_400x400$1");
-      assets.image = `media/${basename(assetFromBytes(mediaDir, "profile", large, await httpGet(large), "jpg"))}`;
-    } catch (error) {
-      process.stderr.write(`render_archive: could not fetch profile photo: ${error instanceof Error ? error.message : String(error)}\n`);
-    }
-  }
-  const bannerFile = cachedAsset(mediaDir, "cover");
-  if (bannerFile) {
-    assets.banner = `media/${basename(bannerFile)}`;
-  } else if (allowFetch && handle) {
-    try {
-      const page = new TextDecoder("utf-8", { fatal: false }).decode(await httpGet(`https://x.com/${handle}`)),
-        match = /https:\/\/pbs\.twimg\.com\/profile_banners\/\d+\/\d+\/1500x500/u.exec(page);
-      if (match) {
-        assets.banner = `media/${basename(assetFromBytes(mediaDir, "cover", match[0], await httpGet(match[0]), "jpg"))}`;
-      } else {
-        process.stderr.write(`render_archive: no banner found on the x.com profile page for @${handle}\n`);
-      }
-    } catch (error) {
-      process.stderr.write(`render_archive: could not fetch cover photo: ${error instanceof Error ? error.message : String(error)}\n`);
-    }
-  }
-  return assets;
 }
 
 export async function renderArchive(options: RenderArchiveOptions): Promise<RenderArchiveResult> {
   const folder = options.folder,
-    altPath = ["posts.json", "likes.json", "bookmarks.json"]
+    altPath = ["likes.json", "bookmarks.json"]
       .map((name) => join(folder, name))
       .find((path) => {
         try {
@@ -409,7 +314,7 @@ export async function renderArchive(options: RenderArchiveOptions): Promise<Rend
           return false;
         }
       });
-  if (!altPath) throw new Error(`no posts.json, likes.json or bookmarks.json in ${folder}`);
+  if (!altPath) throw new Error(`no likes.json or bookmarks.json in ${folder}`);
   const data = record(JSON.parse(readFileSync(altPath, "utf8"))),
     meta = record(data["export_metadata"]),
     mode = options.textOnly ? "text-only" : "media",
@@ -419,30 +324,9 @@ export async function renderArchive(options: RenderArchiveOptions): Promise<Rend
       .map((entry) => record(entry))
       .filter((entry) => typeof entry["filename"] === "string")
       .map((entry) => [text(entry["filename"]).replace(/\.[^.]+$/u, ""), entry] as const));
-  let archiveKind: "posts" | "likes" | "bookmarks",
-    posts: unknown[],
-    profile: Json;
-  if ("posts" in data) {
-    archiveKind = "posts";
-    posts = array(data["posts"]);
-    profile = record(data["profile"]);
-    if (!text(profile["screen_name"])) {
-      const requested = text(meta["requested_profile"]).replace(/^@/u, "");
-      if (requested) profile["screen_name"] = requested;
-    }
-  } else if ("likes" in data) {
-    archiveKind = "likes";
-    posts = array(data["likes"]);
-    profile = {};
-  } else if ("bookmarks" in data) {
-    archiveKind = "bookmarks";
-    posts = array(data["bookmarks"]);
-    profile = {};
-  } else {
-    throw new Error(`${altPath} carries no posts, likes or bookmarks array`);
-  }
-  const contextPosts = archiveKind === "posts" ? array(data["context_posts"]) : [],
-    contextIds = contextPosts.filter((post) => Boolean(record(post)["tweet_id"])).length,
+  const kind = "likes" in data ? "likes" : "bookmarks";
+  if (!(kind in data)) throw new Error(`${altPath} carries no likes or bookmarks array`);
+  const posts = array(data[kind]),
     collection = record(meta["collection"]);
   let mediaReport: Json | null = null;
   try {
@@ -457,67 +341,37 @@ export async function renderArchive(options: RenderArchiveOptions): Promise<Rend
     collectionReason = text(collection["reason"]),
     failedMedia = mediaReport ? array(mediaReport["failed"]).length : 0,
     skippedMedia = mediaReport ? array(mediaReport["skipped"]).length : 0;
-  const assets = archiveKind === "posts"
-    ? await fetchProfileAssets(Object.keys(profile).length ? profile : null, mediaDir, !options.noFetch)
-    : { image: null, banner: null, profile_handle: "" };
-  const kindLabel = { posts: "archive", likes: "likes archive", bookmarks: "bookmarks archive" }[archiveKind],
-    visibleName = (text(profile["name"]) || text(profile["screen_name"]) || `X ${kindLabel}`).trim(),
-    handle = text(profile["screen_name"]),
+  const kindLabel = `${kind} archive`,
+    title = `X ${kindLabel}`,
     stats = record(meta["stats"]),
     totalPosts = Number(stats["total_posts"] ?? posts.length) || posts.length,
     exportedAt = text(meta["exported_at"]) || "unknown date",
     available = Number(stats["available_posts"] ?? posts.filter((post) => record(post)["status"] !== "unavailable").length),
-    unavailable = Number(stats["unavailable_posts"] ?? posts.length - available),
-    headerAvatar = assets.image
-      ? `<img loading="lazy" decoding="async" src="${esc(assets.image)}" alt="${esc(visibleName)}">`
-      : esc(initials(visibleName)),
-    bannerHtml = assets.banner
-      ? `<div class="banner"><img loading="lazy" decoding="async" src="${esc(assets.banner)}" alt=""></div>\n`
-      : '<div class="banner"></div>\n';
+    unavailable = Number(stats["unavailable_posts"] ?? posts.length - available);
   const parts = [
     '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n',
-    `<title>${esc(visibleName)} — archive</title>\n<style>${CSS}</style>\n</head>\n<body>\n`,
-    `<header class="topbar"><div class="topbar-inner"><div class="logo" style="background:#16181c">${X_LOGO}</div>`
-      + `<div><h1>${esc(visibleName)}</h1><p>${esc(kindLabel)} · ${formatNumber(totalPosts)} posts · exported ${esc(exportedAt)}</p></div></div></header>\n`,
+    `<title>${esc(title)} — archive</title>\n<style>${page.css.join("\n")}</style>\n</head>\n<body>\n`,
+    `<header class="topbar"><div class="topbar-inner"><div class="logo" style="background:#16181c">${page.x_logo}</div>`
+      + `<div><h1>${esc(title)}</h1><p>${esc(kindLabel)} · ${formatNumber(totalPosts)} posts · exported ${esc(exportedAt)}</p></div></div></header>\n`,
   ];
-  if (archiveKind === "posts") {
-    parts.push(bannerHtml
-      + `<section class="profile"><div class="avatar-lg" style="background:${initialsColor(handle || visibleName)}">${headerAvatar}</div>`
-      + `<div class="name">${esc(visibleName)}</div><div class="handle">@${esc(handle)}</div>`
-      + (text(profile["description"]) ? `<div class="bio">${esc(profile["description"])}</div>` : "")
-      + (Number(profile["followers_count"] ?? 0) > 0
-        ? `<div class="meta"><span><b>${formatNumber(profile["followers_count"])}</b> followers</span>`
-        : '<div class="meta">')
-      + `<span><b>${formatNumber(totalPosts)}</b> posts archived</span><span class="note">cumulative archive</span></div></section>\n`);
-  }
   parts.push('<main class="feed">\n');
   const convCounts = new Map<string, number>();
-  for (const value of [...posts, ...contextPosts]) {
+  for (const value of posts) {
     const id = text(record(value)["conversation_id"]) || "";
     convCounts.set(id, (convCounts.get(id) ?? 0) + 1);
   }
-  for (const post of posts) parts.push(renderPost(post, mode, assets, convCounts, mediaDir, mediaManifest));
-  if (contextPosts.length > 0) {
-    parts.push('<div class="context-archive" hidden>\n');
-    for (const post of contextPosts) parts.push(renderPost(post, "context", assets, convCounts, mediaDir, mediaManifest));
-    parts.push("</div>\n");
-  }
-  const contextFailed = Number(stats["context_failed"] ?? 0),
-    contextUnreachable = Number(stats["context_unreachable"] ?? 0),
-    contextNote = contextIds ? ` · ${formatNumber(contextIds)} thread-context posts (text only)` : "",
-    contextGapNote = contextFailed || contextUnreachable
-      ? ` · ${formatNumber(contextFailed)} context pages failed, ${formatNumber(contextUnreachable)} unreachable` : "",
-    statusNote = [
-      coverage ? `Collection: ${coverage}${collectionReason ? " (" + collectionReason + ")" : ""}` : "",
-      failedMedia ? `${failedMedia} media file(s) failed to download` : "",
-      skippedMedia ? `${skippedMedia} media file(s) skipped` : "",
-      "Metrics are snapshots observed at capture time.",
-    ].filter(Boolean).map((note) => esc(note)).join(" · ");
+  for (const post of posts) parts.push(renderPost(post, mode, convCounts, mediaDir, mediaManifest));
+  const statusNote = [
+    coverage ? `Collection: ${coverage}${collectionReason ? " (" + collectionReason + ")" : ""}` : "",
+    failedMedia ? `${failedMedia} media file(s) failed to download` : "",
+    skippedMedia ? `${skippedMedia} media file(s) skipped` : "",
+    "Metrics are snapshots observed at capture time.",
+  ].filter(Boolean).map((note) => esc(note)).join(" · ");
   parts.push(
-    `</main><footer class="footer">End of the archive · ${formatNumber(totalPosts)} posts (${formatNumber(available)} available, ${formatNumber(unavailable)} unavailable)${contextNote}${contextGapNote}<br>`
+    `</main><footer class="footer">End of the archive · ${formatNumber(totalPosts)} posts (${formatNumber(available)} available, ${formatNumber(unavailable)} unavailable)<br>`
       + (statusNote ? statusNote + "<br>" : "")
       + "Generated by the local X Archive exporter — static page; one small inline script powers the media lightbox and the thread viewer.</footer>\n"
-      + LIGHTBOX_HTML + THREAD_HTML + "</body>\n</html>\n",
+      + page.lightbox_html.join("\n") + page.thread_html.join("\n") + "</body>\n</html>\n",
   );
   const content = parts.join("");
   writeFileSync(output, content, "utf8");
