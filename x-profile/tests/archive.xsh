@@ -267,6 +267,18 @@ test an_account_change_during_a_page_load_discards_the_answer { |ctx|
   }
 }
 
+test a_bot_check_stops_the_run_at_once { |ctx|
+  for key in ["UserOriginalsTimeline/older", "SearchTimeline/2021-11-01-1"] {
+    let b = bench(ctx)?
+    fault(b, key, ["challenge"])
+    if "Search" not in key { (b.scenario / "UserOriginalsTimeline/older.json").write("<script>window._cf_chl_opt = {}</script>") }
+    let ran = save(b, ["--history", "2021-11", "--collect-only"])?
+    assert ran.code == 1, key
+    assert "complete the check" in ran.err, ran.err
+    assert [line for line in requests(b)? if line == key.replace("/", with: " ")].len() == 1, key
+  }
+}
+
 test limits_and_passing_errors_are_retried { |ctx|
   let b = bench(ctx)?
   fault(b, "UserOriginalsTimeline/older", ["429", "error", "429", "503"])

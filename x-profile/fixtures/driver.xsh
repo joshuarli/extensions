@@ -36,6 +36,7 @@ proc answer(dir: Path, operation: Str, key: Str) -> Result[Answer, Error] {
   let empty = "{}"
   if fault == "die" { exit 3 }
   if fault == "hang" { time.sleep(1m) }
+  if fault == "challenge" { (dir / "challenge").write("") }
   if fault == "switch" { (dir / "viewer").write("999") }
   if fault == "error" { return Answer(status: 200, body: "{\"errors\":[{\"message\":\"Query: Unspecified\"}]}", at: now) }
   return Answer(status: 200, body: "<html>", at: now) when fault == "garbage"
@@ -98,7 +99,7 @@ cli main(control: Str, origin: Str) {
       let after = (dir / "viewer").read_text()?.trim()
       say({status: found.status, at: found.at, body: found.body, detail: null, remaining: "40", reset: null, retry: null, viewer: after})
     } else if "twid" in text {
-      say(if viewer == "" { null } else { viewer })
+      say({viewer: if viewer == "" { null } else { viewer }, challenged: (dir / "challenge").exists()?})
     } else { say(null) }
   }
 }

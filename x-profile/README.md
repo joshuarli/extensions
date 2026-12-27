@@ -41,8 +41,8 @@ not publish it.
   and adds what the feeds did not list. A month that ended is not searched again,
   except the current one. X allows about 200 searches an hour.
 - **Limits.** The run waits when X's quota is spent, retries passing errors, and
-  stops if the browser signs out or changes account. An answer that arrives after
-  an account change is discarded.
+  stops if the browser signs out, changes account or meets X's bot check. An answer
+  that arrives after an account change is discarded.
 - **Files.** Each output is written beside its target and renamed into place, so
   a failed or interrupted write leaves the previous file. A second run on the same
   folder is refused.

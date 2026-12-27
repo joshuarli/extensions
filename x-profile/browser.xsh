@@ -17,6 +17,8 @@ const LIMITS = ["x-rate-limit-remaining", "x-rate-limit-reset", "retry-after"]
 const LINE = 40 * 1024 * 1024
 const ATTEMPTS = 10
 const VIEWER = r"(document.cookie.match(/(?:^|; )twid=u%3D(\d+)/) ?? [])[1] ?? null"
+const CHECKED = "() => ({viewer: VIEWER, challenged: [...document.scripts].some(script => script.text.includes('_cf_chl_opt'))})"
+const CHALLENGE = "X is checking that this browser is not a bot. Open https://x.com in it, complete the check, wait a while, and run again. Saved data is kept."
 const REQUEST = r"""
 async ({url, headers}) => {
   const {operation, variables, viewer} = INPUT
@@ -87,8 +89,9 @@ export proc close(tab: Tab) -> Result[Unit, Error] {
 }
 
 proc signed_in(tab: Tab) -> Result[Str, Error] {
-  let found = call(tab.run_, tab.handle, {op: "evaluate", function: f"() => {VIEWER}"}, 10000)?
-  guard let viewer = found.require(Str) else {
+  let page = call(tab.run_, tab.handle, {op: "evaluate", function: CHECKED.replace("VIEWER", with: VIEWER)}, 10000)?
+  return Err(control.RunError.Account(CHALLENGE)) if json.get(page, ["challenged"])? == true
+  guard let viewer = json.get(page, ["viewer"])?.require(Str) else {
     return Err(control.RunError.Account("This browser is not signed in to X. Sign in at https://x.com and try again."))
   }
   if tab.viewer != "" and viewer != tab.viewer {
@@ -155,6 +158,7 @@ pure messages(body: Any) -> Str {
 proc accept(raw: Raw) -> Result[Reply, Error] {
   return Err(control.RunError.Network(f"X request failed: {raw.detail ?? ""}")) if raw.status == 0
   return Err(control.RunError.Quota(message: "X rate limit reached (HTTP 429).", wait_ms: quota_wait(raw.retry, raw.reset)?)) if raw.status == 429
+  return Err(control.RunError.Account(CHALLENGE)) if "_cf_chl_opt" in raw.body
   return Err(control.RunError.Account(f"X rejected the session (HTTP {raw.status}).")) if raw.status in [401, 403]
   let decoded = json.decode(raw.body)
   if raw.status in [400, 404, 422] {
@@ -278,8 +282,11 @@ export proc captured(tab: Tab, operation: Str, limit_ms: Int) -> Result[Observed
       ))
       Observed(variables:, reply:)
     }
-    Err(control.RunError.Silent {..}) => null
-    Err(e) => Err(e)
+    Err(control.RunError.Stopped {message}) => Err(control.RunError.Stopped(message))
+    Err(e) => {
+      let _ = signed_in(tab)?
+      if e is control.RunError.Silent { null } else { Err(e) }
+    }
   }
 }
 
