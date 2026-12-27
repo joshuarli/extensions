@@ -31,7 +31,7 @@ describe("profile archiver process", () => {
   });
 
   it("reports the signal that ended the archiver", async () => {
-    expect(await archiveProfiles([], program("kill -TERM $$\n"))).toBe(143);
+    expect(await archiveProfiles([], program("kill -TERM $$\n"))).toBe("SIGTERM");
   });
 
   it("forwards Ctrl-C and waits for the archiver to finish", async () => {

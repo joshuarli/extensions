@@ -15,7 +15,9 @@ use threads
 
 error Usage = Invalid
 type Ran = {ok: Bool, out: Str, detail: Str}
-type Options = {handles: List[Str], action: Str, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Str, session: Str, cdp_url: Str}
+enum Action { Download, Collect, Export }
+enum Backend { Helium, Bctl }
+type Options = {handles: List[Str], action: Action, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Backend, session: Str, cdp_url: Str}
 type Summary = {folder: Str, json_file: Str, posts: Int, media: media.Tally, missing: Int, context: Int, reason: Str, pages: List[Str], failures: List[Str]}
 
 const VERSION = "x-archive-cli 0.1.0"
@@ -148,11 +150,11 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
   let span = if months == "" { null } else { history.span(months) }
   return Err(usage(f"--history takes all, YYYY-MM or YYYY-MM..YYYY-MM, got \"{months}\".")) if months != "" and span == null
   return Err(usage("--history needs X, so it cannot be used with --export-only.")) if span != null and "export-only" in flags
-  let backend = values.get("backend") ?? e"X_ARCHIVE_BACKEND" ?? "helium"
-  return Err(usage(f"Unknown backend \"{backend}\" (expected \"helium\" or \"bctl\").")) if backend not in ["helium", "bctl"]
+  let named = values.get("backend") ?? e"X_ARCHIVE_BACKEND" ?? "helium"
+  return Err(usage(f"Unknown backend \"{named}\" (expected \"helium\" or \"bctl\").")) if named not in ["helium", "bctl"]
   Options(
     handles: targets,
-    action: if "export-only" in flags { "export" } else if "collect-only" in flags { "collect" } else { "download" },
+    action: if "export-only" in flags { Export } else if "collect-only" in flags { Collect } else { Download },
     out: if "out" in values { fp"{values["out"]}" } else { downloads()? },
     render: "no-render" not in flags,
     single_file: "single-file" in flags,
@@ -160,7 +162,7 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
     offline: "offline" in flags or "export-only" in flags,
     limit: if "max-media-size" in values { size(values["max-media-size"])? } else { 16777216 },
     history: span,
-    backend:,
+    backend: if named == "bctl" { Bctl } else { Helium },
     session: values.get("session") ?? e"X_ARCHIVE_SESSION" ?? "xarchive",
     cdp_url: values.get("cdp-url") ?? e"X_ARCHIVE_CDP_URL" ?? "",
   )
@@ -185,7 +187,7 @@ proc bctl(words: List[Str], limit: Duration) -> Result[Ran, Error] {
 
 proc endpoint(options: Options) -> Result[Str, Error] {
   guard options.cdp_url == "" else { return options.cdp_url }
-  return "http://127.0.0.1:9222" when options.backend == "helium"
+  return "http://127.0.0.1:9222" when options.backend is Helium
   let name = options.session
   let up = bctl(["up", name, "--profile", name], 180s)?
   fail f"The bctl session \"{name}\" is not available ({if up.detail == "" { "bctl failed" } else { up.detail }}). Run bctl doctor. Sign in once with: bctl profile login {name}" if !up.ok
@@ -313,7 +315,7 @@ proc publish(run_: control.Run, archive: store.Store, name: Str, options: Option
   let state = store.state(archive)?
   control.say(run_, "export", "Reading saved posts…")
   let totals = output.prepare(archive)?
-  fail f"The local archive for @{name} under {archive.dir} is empty. Archive it without --export-only first." if totals["total"] == 0 and options.action == "export"
+  fail f"The local archive for @{name} under {archive.dir} is empty. Archive it without --export-only first." if totals["total"] == 0 and options.action is Export
   let limit = if options.limit > 0 { f"Skipping files over {size_text(options.limit)}." } else { "No size limit." }
   control.say(run_, "media", f"Media: {totals["media"]} items ({totals["missing"]} missing or unavailable). {limit}")
   let tally = media.save_all(run_, archive, options.limit)?
@@ -347,8 +349,8 @@ proc publish(run_: control.Run, archive: store.Store, name: Str, options: Option
 
 proc one(run_: control.Run, target: Str, options: Options, url: Str) -> Result[Summary, Error] {
   let name = handle(target) ?? ""
-  let saved = if options.action == "export" { store.open(options.out / name.lower())? } else { connect(run_, options, url, name)? }
-  return publish(run_, saved, name, options) when options.action != "collect"
+  let saved = if options.action is Export { store.open(options.out / name.lower())? } else { connect(run_, options, url, name)? }
+  return publish(run_, saved, name, options) unless options.action is Collect
   let none = media.Tally(total: 0, saved: 0, failed: 0, skipped: 0, stopped: false)
   Summary(folder: "-", json_file: "-", posts: store.count(saved, "posts")?, media: none, missing: 0, context: store.count(saved, "context_posts")?, reason: model.text(store.state(saved)?, ["reason"]) ?? "unknown", pages: [], failures: [])
 }
@@ -366,7 +368,7 @@ pure sentence(target: Str, found: Summary) -> Str {
 }
 
 proc archive_all(run_: control.Run, options: Options) -> Result[List[Str], Error] {
-  let url = if options.action == "export" { "" } else { endpoint(options)? }
+  let url = if options.action is Export { "" } else { endpoint(options)? }
   var failures: List[Str] = []
   for index, target in options.handles {
     break when control.interrupted(run_)
@@ -400,7 +402,7 @@ export proc start(argv: List[Str], pace: Int) -> Result[Int, Error] {
   let outcome = archive_all(run_, parsed?)
   if control.interrupted(run_) {
     if outcome is Err(_) { eprint "Interrupted. Saved data is kept; re-running resumes." }
-    control.die()
+    control.die(run_)
   }
   match outcome {
     Err(e) => {

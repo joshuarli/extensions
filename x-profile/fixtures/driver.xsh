@@ -1,6 +1,6 @@
 # Stands in for shadowdriver-tab and answers from saved X responses.
 #
-# The control address names a directory. OPERATION/KEY.json is a response body, where KEY is "first", a post
+# Its first argument is "-", and the first line of input names a directory. OPERATION/KEY.json is a response body, where KEY is "first", a post
 # id, a cursor of lower-case letters, or the SHA-256 of any other cursor. OPERATION/KEY.faults holds one word per line; each request spends one line
 # before the body is served. viewer holds the signed-in account and requests logs every request.
 
@@ -53,8 +53,9 @@ pure key_of(variables: Any) -> Str {
   "first"
 }
 
-cli main(dir: Path, origin: Str) {
-  exit 2 if origin != "https://x.com"
+cli main(control: Str, origin: Str) {
+  exit 2 if control != "-" or origin != "https://x.com"
+  let dir = fp"{io.stdin_line()?.trim()}"
   var place = ""
   var page = 0
   var queue: List[Any] = []

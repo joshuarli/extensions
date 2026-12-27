@@ -86,10 +86,7 @@ export proc close(tab: Tab) -> Result[Unit, Error] {
   tab.handle.cancel()
 }
 
-## Open an X page. Later requests reuse what that page sends to X.
-export proc visit(tab: Tab, place: Str) -> Result[Unit, Error] {
-  let command: Map[Any] = {op: "navigate", url: "https://x.com/" + place, paths: PATHS, headers: ["authorization", "x-csrf-token"]}
-  let _ = call(tab.run_, tab.handle, command, 45000)?
+proc signed_in(tab: Tab) -> Result[Str, Error] {
   let found = call(tab.run_, tab.handle, {op: "evaluate", function: f"() => {VIEWER}"}, 10000)?
   guard let viewer = found.require(Str) else {
     return Err(control.RunError.Account("This browser is not signed in to X. Sign in at https://x.com and try again."))
@@ -97,12 +94,21 @@ export proc visit(tab: Tab, place: Str) -> Result[Unit, Error] {
   if tab.viewer != "" and viewer != tab.viewer {
     return Err(control.RunError.Account("The X account changed during the run. Saved data is kept."))
   }
+  viewer
+}
+
+## Open an X page. Later requests reuse what that page sends to X.
+export proc visit(tab: Tab, place: Str) -> Result[Unit, Error] {
+  let command: Map[Any] = {op: "navigate", url: "https://x.com/" + place, paths: PATHS, headers: ["authorization", "x-csrf-token"]}
+  let _ = call(tab.run_, tab.handle, command, 45000)?
+  let _ = signed_in(tab)?
   Ok(())
 }
 
 ## Attach to a browser and open an X page in a hidden tab.
 export proc open(run_: control.Run, driver: Path, control_url: Str, place: Str) -> Result[Tab, Error] {
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver, control_url, "https://x.com"]), 48h)?
+  let handle = process.spawn_duplex(process.command_argv(driver, [driver, "-", "https://x.com"]), 48h)?
+  let _ = handle.write_stdin(bytes.from_text(control_url + "\n"), timeout: 5s)?
   let deadline = time.now() + 30000
   while true {
     control.check(run_)
@@ -110,14 +116,14 @@ export proc open(run_: control.Run, driver: Path, control_url: Str, place: Str) 
       Ok(found) => {
         break when found != null
         let detail = (handle.read_stderr(2000)? ?? b"no message").utf8()?.trim()
-        return Err(control.RunError.Network(f"Could not open a tab at {control_url}: {detail}"))
+        return Err(control.RunError.Network(f"Could not open a browser tab: {detail}"))
       }
       Err(e) => return Err(control.RunError.Network(f"The browser driver did not start: {e.message}")) if time.now() > deadline
     }
   }
   let tab = Tab(run_:, handle:, viewer: "")
   visit(tab, place)
-  let viewer = call(run_, handle, {op: "evaluate", function: f"() => {VIEWER}"}, 10000)?.require(Str)?
+  let viewer = signed_in(tab)?
   Tab(run_:, handle:, viewer:)
 }
 
@@ -171,7 +177,7 @@ proc accept(raw: Raw) -> Result[Reply, Error] {
 
 proc request(tab: Tab, operation: Str, variables: Map[Any]) -> Result[Reply, Error] {
   let input = json.encode({operation, variables, viewer: tab.viewer})?
-  let function = REQUEST.replace("INPUT", with: input).replace("VIEWER", with: VIEWER)
+  let function = REQUEST.replace("VIEWER", with: VIEWER).replace("INPUT", with: input)
   let raw = call(tab.run_, tab.handle, {op: "evaluate", path: "/" + operation, function}, 60000)?.require(Raw)?
   return Err(control.RunError.Account("The X account changed or signed out. The response was discarded.")) if raw.viewer != tab.viewer
   accept(raw)?
@@ -262,6 +268,7 @@ export proc rest(tab: Tab, reply: Reply, ms: Int) -> Result[Unit, Error] {
 export proc captured(tab: Tab, operation: Str, limit_ms: Int) -> Result[Observed?, Error] {
   match call(tab.run_, tab.handle, {op: "response", path: "/" + operation, headers: LIMITS}, limit_ms) {
     Ok(found) => {
+      let _ = signed_in(tab)?
       let response = found.require(Captured)?
       let query = rx"[?&]variables=([^&]*)".captures(response.url)
       let variables = if query.len() > 1 { json.decode(query[1].percent_decode()?)? } else { null }

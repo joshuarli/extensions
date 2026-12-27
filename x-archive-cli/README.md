@@ -122,7 +122,8 @@ either way.
 
 Ctrl-C stops gracefully: the current page finishes or the current media file is
 discarded, partial media is cleaned up, and the archive is exported from what
-was saved. No further targets are started and the exit code is 130. Re-running
+was saved. No further targets are started and the exit code is 130. SIGTERM and
+SIGHUP stop a profile archive the same way. Re-running
 resumes from the saved checkpoints. A second Ctrl-C forces an immediate exit.
 
 ## Media size limit

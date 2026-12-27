@@ -7,13 +7,15 @@ export error RunError = Stopped | Account | Quota(message: Str, wait_ms: Int) | 
 ## pace scales every pause in percent.
 export type Run = {log: SqliteDb, started: Int, pace: Int, tty: Bool, limit_ms: Int}
 
+const SIGNALS = ["INT", "TERM", "HUP"]
 const NOTICE = "Stopping after the current page. Saved data is kept; re-running resumes. Ctrl-C again to force exit."
 
-## Take over Ctrl-C and start the progress clock.
+## Take over Ctrl-C and its kin and start the progress clock.
 export proc start(pace: Int) -> Result[Run, Error] {
-  unix.signal_setup(["INT"])
+  unix.signal_setup(SIGNALS)
   let log = sqlite.memory()?
   let _ = log.execute("CREATE TABLE entries (text TEXT, at TEXT)")?
+  let _ = log.execute("CREATE TABLE stopped (signal TEXT)")?
   let _ = log.execute("CREATE TABLE screen (line TEXT, at INTEGER)")?
   let _ = log.execute("INSERT INTO screen VALUES ('', 0)")?
   Run(log:, started: time.now(), pace:, tty: unix.isatty(2), limit_ms: 6 * 3600 * 1000)
@@ -21,9 +23,11 @@ export proc start(pace: Int) -> Result[Run, Error] {
 
 ## True once Ctrl-C arrived. The first call that sees it makes a second Ctrl-C fatal.
 export proc interrupted(run_: Run) -> Result[Bool, Error] {
-  return true if ! run_.log.query("SELECT 1 FROM entries WHERE text = ?", [NOTICE])?.rows.is_empty()
-  return false if unix.take_signals()?.len() == 0
-  process.set_signal_action("INT", "default")
+  return true if ! run_.log.query("SELECT 1 FROM stopped")?.rows.is_empty()
+  let taken = unix.take_signals()?
+  return false if taken.is_empty()
+  for name in SIGNALS { process.set_signal_action(name, "default") }
+  let _ = run_.log.execute("INSERT INTO stopped VALUES (?)", [taken[0]])?
   note(run_, NOTICE)
   eprint f"\n{NOTICE}"
   io.flush_stderr()
@@ -50,10 +54,10 @@ export proc pause(run_: Run, ms: Int) -> Result[Unit, Error] {
 }
 
 ## End this process by the signal that stopped it, so callers see an interrupt.
-export proc die() -> Result[Unit, Error] {
+export proc die(run_: Run) -> Result[Unit, Error] {
   io.flush_stderr()
-  process.set_signal_action("INT", "default")
-  process.kill(process.current_pid()?, "INT")
+  let name = run_.log.query("SELECT signal FROM stopped")?.rows[0][0].require(Str)?
+  process.kill(process.current_pid()?, name)
   time.sleep(5s)
   Ok(())
 }

@@ -152,14 +152,14 @@ describe("renderArchive", () => {
       writeFileSync(join(folder, "bookmarks.json"), JSON.stringify({
         bookmarks: [{
           tweet_id: "1",
-          full_text: "hello @bob and #film",
+          full_text: "hello @bob and #film https://t.co/x",
           author: { name: "Alice", screen_name: "alice", verified: true },
           source: "Twitter for iPhone",
           folders: ["Films", "Favourites"],
           entities: {
             mentions: [{ screen_name: "bob", user_id: "2" }],
             hashtags: ["film"],
-            urls: [],
+            urls: [{ url: "https://t.co/x", expanded_url: "https://example.com/@bob#film", display_url: "example.com/@bob#film" }],
           },
         }],
         export_metadata: { exported_at: "2026-01-01" },
@@ -171,6 +171,7 @@ describe("renderArchive", () => {
       expect(html).toContain("via Twitter for iPhone");
       expect(html).toContain('<a class="mention" href="https://x.com/bob"');
       expect(html).toContain('<a class="hashtag" href="https://x.com/hashtag/film"');
+      expect(html).toContain('<a href="https://example.com/@bob#film" rel="noopener">example.com/@bob#film</a>');
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

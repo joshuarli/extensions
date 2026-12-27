@@ -125,11 +125,12 @@ function linkify(value: unknown, urls: unknown, mentions: unknown, hashtags: unk
     const label = (display || href).replace(/^https:\/\//u, "").replace(/^http:\/\//u, "").replace(/\/$/u, "");
     out = out.replaceAll(esc(raw), `<a href="${esc(href)}" rel="noopener">${esc(label.slice(0, 60))}</a>`);
   }
-  out = out.replaceAll(/(@\w{1,20})/gu, (match, name: string) =>
-    mentionNames.has(name.slice(1)) ? `<a class="mention" href="https://x.com/${esc(name.slice(1))}" rel="noopener">${esc(name)}</a>` : match);
-  out = out.replaceAll(/(#\w{1,80})/gu, (match, tag: string) =>
-    tagNames.has(tag.slice(1)) ? `<a class="hashtag" href="https://x.com/hashtag/${esc(tag.slice(1))}" rel="noopener">${esc(tag)}</a>` : match);
-  return out;
+  const outsideLinks = (html: string, pattern: RegExp, link: (match: string) => string): string =>
+    html.split(/(<a [^>]*>[^<]*<\/a>)/u).map((part, index) => index % 2 ? part : part.replaceAll(pattern, link)).join("");
+  out = outsideLinks(out, /@\w{1,20}/gu, (name) =>
+    mentionNames.has(name.slice(1)) ? `<a class="mention" href="https://x.com/${esc(name.slice(1))}" rel="noopener">${esc(name)}</a>` : name);
+  return outsideLinks(out, /#\w{1,80}/gu, (tag) =>
+    tagNames.has(tag.slice(1)) ? `<a class="hashtag" href="https://x.com/hashtag/${esc(tag.slice(1))}" rel="noopener">${esc(tag)}</a>` : tag);
 }
 
 function extFromUrl(value: unknown, fallback: string): string {

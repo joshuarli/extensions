@@ -77,6 +77,10 @@ async function download(args: ParsedArgs): Promise<number> {
     const following = targets.indexOf("self", next);
     const end = following < 0 ? targets.length : following;
     const status = await archiveProfiles([...targets.slice(next, end), ...args.profileOptions]);
+    if (typeof status === "string") {
+      process.kill(process.pid, status);
+      return new Promise<never>(() => {});
+    }
     if (status !== 0) return status;
     next = end;
   }

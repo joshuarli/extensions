@@ -98,7 +98,7 @@ xsht lint .
 
 `tests/archive.xsh` runs the command against `fixtures/driver.xsh`, which replays
 recorded-shape answers in place of a browser: first and repeated runs, searches,
-media, both Ctrl-C steps, SIGKILL, a lost browser, a second run, refused cursors,
+media, Ctrl-C, SIGTERM and SIGHUP, a second Ctrl-C, SIGKILL, a lost browser, a second run, refused cursors,
 account changes, rate limits and failed writes. `tests/model.xsh` and
 `x-archive-core/test/profile-feeds.test.ts` check the XSH and TypeScript decoders
 against the same responses and the same expected posts. Neither contacts X.

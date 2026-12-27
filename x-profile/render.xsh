@@ -10,6 +10,7 @@ type Assets = {css: List[Str], x_logo: Str, icon_reply: Str, icon_retweet: Str, 
 type Page = {assets: Assets, handle: Str, picture: Str, conversations: Map[Int]}
 type File = {src: Str, problem: Str}
 
+const LINK = rx"<a [^>]*>[^<]*</a>"
 const PICTURES = ["gif", "jpeg", "jpg", "png", "webp"]
 
 pure esc(value: Str) -> Str { html.escape(value).replace("'", with: "&#x27;") }
@@ -37,6 +38,10 @@ pure avatar(page: Page, author: Any, size: Int) -> Str {
 }
 
 pure tagged(value: Str, pattern: Regex, names: Map[Bool], kind: Str, base: Str) -> Str {
+  [if part.hit { part.text } else { marked(part.text, pattern, names, kind, base) } for part in html.pieces(value, LINK)].join("")
+}
+
+pure marked(value: Str, pattern: Regex, names: Map[Bool], kind: Str, base: Str) -> Str {
   [if piece.hit and piece.text[1..] in names { f"<a class=\"{kind}\" href=\"{base}{esc(piece.text[1..])}\" rel=\"noopener\">{esc(piece.text)}</a>" } else { piece.text } for piece in html.pieces(value, pattern)].join("")
 }
 

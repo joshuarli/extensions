@@ -85,8 +85,8 @@ describe("x archive CLI orchestration", () => {
   });
 
   it("stops at a failed target with its status and never starts a later one", async () => {
-    mocks.archiveProfiles.mockResolvedValue(130);
-    expect(await main(["download", "alice", "self", ...flags])).toBe(130);
+    mocks.archiveProfiles.mockResolvedValue(3);
+    expect(await main(["download", "alice", "self", ...flags])).toBe(3);
     expect(mocks.downloadSelf).not.toHaveBeenCalled();
 
     mocks.archiveProfiles.mockClear();
@@ -94,6 +94,15 @@ describe("x archive CLI orchestration", () => {
     expect(await main(["download", "self", "alice", ...flags])).toBe(1);
     expect(written(stderr)).toContain("x download failed: bad archive");
     expect(mocks.archiveProfiles).not.toHaveBeenCalled();
+  });
+
+  it("ends by the signal that ended the archiver", async () => {
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    mocks.archiveProfiles.mockResolvedValue("SIGTERM");
+    void main(["download", "alice", "self", ...flags]);
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledWith(process.pid, "SIGTERM"));
+    expect(mocks.downloadSelf).not.toHaveBeenCalled();
+    kill.mockRestore();
   });
 
   it("prints the saved list counts for x lists", async () => {

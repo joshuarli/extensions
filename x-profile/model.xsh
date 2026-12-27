@@ -201,8 +201,11 @@ export pure normalize(result: Any, at: Str, fallback = "", sort_index: Str? = nu
 pure saved(result: Any, at: Str, fallback: Str, sort_index: Str?) -> Result[Saved?, Error] {
   let post = normalize(result, at, fallback, sort_index)
   return null if post == null
+  let id = text(post, ["tweet_id"]) ?? ""
+  # Ids become file names and page addresses.
+  fail "X sent an invalid post id" unless rx"^[0-9]{1,20}$".matches(id)
   let raw = if result == null { null } else { json.encode(result)? }
-  Saved(id: text(post, ["tweet_id"]) ?? "", post:, raw:)
+  Saved(id:, post:, raw:)
 }
 
 # Quotes and reposts can embed another post by the same account in full.
@@ -276,7 +279,6 @@ export pure page(instructions: Any, user: Str, at: Str) -> Result[Page, Error] {
       for row in rows {
         let result = json.get(row, ["result"], null)
         guard let post = saved(result, at, text(row, ["id"]) ?? "", order)? else { fail f"{id} is not a post" }
-        fail f"{id} has an invalid post id" unless rx"^[0-9]{1,20}$".matches(post.id)
         let by = author_id(result)
         if by == null or by == user { out.own += [post] } else { out.strangers += [post] }
       }

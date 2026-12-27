@@ -167,13 +167,19 @@ test media_is_saved_once_and_failures_are_reported { |ctx|
   assert serve(b, listener, files, [])? == ["/look.png", "/look.png", "/look.png"]
 }
 
-test ctrl_c_exports_what_was_saved_and_the_next_run_resumes { |ctx|
-  let b = bench(ctx)?
-  let handle = waiting(b)?
-  process.kill_group(handle.pid, signal: "INT")
-  let ended = wait handle?
-  assert ended.signaled()
-  assert ended.signal_number()? == 2
+test a_stop_signal_exports_what_was_saved_and_the_next_run_resumes { |ctx|
+  for {signal, number} in [{signal: "INT", number: 2}, {signal: "TERM", number: 15}, {signal: "HUP", number: 1}] {
+    let b = bench(ctx)?
+    let handle = waiting(b)?
+    process.kill_group(handle.pid, signal:)
+    let ended = wait handle?
+    assert ended.signaled(), signal
+    assert ended.signal_number()? == number, signal
+    resumes(b)
+  }
+}
+
+proc resumes(b: Bench) {
   assert ids(exported(b)?, "posts") == ["112", "111", "110", "109", "102", "101"]
   assert json.get(state(b)?, ["cursors", "UserOriginalsTimeline"])? == "older"
   let _ = requests(b)?
@@ -248,6 +254,19 @@ test a_changed_account_stops_the_run_and_discards_the_answer { |ctx|
   assert db.query("SELECT COUNT(*) FROM posts WHERE tweet_id = '108'")?.rows[0][0] == 0
 }
 
+test an_account_change_during_a_page_load_discards_the_answer { |ctx|
+  for key in ["UserByScreenName/first", "SearchTimeline/2021-11-01-1"] {
+    let b = bench(ctx)?
+    fault(b, key, ["switch"])
+    let ran = save(b, ["--history", "2021-11", "--collect-only"])?
+    assert ran.code == 1, key
+    assert "The X account changed" in ran.err, ran.err
+    let file = b.out / "ada/archive.db"
+    continue if !file.exists()
+    assert sqlite.open(file)?.query("SELECT COUNT(*) FROM posts WHERE tweet_id = '103'")?.rows[0][0] == 0
+  }
+}
+
 test limits_and_passing_errors_are_retried { |ctx|
   let b = bench(ctx)?
   fault(b, "UserOriginalsTimeline/older", ["429", "error", "429", "503"])
@@ -283,6 +302,24 @@ test a_missing_parent_is_asked_for_again_after_a_failure { |ctx|
   assert json.get(found, ["export_metadata", "stats", "context_failed"])? == 0
 }
 
+test a_missing_parent_is_asked_for_six_times_at_most { |ctx|
+  let b = bench(ctx)?
+  fault(b, "TweetDetail/300", ["garbage" for _ in range(12)])
+  for _ in range(8) { assert save(b)?.code == 0 }
+  assert [line for line in requests(b)? if line == "TweetDetail 300"].len() == 6
+}
+
+test a_post_id_that_is_not_a_number_is_refused { |ctx|
+  let b = bench(ctx)?
+  let thread = b.scenario / "TweetDetail/300.json"
+  thread.write(thread.read_text()?.replace("\"300\"", with: "\"300/../../x\""))
+  let ran = save(b)?
+  assert ran.code == 0, ran.err
+  assert json.get(exported(b)?, ["export_metadata", "stats", "context_failed"])? == 1
+  let db = sqlite.open(b.out / "ada/archive.db")?
+  assert db.query("SELECT COUNT(*) FROM posts WHERE tweet_id LIKE '%/%'")?.rows[0][0] == 0
+}
+
 test accounts_that_cannot_be_read_are_named { |ctx|
   let b = bench(ctx)?
   let lookup = b.scenario / "UserByScreenName/first.json"
@@ -313,6 +350,17 @@ test an_export_needs_no_browser { |ctx|
   assert ids(exported(b)?, "posts") == OWN
   assert go(b, ["ada", "--export-only", "--no-render"])?.code == 0
   assert (b.out / "ada/archive.html").read_text()? == first
+}
+
+test a_hashtag_inside_a_link_stays_part_of_it { |ctx|
+  let b = bench(ctx)?
+  let feed = b.scenario / "UserOriginalsTimeline/first.json"
+  let text = feed.read_text()?.replace("A photo https://t.co/pic", with: "Some #maths at https://t.co/a")
+  feed.write(text.replace("https://example.com/a\"", with: "https://example.com/a#maths\""))
+  assert save(b)?.code == 0
+  let page = (b.out / "ada/archive.html").read_text()?
+  assert "Some <a class=\"hashtag\"" in page
+  assert "<a href=\"https://example.com/a#maths\" rel=\"noopener\">example.com/a</a>" in page
 }
 
 test a_failed_page_leaves_the_other_files_whole { |ctx|
