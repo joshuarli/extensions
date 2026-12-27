@@ -12,7 +12,7 @@ proc seed_state(root: Path, kind: Str, key: Str, posts: List[model.Post]) -> Res
   let state_line = model.encode_collection(state)
   var record_lines: List[Str] = []
   for post in posts { record_lines += [json.encode(post)? + "\n"] }
-  support.seed_collection(root, kind, key, [state_line], record_lines)
+  support.seed_collection(root, key, [state_line], record_lines)
 }
 
 proc query_int(db: SqliteDb, sql: Str) -> Result[Int, Error] {
@@ -21,78 +21,11 @@ proc query_int(db: SqliteDb, sql: Str) -> Result[Int, Error] {
 
 proc make_run(stopped: Bool, pace: Int) -> Result[control.Run, Error] {
   let log = sqlite.memory()?
-  let _ = log.execute("CREATE TABLE entries (text TEXT, at TEXT)")?
   let _ = log.execute("CREATE TABLE stopped (signal TEXT)")?
   let _ = log.execute("CREATE TABLE screen (line TEXT, at INTEGER, last_at INTEGER)")?
   let _ = log.execute("INSERT INTO screen VALUES ('', 0, 0)")?
   if stopped { let _ = log.execute("INSERT INTO stopped VALUES ('INT')")? }
   control.Run(log: log, started: time.now(), pace: pace, tty: false)
-}
-
-proc node_script(ctx: TestContext, script: Str) -> Result[Str, Error] {
-  let compiled = script.replace("__REPO__", with: support.repo(ctx)?.display())
-  let got = process.capture(process.command_argv("node", ["node", "--input-type=module", "-e", compiled], timeout: 30s))?
-  assert got.status.ok, got.stderr.decode_lossy()
-  got.stdout.decode_lossy()
-}
-
-test archive_opens_typescript_v1_and_v2_archives { |ctx|
-  let dir = test.temp_dir(ctx)?
-  let v1 = dir / "v1"
-  let post: model.Post = {shortcode: "ts1", username: "alice", postType: "image", caption: "from ts", media: [{url: "https://cdn/v.jpg", kind: "image", width: 2, height: 2}]}
-  let _ = seed_state(v1, "profile", "alice", [post])?
-  let imported = support.run_ts(ctx, ["info", "--out", v1.display()])?
-  assert imported.code == 0, imported.err
-  let before = (v1 / "archive.db").read_bytes()?
-  let info = support.run_main(ctx, ["info", "--out", v1.display()])?
-  assert info.code == 0 and info.out == imported.out, info.out + info.err
-  assert (v1 / "archive.db").read_bytes()? == before
-  let ts_build = support.run_ts(ctx, ["build", "--out", v1.display()])?
-  assert ts_build.code == 0, ts_build.err
-  let rendered_paths = [v1 / "index.html", v1 / "site.css", v1 / "README.md", v1 / "@alice/alice.html", v1 / "@alice/data/alice.json"]
-  var rendered_before: List[Bytes] = []
-  for rendered in rendered_paths { rendered_before += [rendered.read_bytes()?] }
-  let build = support.run_main(ctx, ["build", "--out", v1.display()])?
-  assert build.code == 0, build.err
-  for index in range(rendered_paths.len()) {
-    assert rendered_paths[index].read_bytes()? == rendered_before[index], rendered_paths[index].display()
-  }
-  assert (v1 / "archive.db").read_bytes()? == before
-  assert "from ts" in (v1 / "@alice/alice.html").read_text()?
-  let v2 = dir / "v2"
-  v2.mkdir()?
-  let created = node_script(ctx, """
-import fs from "node:fs";
-import { ArchiveDb } from "__REPO__/instagram-archive-cli/src/archive-db.ts";
-import { emptyCollection } from "__REPO__/instagram-archive-core/src/index.ts";
-const out = "__OUT__";
-fs.mkdirSync(out, { recursive: true });
-const db = new ArchiveDb(out + "/archive.db");
-try {
-  db.commitScan(emptyCollection("profile", "alice"), [{shortcode: "v2a", username: "alice", postType: "image", caption: "owned by ts", media: [{url: "https://cdn/v.jpg", kind: "image", width: 2, height: 2}]}], "2026-11-25T00:00:00Z");
-  db.bindAccount("owner-A");
-} finally { db.close(); }
-process.stdout.write("ok");
-""".replace("__OUT__", with: v2.display()))?
-  assert created.trim() == "ok"
-  let info2 = support.run_main(ctx, ["info", "--out", v2.display()])?
-  assert info2.code == 0 and info2.out == "1 collection(s), 1 post(s)\n  @alice: 1\n", info2.out + info2.err
-  let ts_build2 = support.run_ts(ctx, ["build", "--out", v2.display()])?
-  assert ts_build2.code == 0, ts_build2.err
-  let rendered2 = [v2 / "index.html", v2 / "site.css", v2 / "README.md", v2 / "@alice/alice.html", v2 / "@alice/data/alice.json"]
-  var rendered2_before: List[Bytes] = []
-  for rendered in rendered2 { rendered2_before += [rendered.read_bytes()?] }
-  let build2 = support.run_main(ctx, ["build", "--out", v2.display()])?
-  assert build2.code == 0, build2.err
-  for index in range(rendered2.len()) {
-    assert rendered2[index].read_bytes()? == rendered2_before[index], rendered2[index].display()
-  }
-  assert "owned by ts" in (v2 / "@alice/alice.html").read_text()?
-  let db = sqlite.open(v2 / "archive.db", mode: .ReadOnly, busy_timeout: 0ms)?
-  assert query_int(db, "PRAGMA user_version")? == 2
-  let id = db.query("SELECT account_id FROM archive_identity")?.rows[0][0].require(Str)?
-  assert id == "owner-A"
-  let _ = db.close()
 }
 
 test schema_versions_binding_and_rollbacks { |ctx|
@@ -177,11 +110,11 @@ test legacy_import_detects_conflicts_and_skips_other_entries { |ctx|
   let conflict = dir / "conflict"
   let state = model.encode_collection(model.empty_collection("profile", "alice"))
   let second: model.Post = {...first, caption: "two"}
-  let _ = support.seed_collection(conflict, "profile", "alice", [state], [json.encode(first)? + "\n", json.encode(second)? + "\n"])?
+  let _ = support.seed_collection(conflict, "alice", [state], [json.encode(first)? + "\n", json.encode(second)? + "\n"])?
   let refused = support.run_main(ctx, ["info", "--out", conflict.display()])?
   assert refused.code == 1 and "Conflicting legacy records for dup" in refused.err, refused.err
   let missing_state = dir / "missing-state"
-  let _ = support.seed_collection(missing_state, "profile", "alice", [], [json.encode(first)? + "\n"])?
+  let _ = support.seed_collection(missing_state, "alice", [], [json.encode(first)? + "\n"])?
   let refused2 = support.run_main(ctx, ["info", "--out", missing_state.display()])?
   assert refused2.code == 1 and "Invalid or missing collection state" in refused2.err, refused2.err
 }

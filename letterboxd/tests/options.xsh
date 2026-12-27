@@ -4,20 +4,13 @@ type Ran = {code: Int, out: Str, err: Str}
 
 proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx.file)?.parent().parent() }
 
-proc xsh_path() -> Result[Path, Error] {
-  let named = e"LETTERBOXD_XSH" ?? ""
-  if named != "" { return fp"{named}" }
-  if let Ok(found) = process.which("xsh") { return found }
-  fail "Put xsh on PATH or set LETTERBOXD_XSH."
-}
-
 proc run_cli(ctx: TestContext, words: List[Str], extra: Map[Str] = {}, script: Str = "fast.xsh") -> Result[Ran, Error] {
   let home = home_of(ctx)?
-  let xsh = xsh_path()?
+  let xsh = home.parent() / "xsh/run"
   var environment: Map[Bytes] = {}
   environment = environment.set("XSH_MODULE_PATH", bytes.from_text(home.display()))
   for {key, value} in extra { environment = environment.set(key, bytes.from_text(value)) }
-  let argv = [xsh.display(), (home / "fixtures" / script).display(), "--", @words]
+  let argv = [xsh.display(), (home / "fixtures" / script).display(), @words]
   let got = process.capture(process.command_argv(xsh, argv, env: environment))?
   Ran(code: got.status.exit_code() ?? 255, out: got.stdout.decode_lossy(), err: got.stderr.decode_lossy())
 }

@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as chatgpt from "../../chatgpt-client-core/src/backend.ts";
 import * as chatgptLegacy from "../../chatgpt-archive-cli/src/backend.ts";
-import * as instagram from "../../instagram-client-core/src/backend.ts";
-import * as instagramLegacy from "../../instagram-archive-cli/src/backend.ts";
 import * as x from "../../x-client-core/src/backend.ts";
 import * as xLegacy from "../../x-archive-cli/src/backend.ts";
 
 describe.each([
   { name: "chatgpt", envPrefix: "CHATGPT_ARCHIVE", session: "chatgpt-archive", core: chatgpt, legacy: chatgptLegacy },
-  { name: "instagram", envPrefix: "INSTAGRAM_ARCHIVE", session: "instagram-archive", core: instagram, legacy: instagramLegacy },
   { name: "x", envPrefix: "X_ARCHIVE", session: "xarchive", core: x, legacy: xLegacy },
 ])("$name backend ownership", ({ envPrefix, session, core, legacy }) => {
   it("keeps the legacy import path as the same resolver", () => {

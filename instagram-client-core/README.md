@@ -1,6 +1,7 @@
 # instagram-client-core
 
-The typed Instagram client used by `instagram-archive-cli`. It owns the CDP
+The typed Instagram client used by `oedo-researcher`; the archiver has its own client in
+[instagram/](../instagram/README.md). It owns the CDP
 connection, the signed-in session, request policy, and browser-traffic capture.
 `instagram-archive-core` owns the archive domain.
 

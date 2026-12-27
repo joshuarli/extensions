@@ -1,5 +1,0 @@
-#!/bin/sh
-# Runs the Letterboxd archiver.
-set -eu
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-exec "$here/xsh" "$here/main.xsh" "$@"

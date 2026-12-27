@@ -215,13 +215,6 @@ export pure is_post_complete(post: Post, present: Map[Bool]) -> Bool {
   true
 }
 
-## Total number of media references.
-export pure count_media(posts: List[Post]) -> Int {
-  var total = 0
-  for post in posts { total += media_list(post).len() }
-  total
-}
-
 ## Decode a legacy collection state.json. Malformed input returns null.
 export pure decode_collection(text: Str) -> CollectionState? {
   let decoded = json.decode(text)
@@ -338,16 +331,6 @@ export pure encode_collection(state: CollectionState) -> Str {
   }
   lines += ["}"]
   lines.join("\n") + "\n"
-}
-
-## Add or replace membership records in a collection state.
-export pure with_membership(state: CollectionState, records: List[Map[Any]]) -> CollectionState {
-  var membership = object(json.get(state, ["membership"], null))
-  for record in records {
-    let shortcode = as_text(json.get(record, ["shortcode"], null)) ?? ""
-    membership[shortcode] = record
-  }
-  {...state, membership: membership}
 }
 
 ## Decode one archived post record (PostSchema), failing on invalid fields.

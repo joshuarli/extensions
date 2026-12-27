@@ -1,0 +1,23 @@
+[
+  {
+    "kind": "profile",
+    "shortcode": "img1",
+    "username": "alice",
+    "postType": "image",
+    "caption": "hello <world> & \"quotes\"",
+    "media": [
+      "img1.jpg"
+    ]
+  },
+  {
+    "kind": "profile",
+    "shortcode": "car1",
+    "username": "alice",
+    "postType": "carousel",
+    "caption": null,
+    "media": [
+      "car1_1.jpg",
+      "car1_2.mp4"
+    ]
+  }
+]

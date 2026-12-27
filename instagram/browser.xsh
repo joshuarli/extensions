@@ -799,7 +799,7 @@ export proc saved_shortcodes(tab: Tab, username: Str?, run_: control.Run) -> Res
 }
 
 ## Read the media exposed by the post page's embedded Relay web-info state.
-export proc post_page(tab: Tab, shortcode: Str, run_: control.Run) -> Result[List[Map[Any]], Error] {
+export proc post_page(tab: Tab, shortcode: Str) -> Result[List[Map[Any]], Error] {
   let _ = navigate(tab, origin_base() + "/p/" + fsutil.encode_uri_component(shortcode) + "/", [], [], 40000)?
   let scripts_value = evaluate(tab, POST_SCRIPTS_SCRIPT, 15000)?
   let scripts = [model.as_text(item) ?? "" for item in model.array(scripts_value)]
@@ -906,21 +906,6 @@ export proc list_following(tab: Tab, account_id: Str, run_: control.Run) -> Resu
     cursor = next
   }
   names
-}
-
-## Resolve a username to its numeric user id through web_profile_info.
-export proc profile_info(tab: Tab, username: Str, run_: control.Run) -> Result[Str, Error] {
-  let url = origin_base() + "/api/v1/users/web_profile_info/?username=" + fsutil.encode_uri_component(username)
-  let outcome = request_policy(tab, fetch_script(url, {}, true)?, "profile.info", run_)?
-  let payload = json_outcome(outcome, "profile.info")?
-  let data = model.object(json.get(payload, ["data"], null))
-  let user = model.object(json.get(data, ["user"], null))
-  let id = model.as_text(json.get(user, ["id"], null))
-  if id == null or id == "" {
-    return Err(failures.Failure.Shape(message: "Instagram profile info had no user id.", operation: "profile.info"))
-  }
-  control.check(run_)?
-  id
 }
 
 ## Read media info, preserving only failures that park the job.

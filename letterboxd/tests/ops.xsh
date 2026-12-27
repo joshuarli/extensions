@@ -118,7 +118,7 @@ test ops_shell_scripts_are_posix_sh_without_python { |ctx|
   assert !("python" in watchdog)
   assert !("sqlite-backup.py" in watchdog)
   let supervised = (ops / "supervised-crawl.sh").read_text()?
-  assert "letterboxd/letterboxd" in supervised and !("node " in supervised) and !("cli.ts" in supervised)
+  assert "letterboxd/main.xsh" in supervised and !("node " in supervised) and !("cli.ts" in supervised)
   let drive = (ops / "drive-snapshot.sh").read_text()?
   assert "json-field.xsh" in drive and "validate-sqlite.xsh" in drive and "write-manifest.xsh" in drive
   assert !("python" in drive)

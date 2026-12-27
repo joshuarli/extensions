@@ -19,11 +19,6 @@ proc time_out() {
   io.flush_stdout()
 }
 
-proc read_file(path: Path) -> Result[Str, Error] {
-  if !(path.exists()?) { return "" }
-  path.read_text()?
-}
-
 proc append_log(dir: Path, line: Str) -> Result[Unit, Error] {
   let path = dir / "requests"
   let file = fs.open_file(path, create: true)?

@@ -11,22 +11,17 @@ export proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx
 ## The saved Letterboxd pages.
 export proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (home_of(ctx)?) / "fixtures/pages" }
 
-## The XSH runtime selected for tests.
-export proc xsh_path() -> Result[Path, Error] {
-  let named = e"LETTERBOXD_XSH" ?? ""
-  if named != "" { return fp"{named}" }
-  if let Ok(found) = process.which("xsh") { return found }
-  fail "Put xsh on PATH or set LETTERBOXD_XSH."
-}
+## The launcher that starts XSH scripts.
+export proc xsh_path(ctx: TestContext) -> Result[Path, Error] { home_of(ctx)?.parent() / "xsh/run" }
 
 ## Run one XSH fixture script with the package module path.
 export proc run_script(ctx: TestContext, script: Path, words: List[Str], extra: Map[Str] = {}) -> Result[Ran, Error] {
   let home = home_of(ctx)?
-  let xsh = xsh_path()?
+  let xsh = xsh_path(ctx)?
   var environment: Map[Bytes] = {}
   environment = environment.set("XSH_MODULE_PATH", bytes.from_text(home.display()))
   for {key, value} in extra { environment = environment.set(key, bytes.from_text(value)) }
-  let argv = [xsh.display(), script.display(), "--", @words]
+  let argv = [xsh.display(), script.display(), @words]
   let got = process.capture(process.command_argv(xsh, argv, env: environment))?
   Ran(code: got.status.exit_code() ?? 255, out: got.stdout.decode_lossy(), err: got.stderr.decode_lossy())
 }
@@ -44,7 +39,7 @@ export proc run_knobs(ctx: TestContext, words: List[Str], extra: Map[Str] = {}) 
 ## The fixture driver and fast timing environment for one test scenario.
 export proc env_for(ctx: TestContext, scenario: Path, extra: Map[Str] = {}) -> Result[Map[Str], Error] {
   let home = home_of(ctx)?
-  let xsh = xsh_path()?
+  let xsh = xsh_path(ctx)?
   scenario.mkdir()?
   let wrapper = scenario / "driver"
   wrapper.write(f"#!/bin/sh\nexec '{xsh.display()}' '{home.display()}/fixtures/driver.xsh' \"$@\"\n")?
@@ -74,7 +69,7 @@ export proc run_scenario(ctx: TestContext, scenario: Path, words: List[Str], ext
 ## Run one shell signal script with the fixture environment and CLI words.
 export proc run_signal(ctx: TestContext, scenario: Path, words: List[Str], script: Str, extra: Map[Str] = {}) -> Result[Ran, Error] {
   let home = home_of(ctx)?
-  let xsh = xsh_path()?
+  let xsh = xsh_path(ctx)?
   let environment = env_for(ctx, scenario, extra)?
   var bytes_env: Map[Bytes] = {}
   bytes_env = bytes_env.set("XSH_MODULE_PATH", bytes.from_text(home.display()))

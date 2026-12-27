@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 
+const CHECKOUT = join(import.meta.dirname, "..");
 const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const;
 
-/** Run an XSH command-line tool and return its exit status, or the signal that ended it. */
-export async function runXshTool(program: string, args: readonly string[]): Promise<number | NodeJS.Signals> {
+/** Run an XSH script of this checkout and return its exit status, or the signal that ended it. */
+export async function runXshTool(script: string, args: readonly string[]): Promise<number | NodeJS.Signals> {
   // In a process group of its own, the tool sees each signal once, whoever sent it.
-  const child = spawn(program, args, { stdio: "inherit", detached: true });
+  const child = spawn(join(CHECKOUT, "xsh/run"), [join(CHECKOUT, script), ...args], { stdio: "inherit", detached: true });
   const forward = (signal: NodeJS.Signals): void => {
     child.kill(signal);
   };

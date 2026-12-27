@@ -13,11 +13,9 @@ proc fixture(ctx: TestContext, name: Str) -> Result[Any, Error] {
   json.read(home(ctx)? / "tests/fixtures" / name)?
 }
 
-proc node_json(ctx: TestContext, script: Str) -> Result[Str, Error] {
-  let compiled = script.replace("__REPO__", with: (home(ctx)? .parent()).display())
-  let result = process.capture(process.command_argv("node", ["node", "--input-type=module", "-e", compiled], timeout: 30s))?
-  assert result.status.ok, result.stderr.decode_lossy()
-  result.stdout.decode_lossy().trim()
+# What the TypeScript parser made of a fixture.
+proc recorded(ctx: TestContext, name: Str) -> Result[Str, Error] {
+  (home(ctx)? / "tests/fixtures/recorded" / name).read_text()?.trim()
 }
 
 const DASH = """<?xml version="1.0"?>
@@ -41,15 +39,7 @@ test timeline_parser_matches_typescript { |ctx|
   let raw = fixture(ctx, "timeline-profile.json")?
   let xsh_records = model.parse_timeline_page(model.array(raw), null)?
   let encoded = json.encode(xsh_records)?
-  let script = """
-import fs from "node:fs";
-import { parseTimelinePage } from "__REPO__/instagram-archive-core/src/parser.ts";
-const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
-const raw = JSON.parse(fs.readFileSync("__FIXTURE__", "utf8"));
-process.stdout.write(JSON.stringify(canon(parseTimelinePage(raw, null))));
-"""
-  let node_text = node_json(ctx, script.replace("__FIXTURE__", with: (home(ctx)? / "tests/fixtures/timeline-profile.json").display()))?
-  assert encoded == node_text, encoded
+  assert encoded == recorded(ctx, "timeline.json")?, encoded
   assert model.media_paths(xsh_records[0]) == ["img1.jpg"]
   assert model.media_jobs(xsh_records[1])[1]["path"] == "car1_2.mp4"
   assert model.is_post_complete(xsh_records[0], {"img1.jpg": true})
@@ -61,15 +51,7 @@ test tagged_parser_matches_typescript { |ctx|
   let raw = fixture(ctx, "tagged-page.json")?
   let xsh_records = model.parse_tagged_page(model.array(raw), null)?
   let encoded = json.encode(xsh_records)?
-  let script = """
-import fs from "node:fs";
-import { parseTaggedPage } from "__REPO__/instagram-archive-core/src/parser.ts";
-const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
-const raw = JSON.parse(fs.readFileSync("__FIXTURE__", "utf8"));
-process.stdout.write(JSON.stringify(canon(parseTaggedPage(raw, null))));
-"""
-  let node_text = node_json(ctx, script.replace("__FIXTURE__", with: (home(ctx)? / "tests/fixtures/tagged-page.json").display()))?
-  assert encoded == node_text, encoded
+  assert encoded == recorded(ctx, "tagged.json")?, encoded
   assert xsh_records[0]["postType"] == "video"
   assert model.media_list(xsh_records[0]).is_empty()
 }
@@ -92,15 +74,7 @@ test parser_refuses_missing_media_and_unrecognized_nodes {
 test post_media_matches_typescript_and_handles_nulls { |ctx|
   let scripts_any = model.array(fixture(ctx, "post-scripts.json")?)
   let scripts = [model.as_text(item) ?? "" for item in scripts_any]
-  let script = """
-import fs from "node:fs";
-import { parsePostMedia } from "__REPO__/instagram-client-core/src/post-media.ts";
-const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
-const scripts = JSON.parse(fs.readFileSync("__FIXTURE__", "utf8"));
-process.stdout.write(JSON.stringify(canon(parsePostMedia(scripts, "abc"))));
-"""
-  let node_text = node_json(ctx, script.replace("__FIXTURE__", with: (home(ctx)? / "tests/fixtures/post-scripts.json").display()))?
-  assert json.encode(model.parse_post_media(scripts, "abc"))? == node_text
+  assert json.encode(model.parse_post_media(scripts, "abc"))? == recorded(ctx, "post-media.json")?
   let nulls = model.parse_post_media(scripts, "nulls")
   assert nulls.len() == 1 and model.as_text(json.get(nulls[0], ["url"], null)) == "https://cdn/cover.jpg"
   assert model.parse_post_media(scripts, "missing").is_empty()
@@ -123,22 +97,8 @@ test collection_state_round_trip_and_malformed { |ctx|
 
 test shortcodes_and_dash_tracks_match_typescript {
   let manifest = DASH
-  let script = """
-import { parseDashTracks, shortcodeToMediaId } from "__REPO__/instagram-client-core/src/hq.ts";
-const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
-const manifest = process.env.IG_MANIFEST || "";
-process.stdout.write(JSON.stringify(canon({
-  abc: shortcodeToMediaId("ABC"),
-  long: shortcodeToMediaId("BZ9xQ3KlmNo"),
-  tracks: parseDashTracks(manifest),
-})));
-"""
-  let compiled = script.replace("__REPO__", with: (home_global()? .parent()).display())
-  let result = process.capture(process.command_argv("node", ["node", "--input-type=module", "-e", compiled], env: {IG_MANIFEST: manifest}, timeout: 30s))?
-  assert result.status.ok, result.stderr.decode_lossy()
-  let node_value = json.decode(result.stdout.decode_lossy())?
-  assert model.shortcode_to_media_id("ABC")? == model.as_text(json.get(node_value, ["abc"], null))
-  assert model.shortcode_to_media_id("BZ9xQ3KlmNo")? == model.as_text(json.get(node_value, ["long"], null))
+  assert model.shortcode_to_media_id("ABC")? == "66"
+  assert model.shortcode_to_media_id("BZ9xQ3KlmNo")? == "1620668103947346700"
   let tracks = model.parse_dash_tracks(manifest)
   assert tracks != null
   assert model.as_text(json.get(tracks?, ["videoUrl"], null)) == "https://cdn/video-1080.mp4"
@@ -148,11 +108,7 @@ process.stdout.write(JSON.stringify(canon({
   assert model.shortcode_to_media_id("bad!") is Err(_)
 }
 
-proc home_global() -> Result[Path, Error] {
-  path.absolute(p"instagram")?.parent()
-}
-
-test retry_after_parsing_and_page_classification { |ctx|
+test retry_after_parsing_and_page_classification {
   assert browser.retry_after_seconds("12")? == 12.0
   assert browser.retry_after_seconds("")? == 60.0
   assert browser.retry_after_seconds(null)? == 60.0
@@ -193,19 +149,8 @@ test saved_page_guard_accepts_only_saved_tab {
   }
 }
 
-test uri_and_json_helpers_match_javascript { |ctx|
-  let script = """
-const canon = v => Array.isArray(v) ? v.map(canon) : (v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
-process.stdout.write(JSON.stringify(canon({
-  uri: encodeURIComponent("assets/my media & more/é?"),
-  json: JSON.stringify("a\\"b\\\\c\\n\\t\\u000b<&>"),
-  html: "a&b<c>\\"d\\"e'f".replace(/[&<>"']/gu, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"})[c]),
-})));
-"""
-  let result = process.capture(process.command_argv("node", ["node", "-e", script], timeout: 30s))?
-  assert result.status.ok, result.stderr.decode_lossy()
-  let expected = json.decode(result.stdout.decode_lossy())?
-  assert fsutil.encode_uri_component("assets/my media & more/é?") == model.as_text(json.get(expected, ["uri"], null))
-  assert fsutil.json_string("a\"b\\c\n\t\u{000b}<&>") == model.as_text(json.get(expected, ["json"], null))
-  assert fsutil.escape_html("a&b<c>\"d\"e'f") == model.as_text(json.get(expected, ["html"], null))
+test uri_and_json_helpers_match_javascript {
+  assert fsutil.encode_uri_component("assets/my media & more/é?") == "assets%2Fmy%20media%20%26%20more%2F%C3%A9%3F"
+  assert fsutil.json_string("a\"b\\c\n\t\u{000b}<&>") == "\"a\\\"b\\\\c\\n\\t\\u000b<&>\""
+  assert fsutil.escape_html("a&b<c>\"d\"e'f") == "a&amp;b&lt;c&gt;&quot;d&quot;e&#39;f"
 }

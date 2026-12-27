@@ -213,7 +213,7 @@ test stop_signals_int_term_hup_quit_flush_and_resume { |ctx|
 knobs=$2
 shift 2
 scenario=$LETTERBOXD_TEST_SCENARIO
-"$xsh" "$knobs" -- "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
+"$xsh" "$knobs" "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
 pid=$!
 i=0
 while [ "$i" -lt 100 ]; do
@@ -252,7 +252,7 @@ test second_stop_signal_forces_exit_by_the_original_signal { |ctx|
 knobs=$2
 shift 2
 scenario=$LETTERBOXD_TEST_SCENARIO
-"$xsh" "$knobs" -- "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
+"$xsh" "$knobs" "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
 pid=$!
 i=0
 while [ "$i" -lt 100 ]; do

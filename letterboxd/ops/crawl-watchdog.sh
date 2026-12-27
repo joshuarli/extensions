@@ -11,7 +11,7 @@ root=$(CDPATH='' cd -- "$here/../.." && pwd -P)
 cd "$root" || exit 1
 mkdir -p .work/tmp
 exec >> .work/tmp/letterboxd-watchdog-events.log 2>&1
-XSH=$root/letterboxd/xsh
+XSH=$root/xsh/run
 DB=${DL_ROOT:-/Volumes/Sync/letterboxd}/letterboxd/letterboxd.sqlite
 lastlog=-1
 stall=0

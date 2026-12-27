@@ -8,11 +8,11 @@ XSH and reaches Letterboxd through one hidden browser tab driven by
 
 1. Install the browser driver: `cargo install --locked --path ../shadowdriver --bin shadowdriver-tab`.
    `LETTERBOXD_SHADOWDRIVER` names another build.
-2. Run `pnpm dl letterboxd films --year 2025 --month 1`, or `letterboxd/letterboxd films` directly.
+2. Run `pnpm dl letterboxd films --year 2025 --month 1`, or `xsh/run letterboxd/main.xsh films` directly.
    `--help` lists every option.
 
-The launcher uses the runtime pinned in `xsh-runtime.lock` through
-`~/usr/bootstrap/xsh-run`. Set `LETTERBOXD_XSH` to an `xsh` binary on a machine
+The launcher uses the runtime pinned in `xsh/runtime.lock` through
+`~/usr/bootstrap/xsh-run`. Set `DL_XSH` to an `xsh` binary on a machine
 without it.
 
 Without `--cdp-url` or `LETTERBOXD_CDP_URL`, the run starts or reuses Helium,
@@ -70,7 +70,7 @@ the earlier TypeScript writer, which used the same schema.
 authorization.** When it is given:
 
 1. Put the archive on a local disk, never a cloud mount, and check that no crawl runs.
-2. Back it up: `letterboxd/xsh letterboxd/ops/sqlite-backup.xsh SOURCE COPY`.
+2. Back it up: `xsh/run letterboxd/ops/sqlite-backup.xsh SOURCE COPY`.
 3. Run `letterboxd/ops/supervised-crawl.sh` and `letterboxd/ops/crawl-watchdog.sh`.
 
 `films --all` reads every release year, newest first, and skips films already
@@ -92,8 +92,8 @@ codes. It has not been run against real Drive; that needs the owner's sign-in.
 ```sh
 cd letterboxd
 xsht check .
-SHADOWDRIVER_CHROMIUM_BINARY=/path/to/chromium LETTERBOXD_XSH=/path/to/xsh xsht test .
-cd .. && ./node_modules/.bin/vitest run letterboxd/tests/drive
+SHADOWDRIVER_CHROMIUM_BINARY=/path/to/chromium xsht test .
+cd .. && DL_XSH=/path/to/xsh ./node_modules/.bin/vitest run letterboxd/tests/drive
 ```
 
 `fixtures/pages` holds saved Letterboxd pages. `fixtures/recorded` holds what the

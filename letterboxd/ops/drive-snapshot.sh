@@ -27,7 +27,7 @@
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-XSH=$here/../xsh
+XSH=$here/../../xsh/run
 GDRIVE=${GDRIVE:-gdrive}
 PROFILE=${GDRIVE_PROFILE:-personal}
 DL_ROOT=${DL_ROOT:-/Volumes/Sync/letterboxd}

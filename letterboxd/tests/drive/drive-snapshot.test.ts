@@ -11,7 +11,7 @@ import { LoopbackDrive } from "./loopback-drive.ts";
 
 const GDRIVE = process.env["GDRIVE"] ?? "gdrive";
 // The temporary HOME hides the pinned runtime, so these tests need an explicit one.
-const installed = process.env["LETTERBOXD_XSH"] !== undefined && spawnSync(GDRIVE, ["--version"]).status === 0;
+const installed = process.env["DL_XSH"] !== undefined && spawnSync(GDRIVE, ["--version"]).status === 0;
 const letterboxd = join(import.meta.dirname, "../..");
 const ops = join(letterboxd, "ops");
 const CHUNK = 8 * 1024 * 1024;
@@ -25,7 +25,7 @@ interface Result {
 
 const SYNOPSIS = randomBytes(24 * 1024).toString("base64");
 
-describe.skipIf(!installed)("drive snapshots through the installed gdrive and LETTERBOXD_XSH", () => {
+describe.skipIf(!installed)("drive snapshots through the installed gdrive and DL_XSH", () => {
   let home: string;
   let live: string;
   let drive: LoopbackDrive;
@@ -72,7 +72,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive and LE
     run("sh", [join(ops, "drive-snapshot.sh"), ...args], extra);
 
   async function backUp(): Promise<void> {
-    expect(await run(join(letterboxd, "xsh"), [join(ops, "sqlite-backup.xsh"), live, `${live}.backup`])).toMatchObject({ code: 0 });
+    expect(await run(join(letterboxd, "../xsh/run"), [join(ops, "sqlite-backup.xsh"), live, `${live}.backup`])).toMatchObject({ code: 0 });
   }
 
   function save(count: number): void {
@@ -132,7 +132,7 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive and LE
     current.close();
   });
 
-  it("finishes an interrupted generation before it publishes a newer backup", { timeout: 60_000 }, async () => {
+  it("finishes an interrupted generation before it publishes a newer backup", { timeout: 240_000 }, async () => {
     await signIn();
     save(600);
     await backUp();

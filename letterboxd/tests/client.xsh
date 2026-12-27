@@ -276,7 +276,7 @@ test stop_signal_during_session_backoff_ends_promptly { |ctx|
 knobs=$2
 shift 2
 scenario=$LETTERBOXD_TEST_SCENARIO
-"$xsh" "$knobs" -- "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
+"$xsh" "$knobs" "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
 pid=$!
 i=0
 while [ "$i" -lt 100 ]; do

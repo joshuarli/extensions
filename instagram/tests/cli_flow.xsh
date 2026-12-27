@@ -67,13 +67,6 @@ proc set_profile_posts(b: Bench, key: Str, posts: List[Any], has_next: Bool, cur
   fsutil.write_atomic_text(dir / (key + ".json"), json.encode(payload)?)?
 }
 
-proc set_tagged_posts(b: Bench, key: Str, posts: List[Any], has_next: Bool, cursor: Str?) -> Result[Unit, Error] {
-  let payload = make_payload("xdt_api__v1__usertags__user_id__feed_connection", posts, has_next, cursor)
-  let dir = b.scenario / "profile-tagged"
-  dir.mkdir()?
-  fsutil.write_atomic_text(dir / (key + ".json"), json.encode(payload)?)?
-}
-
 proc set_saved_codes(b: Bench, codes: List[Str]) -> Result[Unit, Error] {
   fsutil.write_atomic_text(b.scenario / "saved/codes.txt", codes.join("\n") + "\n")?
 }
@@ -83,22 +76,6 @@ proc image_node(code: Str, username: Str, url: Str, caption: Str?) -> Map[Any] {
   let versions: Map[Any] = {candidates: candidates}
   var node: Map[Any] = {code: code, user: {username: username}, image_versions2: versions}
   if caption != null { node["caption"] = {text: caption} }
-  node
-}
-
-proc video_node(code: Str, username: Str, url: Str, caption: Str?) -> Map[Any] {
-  let versions: List[Any] = [{url: url, width: 100, height: 100}]
-  var node: Map[Any] = {code: code, user: {username: username}, media_type: 2, product_type: "clips", video_versions: versions}
-  if caption != null { node["caption"] = {text: caption} }
-  node
-}
-
-proc carousel_node(code: Str, username: Str, image_url: Str, video_url: Str) -> Map[Any] {
-  let candidates: List[Any] = [{url: image_url, width: 50, height: 50}]
-  let videos: List[Any] = [{url: video_url, width: 50, height: 50}]
-  let first: Map[Any] = {media_type: 1, image_versions2: {candidates: candidates}}
-  let second: Map[Any] = {media_type: 2, video_versions: videos}
-  let node: Map[Any] = {code: code, user: {username: username}, media_type: 8, carousel_media: [first, second]}
   node
 }
 
@@ -135,7 +112,7 @@ proc plan(b: Bench, words: List[Str]) -> Command {
     XSH_MODULE_PATH: b.home.display(),
     INSTAGRAM_ARCHIVE_SHADOWDRIVER: b.driver.display(),
   }
-  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), "--", @words, "--out", b.out.display(), "--cdp-url", b.scenario.display()]
+  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), @words, "--out", b.out.display(), "--cdp-url", b.scenario.display()]
   process.command_argv(b.xsh, argv, env: env)
 }
 
@@ -196,12 +173,6 @@ proc serve(b: Bench, listener: TcpListener, files: Map[Str], words: List[Str]) -
   }
   let status = wait handle?
   Served(code: status.exit_code() ?? 255, out: out, err: err, asked: asked)
-}
-
-proc media_paths(b: Bench, key: Str) -> Result[List[Str], Error] {
-  let dir = b.out / ("@" + key) / "media"
-  if !(dir.exists()?) { return [] }
-  fsutil.list_names(dir)?
 }
 
 test scan_profile_pages_resumes_and_limits { |ctx|

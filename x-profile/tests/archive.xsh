@@ -15,9 +15,7 @@ proc bench(ctx: TestContext, media = "http://127.0.0.1:9") -> Result[Bench, Erro
     target.parent().mkdir()
     target.write(file.path.read_text()?.replace("https://pbs.twimg.com/media", with: media).replace("https://video.twimg.com", with: media))
   }
-  let named = e"X_ARCHIVE_XSH" ?? ""
-  let xsh = if named == "" { process.which("xsh") ?? p"" } else { fp"{named}" }
-  assert xsh != p"", "Put xsh on PATH or set X_ARCHIVE_XSH."
+  let xsh = home.parent() / "xsh/run"
   let driver = dir / "driver"
   driver.write(f"#!/bin/sh\nexec '{xsh}' '{home}/fixtures/driver.xsh' \"$@\"\n", mode: 0o755)
   Bench(dir:, home:, xsh:, scenario:, out: dir / "out")
@@ -25,7 +23,7 @@ proc bench(ctx: TestContext, media = "http://127.0.0.1:9") -> Result[Bench, Erro
 
 pure command(b: Bench, words: List[Str]) -> Command {
   let env = {XSH_MODULE_PATH: b.home.display(), X_ARCHIVE_SHADOWDRIVER: (b.dir / "driver").display()}
-  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), "--", @words, "--out", b.out.display(), "--offline"]
+  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), @words, "--out", b.out.display(), "--offline"]
   process.command_argv(b.xsh, argv, env:)
 }
 

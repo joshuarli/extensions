@@ -12,7 +12,6 @@ const INTERRUPT = "Stopping after the current post or media file. Saved data is 
 export proc start(pace: Int) -> Result[Run, Error] {
   unix.signal_setup(SIGNALS)?
   let log = sqlite.memory()?
-  let _ = log.execute("CREATE TABLE entries (text TEXT, at TEXT)")?
   let _ = log.execute("CREATE TABLE stopped (signal TEXT)")?
   let _ = log.execute("CREATE TABLE screen (line TEXT, at INTEGER, last_at INTEGER)")?
   let _ = log.execute("INSERT INTO screen VALUES ('', 0, 0)")?
@@ -67,12 +66,6 @@ export proc iso(ms: Int) -> Result[Str, Error] {
   time.format_ms(ms, "%Y-%m-%dT%H:%M:%S", utc: true)? + f".{fraction}Z"
 }
 
-## Keep a progress line.
-export proc note(run_: Run, text: Str) -> Result[Unit, Error] {
-  let _ = run_.log.execute("INSERT INTO entries VALUES (?, ?)", [text, now()?])?
-  Ok(())
-}
-
 pure elapsed(ms: Int) -> Str {
   let seconds = ms / 1000
   if seconds < 60 { f"{seconds}s" } else { f"{seconds / 60}m{f"{seconds % 60 + 100}"[1..]}s" }
@@ -106,12 +99,6 @@ export proc progress(run_: Run, phase: Str, done: Int, total: Int?, text: Str) -
   }
   io.flush_stderr()
   Ok(())
-}
-
-## Keep a line and show it as the state of a phase.
-export proc say(run_: Run, phase: Str, text: Str) -> Result[Unit, Error] {
-  note(run_, text)?
-  progress(run_, phase, 0, null, text)
 }
 
 ## End the progress display.

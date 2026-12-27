@@ -13,10 +13,10 @@ reaches X through one hidden browser tab driven by
    `X_ARCHIVE_SHADOWDRIVER` names another build.
 2. Sign in to X in a Chromium browser that has a CDP endpoint at
    `http://127.0.0.1:9222`, or pass `--cdp-url`.
-3. Run `pnpm dl x download HANDLE`, or `x-profile/x-profile HANDLE` directly.
+3. Run `pnpm dl x download HANDLE`, or `xsh/run x-profile/main.xsh HANDLE` directly.
 
-The launcher uses the runtime pinned in `xsh-runtime.lock` through
-`~/usr/bootstrap/xsh-run`. Set `X_ARCHIVE_XSH` to an `xsh` binary on a machine
+The launcher uses the runtime pinned in `xsh/runtime.lock` through
+`~/usr/bootstrap/xsh-run`. Set `DL_XSH` to an `xsh` binary on a machine
 without it.
 
 An archive holds what the signed-in account may see. Keep it out of Git and do
@@ -91,7 +91,7 @@ and `page-assets.json`.
 
 ```sh
 cd x-profile
-X_ARCHIVE_XSH=/path/to/xsh xsht test .
+xsht test .
 xsht check .
 xsht lint .
 ```

@@ -60,7 +60,7 @@ export proc get_target(db: SqliteDb, client: browser.Client, store: compact.Medi
       let shortcode = model.as_text(json.get(post, ["shortcode"], null)) ?? ""
       var effective = post
       if model.media_list(post).is_empty() {
-        let resolved_outcome = try { browser.post_page(client.tab, shortcode, run_)? }
+        let resolved_outcome = try { browser.post_page(client.tab, shortcode)? }
         match resolved_outcome {
           Ok(resolved) => {
             if !resolved.is_empty() {
