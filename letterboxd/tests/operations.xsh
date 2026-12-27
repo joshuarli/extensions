@@ -1,0 +1,93 @@
+use operations
+
+test release_index_urls_tie_pages_to_one_scan_token {
+  let page2 = operations.films_by_earliest_release_index_url(2025, 2, "scan one")?
+  assert page2 == "https://letterboxd.com/csi/films/films-browser-list/year/2025/by/release-earliest/page/2/?esiAllowFilters=true&scan=scan%20one", page2
+  let page1 = operations.films_by_earliest_release_index_url(2025, 1, "scan one")?
+  assert page1 == "https://letterboxd.com/csi/films/films-browser-list/year/2025/by/release-earliest/?esiAllowFilters=true&scan=scan%20one", page1
+  let a = operations.films_by_earliest_release_index_url(2025, 2, "scan-a")?
+  let b = operations.films_by_earliest_release_index_url(2025, 2, "scan-b")?
+  assert a != b
+  let empty = match operations.films_by_earliest_release_index_url(2025, 1, "  ") {
+    Ok(_) => { fail "expected empty scan token error" }
+    Err(error) => error.message
+  }
+  assert "Invalid empty release index scan token." in empty
+  assert "Invalid release index page: 0" in (match operations.films_by_earliest_release_index_url(2025, 0, "x") {
+    Ok(_) => { fail "expected invalid page" }
+    Err(error) => error.message
+  })
+}
+
+test release_year_urls_reject_out_of_range_years {
+  assert operations.films_by_earliest_release_url(2025)? == "https://letterboxd.com/films/year/2025/by/release-earliest/"
+  for year in [1869, 3001] {
+    let message = match operations.films_by_earliest_release_url(year) {
+      Ok(_) => { fail f"expected invalid year {year}" }
+      Err(error) => error.message
+    }
+    assert message == f"Invalid release year: {year}", message
+    let index_message = match operations.films_by_earliest_release_index_url(year, 1, "x") {
+      Ok(_) => { fail f"expected invalid index year {year}" }
+      Err(error) => error.message
+    }
+    assert index_message == f"Invalid release year: {year}", index_message
+  }
+}
+
+test film_slugs_accept_ordinary_slugs_and_build_lowercase_urls {
+  assert operations.is_film_slug("heathers-the-musical")
+  assert operations.is_film_slug("heel-2025")
+  assert operations.is_film_slug("the_good_boy-2025")
+  assert operations.film_url_for_slug("Heathers-The-Musical")? == "https://letterboxd.com/film/heathers-the-musical/"
+}
+
+test film_slugs_reject_path_escapes {
+  for slug in ["", "../films/year/2025", "a/b", "a b", "-leading", "trailing-", "a..b", "a?x=1"] {
+    assert !operations.is_film_slug(slug), slug
+    let message = match operations.film_url_for_slug(slug) {
+      Ok(_) => { fail f"expected invalid slug {slug}" }
+      Err(error) => error.message
+    }
+    assert "Invalid Letterboxd film slug:" in message, message
+  }
+  let long = "a".repeat(201)?
+  assert !operations.is_film_slug(long)
+}
+
+test letterboxd_urls_resolve_relative_paths_and_refuse_other_origins {
+  assert operations.letterboxd_url("/film/example/")? == "https://letterboxd.com/film/example/"
+  assert operations.letterboxd_url("https://letterboxd.com/s/full-text/viewing:810476685/")? == "https://letterboxd.com/s/full-text/viewing:810476685/"
+  let refused = match operations.letterboxd_url("https://example.com/film/x/") {
+    Ok(_) => { fail "expected origin refusal" }
+    Err(error) => error.message
+  }
+  assert refused == "Refusing to fetch outside https://letterboxd.com: https://example.com/film/x/", refused
+  assert operations.absolute_letterboxd_url("/film/example/")? == "https://letterboxd.com/film/example/"
+  assert operations.absolute_letterboxd_url("https://example.com/film/example/")? == null
+  assert operations.absolute_letterboxd_url("")? == null
+  assert operations.absolute_letterboxd_url(null)? == null
+  assert operations.url_pathname("/actor/sophie-thatcher/")? == "/actor/sophie-thatcher/"
+  assert operations.url_origin_of("https://letterboxd.com/film/x/")? == "https://letterboxd.com"
+  assert operations.film_key("https://letterboxd.com/film/companion-2025/")? == "companion-2025"
+  assert operations.film_url_for_slug("Companion-2025")? == "https://letterboxd.com/film/companion-2025/"
+}
+
+test artwork_urls_require_https_and_resolve_against_letterboxd {
+  assert operations.artwork_url("https://a.ltrbxd.com/poster.jpg")? == "https://a.ltrbxd.com/poster.jpg"
+  assert operations.artwork_url("/img/poster.jpg")? == "https://letterboxd.com/img/poster.jpg"
+  assert operations.artwork_url(null)? == null
+  assert operations.artwork_url("")? == null
+  let insecure = match operations.artwork_url("http://a.ltrbxd.com/poster.jpg") {
+    Ok(_) => { fail "expected non-HTTPS artwork refusal" }
+    Err(error) => error.message
+  }
+  assert insecure == "Letterboxd returned a non-HTTPS artwork URL.", insecure
+}
+
+test scan_tokens_are_unique_uuid_shaped_tokens {
+  let first = operations.new_scan_token()?
+  let second = operations.new_scan_token()?
+  assert first != second
+  assert rx"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$".matches(first), first
+}
