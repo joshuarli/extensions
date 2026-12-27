@@ -123,6 +123,10 @@ the cores it shares with a CLI (X, ChatGPT, Onefile, YouTube, Tansu, Hacker News
 porting one of those CLIs would leave two copies of the site logic to maintain.
 X discovery stays for the same reason, since `x-client-core` imports its parser.
 
+The repository scripts stay too. `bench-budget`, `bench-process` and `rebuild-queue`
+are imported by TypeScript scripts that need Vite or Playwright, and `generate-assets`
+is one step of the Node build, which runs in CI without XSH.
+
 ### Slices
 
 | Slice | Scope | State |
@@ -131,7 +135,6 @@ X discovery stays for the same reason, since `x-client-core` imports its parser.
 | T2 | Instagram: `instagram-client-core`, `instagram-archive-core`, `instagram-archive-cli` | After T1 |
 | T3 | Oedo: `oedo-researcher` | After T1 |
 | T4 | Apple Notes: `apple-notes-cli`. It writes notes through `tansu-core`, which stays, so first settle how much of that client the port needs | After T1 |
-| T5 | Repository scripts that use only Node built-ins: `bench-budget`, `bench-process`, `generate-assets`, `rebuild-queue` | Ready |
 
 ### Rules
 
