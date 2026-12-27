@@ -188,7 +188,7 @@ export proc scan_year(
               if chunk_error == null { chunk_error = failure(f"Letterboxd returned no film result for {item.href}") }
               continue
             }
-            let found = result ?? model.FilmPageResult(url: item.href, kind: "error", film: null, error: null, challengeUrl: null, notes: [])
+            let found = result ?? model.FilmPageResult(url: item.href, kind: "error", film: null, error: null, challengeUrl: null)
             if found.kind != "ok" {
               if chunk_error == null { chunk_error = film_failure(found) }
               continue

@@ -11,9 +11,6 @@ async function letterboxdPage(request) {
   const cfg = {
     rate: typeof request.rate === "number" ? request.rate : 0,
     pause_ms: typeof request.pause_ms === "number" ? request.pause_ms : 0,
-    recovery: Array.isArray(request.recovery) ? request.recovery : [20000, 60000],
-    server_retries: typeof request.server_retries === "number" ? request.server_retries : 2,
-    server_backoff_ms: typeof request.server_backoff_ms === "number" ? request.server_backoff_ms : 5000,
     fetch_timeout_ms: typeof request.fetch_timeout_ms === "number" ? request.fetch_timeout_ms : 30000,
   };
   const limiter = globalThis.__letterboxdPageLimiter = globalThis.__letterboxdPageLimiter || { nextStart: 0 };
@@ -51,15 +48,6 @@ async function letterboxdPage(request) {
     } catch {
       return "";
     }
-  }
-
-  function secondsText(ms) {
-    const whole = Math.floor(ms / 1000);
-    const rem = ms % 1000;
-    if (rem === 0) return String(whole);
-    let fraction = String(rem + 1000).slice(1);
-    while (fraction.endsWith("0")) fraction = fraction.slice(0, -1);
-    return whole + "." + fraction;
   }
 
   function isChallenge(response) {
@@ -116,45 +104,39 @@ async function letterboxdPage(request) {
     return error;
   }
 
-  async function refreshSession(backoff, notes) {
-    notes.push("Letterboxd session expired; refreshing browser clearance with a real navigation.");
-    const response = await fetchRaw(LETTERBOXD_ORIGIN + "/films/");
-    if (!response.url) throw new Error("Letterboxd session refresh navigation returned no response.");
-    notes.push("Waiting " + secondsText(backoff) + "s for the session to recover before retrying.");
-    await sleep(backoff);
+  function firstCheckError(responses) {
+    for (const response of responses) {
+      try {
+        checkFetched(response);
+      } catch (error) {
+        return error.message;
+      }
+    }
+    return "Letterboxd fetch failed.";
   }
 
-  async function fetchBatch(urls, notes) {
-    let sessionAttempts = 0;
-    let serverRetries = 0;
-    while (true) {
-      await pace(urls.length);
-      const responses = await Promise.all(urls.map((url) => fetchRaw(url)));
-      for (let index = 0; index < responses.length; index += 1) {
-        if (isChallenge(responses[index])) {
-          throw challengeError(responses[index].url || urls[index]);
-        }
+  function retryError(message, flag) {
+    const error = new Error(message);
+    error[flag] = true;
+    return error;
+  }
+
+  async function fetchBatch(urls) {
+    await pace(urls.length);
+    const responses = await Promise.all(urls.map((url) => fetchRaw(url)));
+    for (let index = 0; index < responses.length; index += 1) {
+      if (isChallenge(responses[index])) {
+        throw challengeError(responses[index].url || urls[index]);
       }
-      const sessionFailed = responses.some(isSessionFailure);
-      const serverFailed = responses.some((response) => response.status >= 500);
-      if (sessionFailed) {
-        if (sessionAttempts >= cfg.recovery.length) {
-          for (const response of responses) checkFetched(response);
-          return responses;
-        }
-        await refreshSession(cfg.recovery[sessionAttempts], notes);
-        sessionAttempts += 1;
-        continue;
-      }
-      if (serverFailed && serverRetries < cfg.server_retries) {
-        serverRetries += 1;
-        notes.push("Letterboxd returned a server error; retrying in " + secondsText(cfg.server_backoff_ms) + "s.");
-        await sleep(cfg.server_backoff_ms);
-        continue;
-      }
-      for (const response of responses) checkFetched(response);
-      return responses;
     }
+    if (responses.some(isSessionFailure)) {
+      throw retryError(firstCheckError(responses), "session");
+    }
+    if (responses.some((response) => response.status >= 500)) {
+      throw retryError(firstCheckError(responses), "server");
+    }
+    for (const response of responses) checkFetched(response);
+    return responses;
   }
 
   function objectRecord(value) {
@@ -589,8 +571,14 @@ async function letterboxdPage(request) {
     return String(error);
   }
 
+  function failureKind(error) {
+    if (error && error.challengeUrl) return "challenge";
+    if (error && error.session) return "session";
+    if (error && error.server) return "server";
+    return "error";
+  }
+
   async function readFilm(url, capturedAt) {
-    const notes = [];
     try {
       const found = FILM_PATH.exec(url);
       if (found === null) throw new Error("Unrecognized Letterboxd film URL: " + url);
@@ -601,7 +589,7 @@ async function letterboxdPage(request) {
         LETTERBOXD_ORIGIN + "/csi/film/" + slug + "/stats/",
         LETTERBOXD_ORIGIN + "/csi/film/" + slug + "/rating-histogram/",
       ];
-      const responses = await fetchBatch(urls, notes);
+      const responses = await fetchBatch(urls);
       const parsed = parseFilmPage({
         html: responses[0].text,
         jsonText: responses[1].text,
@@ -612,7 +600,7 @@ async function letterboxdPage(request) {
       let film = parsed.film;
       if (parsed.truncatedReviews.length > 0) {
         const fullUrls = parsed.truncatedReviews.map((review) => review.fullTextUrl);
-        const fullResponses = await fetchBatch(fullUrls, notes);
+        const fullResponses = await fetchBatch(fullUrls);
         const bodies = new Map();
         for (let index = 0; index < parsed.truncatedReviews.length; index += 1) {
           const review = parsed.truncatedReviews[index];
@@ -627,61 +615,36 @@ async function letterboxdPage(request) {
         };
       }
       await sleep(cfg.pause_ms);
-      return { url, kind: "ok", film, error: null, challengeUrl: null, notes };
+      return { url, kind: "ok", film, error: null, challengeUrl: null };
     } catch (error) {
-      if (error && error.challengeUrl) {
-        return { url, kind: "challenge", film: null, error: null, challengeUrl: error.challengeUrl, notes };
-      }
+      const kind = failureKind(error);
       await sleep(cfg.pause_ms);
-      return { url, kind: "error", film: null, error: errorMessage(error), challengeUrl: null, notes };
+      return {
+        url,
+        kind,
+        film: null,
+        error: kind === "challenge" ? null : errorMessage(error),
+        challengeUrl: kind === "challenge" ? error.challengeUrl : null,
+      };
     }
   }
 
   async function readIndex(url) {
-    const notes = [];
     try {
-      const responses = await fetchBatch([url], notes);
+      const responses = await fetchBatch([url]);
       const page = parseReleaseIndexPage(responses[0].text);
       await sleep(cfg.pause_ms);
-      return { url, kind: "ok", page, error: null, challengeUrl: null, notes };
+      return { url, kind: "ok", page, error: null, challengeUrl: null };
     } catch (error) {
-      if (error && error.challengeUrl) {
-        return { url, kind: "challenge", page: null, error: null, challengeUrl: error.challengeUrl, notes };
-      }
+      const kind = failureKind(error);
       await sleep(cfg.pause_ms);
-      return { url, kind: "error", page: null, error: errorMessage(error), challengeUrl: null, notes };
-    }
-  }
-
-  async function readParsedFilm(urls, capturedAt) {
-    const notes = [];
-    try {
-      const wanted = [urls.html, urls.json];
-      const statsIndex = urls.stats === null || urls.stats === undefined ? -1 : wanted.length;
-      if (statsIndex >= 0) wanted.push(urls.stats);
-      const histogramIndex = urls.histogram === null || urls.histogram === undefined ? -1 : wanted.length;
-      if (histogramIndex >= 0) wanted.push(urls.histogram);
-      const responses = await fetchBatch(wanted, notes);
-      const parsed = parseFilmPage({
-        html: responses[0].text,
-        jsonText: responses[1].text,
-        statsHtml: statsIndex >= 0 ? responses[statsIndex].text : null,
-        histogramHtml: histogramIndex >= 0 ? responses[histogramIndex].text : null,
-        capturedAt,
-      });
-      return { kind: "ok", parsed, error: null, notes };
-    } catch (error) {
-      return { kind: "error", parsed: null, error: errorMessage(error), notes };
-    }
-  }
-
-  async function readFullReview(url) {
-    const notes = [];
-    try {
-      const responses = await fetchBatch([url], notes);
-      return { kind: "ok", full: parseFullReviewText(responses[0].text), error: null, notes };
-    } catch (error) {
-      return { kind: "error", full: null, error: errorMessage(error), notes };
+      return {
+        url,
+        kind,
+        page: null,
+        error: kind === "challenge" ? null : errorMessage(error),
+        challengeUrl: kind === "challenge" ? error.challengeUrl : null,
+      };
     }
   }
 
@@ -696,16 +659,10 @@ async function letterboxdPage(request) {
 
   const op = request.op;
   if (op === "films") {
-    return await Promise.all((request.films || []).map((url) => readFilm(url, request.capturedAt)));
+    return await Promise.all((request.targets || []).map((url) => readFilm(url, request.capturedAt)));
   }
   if (op === "index") {
-    return await Promise.all((request.pages || []).map((url) => readIndex(url)));
-  }
-  if (op === "parse-film") {
-    return await readParsedFilm(request.urls, request.capturedAt);
-  }
-  if (op === "parse-full-review") {
-    return await readFullReview(request.url);
+    return await Promise.all((request.targets || []).map((url) => readIndex(url)));
   }
   if (op === "challenge") {
     return await challengeState(request.url);

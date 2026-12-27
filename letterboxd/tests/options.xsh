@@ -5,11 +5,10 @@ type Ran = {code: Int, out: Str, err: Str}
 proc home_of(ctx: TestContext) -> Result[Path, Error] { path.absolute(ctx.file)?.parent().parent() }
 
 proc xsh_path() -> Result[Path, Error] {
-  var named = e"X_ARCHIVE_XSH" ?? ""
-  if named == "" { named = e"LETTERBOXD_XSH" ?? "" }
+  let named = e"LETTERBOXD_XSH" ?? ""
   if named != "" { return fp"{named}" }
   if let Ok(found) = process.which("xsh") { return found }
-  fail "Put xsh on PATH or set X_ARCHIVE_XSH."
+  fail "Put xsh on PATH or set LETTERBOXD_XSH."
 }
 
 proc run_cli(ctx: TestContext, words: List[Str], extra: Map[Str] = {}, script: Str = "fast.xsh") -> Result[Ran, Error] {

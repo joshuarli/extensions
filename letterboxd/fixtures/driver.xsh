@@ -54,14 +54,12 @@ proc film_result(url: Str, spec: Any) -> Map[Any] {
   let film = json.get(record, ["film"], null)
   let message = json.get(record, ["error"], null).require(Str?) ?? null
   let challenge = json.get(record, ["challengeUrl"], null).require(Str?) ?? null
-  let notes = json.get(record, ["notes"], []).require(List[Any])? ?? []
   var out: Map[Any] = {}
   out = out.set("url", url)
   out = out.set("kind", kind)
   out = out.set("film", film)
   out = out.set("error", if kind == "ok" { null } else { message ?? f"Letterboxd failed to read {url}" })
   out = out.set("challengeUrl", if kind == "challenge" { challenge ?? url } else { null })
-  out = out.set("notes", notes)
   out
 }
 
@@ -74,14 +72,12 @@ proc index_result(url: Str, spec: Any) -> Map[Any] {
   let page = json.get(record, ["page"], null)
   let message = json.get(record, ["error"], null).require(Str?) ?? null
   let challenge = json.get(record, ["challengeUrl"], null).require(Str?) ?? null
-  let notes = json.get(record, ["notes"], []).require(List[Any])? ?? []
   var out: Map[Any] = {}
   out = out.set("url", url)
   out = out.set("kind", kind)
   out = out.set("page", page)
   out = out.set("error", if kind == "ok" { null } else { message ?? f"Letterboxd failed to read {url}" })
   out = out.set("challengeUrl", if kind == "challenge" { challenge ?? url } else { null })
-  out = out.set("notes", notes)
   out
 }
 
@@ -95,35 +91,30 @@ proc missing_index(url: Str) -> Map[Any] {
 
 proc handle_page(dir: Path, input: Map[Any]) -> Result[Any, Error] {
   let op = json.get(input, ["op"], "").require(Str) ?? ""
-  if op == "films" {
-    let urls_value = json.get(input, ["films"], []).require(List[Any])?
+  if op == "films" or op == "index" {
+    let urls_value = json.get(input, ["targets"], []).require(List[Any])?
     var results: List[Any] = []
     var labels: List[Str] = []
     for value in urls_value {
       let url = value.require(Str)?
       labels += [url]
-      log_line(dir, f"film {url}")?
-      let key = sha(url)
-      let fallback = missing_film(url)
-      let spec = read_record(dir, "films", key, fallback)?
-      if json.get(spec, ["hang"], false) == true { time.sleep(1m) }
-      results += [film_result(url, spec)]
+      if op == "films" {
+        log_line(dir, f"film {url}")?
+        let key = sha(url)
+        let fallback = missing_film(url)
+        let spec = read_record(dir, "films", key, fallback)?
+        if json.get(spec, ["hang"], false) == true { time.sleep(1m) }
+        results += [film_result(url, spec)]
+      } else {
+        log_line(dir, f"index {url}")?
+        let key = sha(base_no_query(url))
+        let fallback = missing_index(url)
+        let spec = read_record(dir, "index", key, fallback)?
+        results += [index_result(url, spec)]
+      }
     }
     let joined = labels.join(" ")
-    log_line(dir, f"films {joined}")?
-    return Ok(results)
-  }
-  if op == "index" {
-    let pages_value = json.get(input, ["pages"], []).require(List[Any])?
-    var results: List[Any] = []
-    for value in pages_value {
-      let url = value.require(Str)?
-      log_line(dir, f"index {url}")?
-      let key = sha(base_no_query(url))
-      let fallback = missing_index(url)
-      let spec = read_record(dir, "index", key, fallback)?
-      results += [index_result(url, spec)]
-    }
+    log_line(dir, f"{op} {joined}")?
     return Ok(results)
   }
   if op == "challenge" {

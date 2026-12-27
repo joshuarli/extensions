@@ -40,4 +40,4 @@ let limits = command.Limits(
   timing:,
   launch_timeout_ms: 30000,
 )
-exit command.start(args, 0, limits)?
+exit command.start(args, int_var("pace", e"LETTERBOXD_TEST_PACE" ?? "", 0), limits)?

@@ -15,11 +15,10 @@ export proc fixtures_of(ctx: TestContext) -> Result[Path, Error] { (repo_of(ctx)
 
 ## The XSH runtime selected for tests.
 export proc xsh_path() -> Result[Path, Error] {
-  var named = e"X_ARCHIVE_XSH" ?? ""
-  if named == "" { named = e"LETTERBOXD_XSH" ?? "" }
+  let named = e"LETTERBOXD_XSH" ?? ""
   if named != "" { return fp"{named}" }
   if let Ok(found) = process.which("xsh") { return found }
-  fail "Put xsh on PATH or set X_ARCHIVE_XSH."
+  fail "Put xsh on PATH or set LETTERBOXD_XSH."
 }
 
 ## Run one XSH fixture script with the package module path.
@@ -125,11 +124,28 @@ export proc route_film(scenario: Path, fixtures: Path, slug: Str) -> Result[Unit
 
 ## Route one film to an error result message.
 export proc route_film_error(scenario: Path, slug: Str, message: Str) -> Result[Unit, Error] {
-  let url = f"https://letterboxd.com/film/{slug}/"
-  write_result(scenario, "films", sha(url), {kind: "error", error: message})
+  route_film_failure(scenario, slug, "error", message)
 }
 
-## Queue one film fault result (challenge or error) before its base result.
+## Route one film to any failure kind and message.
+export proc route_film_failure(scenario: Path, slug: Str, kind: Str, message: Str) -> Result[Unit, Error] {
+  let url = f"https://letterboxd.com/film/{slug}/"
+  write_result(scenario, "films", sha(url), {kind: kind, error: message})
+}
+
+## Route one film to a synthetic distinct record copied from a recorded template.
+export proc route_synthetic_film(scenario: Path, slug: Str, template: Str, id: Int) -> Result[Unit, Error] {
+  let template_value = recorded_film(template)?
+  let record = template_value.require(Map[Any])?
+  let ids_value = json.get(record, ["ids"], null).require(Map[Any])?
+  let ids = ids_value.set("letterboxd", id).set("slug", slug)
+  let empty_reviews: List[Any] = []
+  let film = record.set("ids", ids).set("title", f"Synthetic {id}").set("popularReviews", empty_reviews)
+  let url = f"https://letterboxd.com/film/{slug}/"
+  write_result(scenario, "films", sha(url), {kind: "ok", film: film})
+}
+
+## Queue one film fault result (challenge, session, server or error) before its base result.
 export proc add_film_fault(scenario: Path, slug: Str, kind: Str, error: Str? = null, challenge_url: Str? = null) -> Result[Unit, Error] {
   let url = f"https://letterboxd.com/film/{slug}/"
   var spec: Map[Any] = {}

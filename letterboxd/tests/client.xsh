@@ -33,7 +33,7 @@ test client_fetches_a_film_from_slugs_file_and_saves_it { |ctx|
   assert "Reading https://letterboxd.com/film/companion-2025/" in ran.err
   assert support.archive_count(out)? == 1
   let lines = request_lines(scenario)?
-  assert "navigate https://letterboxd.com/films/" in lines
+  assert "navigate https://letterboxd.com/" in lines
   assert count_requests(lines, "film https://letterboxd.com/film/companion-2025/") == 1
 }
 
@@ -58,11 +58,8 @@ test client_refreshes_an_expired_session_and_retries { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"
   let fixtures = support.fixtures_of(ctx)?
-  let film = support.recorded_film("companion-2025")?
-  support.write_result(scenario, "films", support.sha("https://letterboxd.com/film/companion-2025/"), {kind: "ok", film: film, notes: [
-    "Letterboxd session expired; refreshing browser clearance with a real navigation.",
-    "Waiting 0s for the session to recover before retrying.",
-  ]})?
+  support.route_film(scenario, fixtures, "companion-2025")?
+  support.add_film_fault(scenario, "companion-2025", "session", "Letterboxd returned HTTP 429 for https://letterboxd.com/film/companion-2025/")?
   let list = slug_file(dir, "companion-2025\n")?
   let out = dir / "out"
   let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
@@ -70,30 +67,38 @@ test client_refreshes_an_expired_session_and_retries { |ctx|
   assert "Letterboxd session expired; refreshing browser clearance with a real navigation." in ran.err
   assert "Waiting 0s for the session to recover before retrying." in ran.err
   assert support.archive_count(out)? == 1
+  let lines = request_lines(scenario)?
+  assert count_requests(lines, "navigate https://letterboxd.com/films/") == 1
+  assert count_requests(lines, "film https://letterboxd.com/film/companion-2025/") == 2
 }
 
 test client_gives_up_when_sign_in_keeps_redirecting { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"
-  support.route_film_error(scenario, "companion-2025", "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route.")?
+  support.route_film_failure(scenario, "companion-2025", "session", "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route.")?
   let list = slug_file(dir, "companion-2025\n")?
   let out = dir / "out"
   let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
   assert ran.code == 1, ran.out
   assert "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route." in ran.err
   assert support.archive_count(out)? == 0
+  let lines = request_lines(scenario)?
+  assert count_requests(lines, "navigate https://letterboxd.com/films/") == 2
+  assert count_requests(lines, "film https://letterboxd.com/film/companion-2025/") == 3
 }
 
 test client_retries_server_errors_up_to_the_limit_then_fails { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"
-  support.route_film_error(scenario, "companion-2025", "Letterboxd returned HTTP 500 for https://letterboxd.com/film/companion-2025/")?
+  support.route_film_failure(scenario, "companion-2025", "server", "Letterboxd returned HTTP 500 for https://letterboxd.com/film/companion-2025/")?
   let list = slug_file(dir, "companion-2025\n")?
   let out = dir / "out"
   let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()])?
   assert ran.code == 1, ran.out
+  assert "Letterboxd returned a server error; retrying in 0.001s." in ran.err
   assert "Letterboxd returned HTTP 500 for https://letterboxd.com/film/companion-2025/" in ran.err
   assert support.archive_count(out)? == 0
+  assert count_requests(request_lines(scenario)?, "film https://letterboxd.com/film/companion-2025/") == 2
 }
 
 test client_waits_for_a_cloudflare_challenge_to_clear_and_shows_and_hides { |ctx|
@@ -225,4 +230,122 @@ test client_reports_failures_and_keeps_the_archive { |ctx|
   assert ran.code == 1, ran.out
   assert "network down" in ran.err, ran.err
   assert support.archive_count(out)? == 0
+}
+
+proc four_film_scenario(ctx: TestContext, scenario: Path) -> Result[List[Str], Error] {
+  let fixtures = support.fixtures_of(ctx)?
+  support.route_film(scenario, fixtures, "companion-2025")?
+  support.route_film(scenario, fixtures, "missing-you-2025")?
+  support.route_film(scenario, fixtures, "ne-zha-2")?
+  support.route_synthetic_film(scenario, "fourth-2025", "companion-2025", 404)?
+  Ok(["companion-2025", "missing-you-2025", "ne-zha-2", "fourth-2025"])
+}
+
+proc count_lines_containing(lines: List[Str], text: Str) -> Int {
+  var total = 0
+  for line in lines { if text in line { total += 1 } }
+  total
+}
+
+test batch_session_429_uses_one_navigate_and_one_wait_then_stores_all_films { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  let slugs = four_film_scenario(ctx, scenario)?
+  for slug in slugs {
+    support.add_film_fault(scenario, slug, "session", f"Letterboxd returned HTTP 429 for https://letterboxd.com/film/{slug}/")?
+  }
+  let list = slug_file(dir, "companion-2025\nmissing-you-2025\nne-zha-2\nfourth-2025\n")?
+  let out = dir / "out"
+  let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "4"])?
+  assert ran.code == 0, ran.err
+  assert support.archive_count(out)? == 4
+  let lines = request_lines(scenario)?
+  assert count_requests(lines, "navigate https://letterboxd.com/films/") == 1
+  assert count_lines_containing(lines, "films ") == 2
+  assert count_lines_containing(ran.err.split("\n"), "Waiting 0s for the session to recover before retrying.") == 1
+  assert count_lines_containing(ran.err.split("\n"), "Letterboxd session expired; refreshing browser clearance with a real navigation.") == 1
+  for slug in slugs {
+    assert count_requests(lines, f"film https://letterboxd.com/film/{slug}/") == 2, slug
+  }
+}
+
+test session_recovery_exhaustion_reports_error_and_keeps_read_films { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  let fixtures = support.fixtures_of(ctx)?
+  support.route_film(scenario, fixtures, "companion-2025")?
+  support.route_film_failure(scenario, "missing-you-2025", "session", "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route.")?
+  let list = slug_file(dir, "companion-2025\nmissing-you-2025\n")?
+  let out = dir / "out"
+  let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "4"])?
+  assert ran.code == 1, ran.out
+  assert "Letterboxd redirected to sign-in for a public page. Sign-in is required for this route." in ran.err
+  assert support.archive_count(out)? == 1
+  let lines = request_lines(scenario)?
+  assert count_requests(lines, "navigate https://letterboxd.com/films/") == 2
+  assert count_lines_containing(ran.err.split("\n"), "Waiting 0s for the session to recover before retrying.") == 2
+  assert count_requests(lines, "film https://letterboxd.com/film/companion-2025/") == 1
+  assert count_requests(lines, "film https://letterboxd.com/film/missing-you-2025/") == 3
+}
+
+test stop_signal_during_session_backoff_ends_promptly { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  support.route_film_failure(scenario, "companion-2025", "session", "Letterboxd returned HTTP 429 for https://letterboxd.com/film/companion-2025/")?
+  let list = slug_file(dir, "companion-2025\n")?
+  let out = dir / "out"
+  let script = r"""xsh=$1
+knobs=$2
+shift 2
+scenario=$LETTERBOXD_TEST_SCENARIO
+"$xsh" "$knobs" -- "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
+pid=$!
+i=0
+while [ "$i" -lt 100 ]; do
+  if grep -q "Waiting 5s for the session to recover before retrying." "$scenario/stderr" 2>/dev/null; then break; fi
+  sleep 0.1
+  i=$((i+1))
+done
+started=$(date +%s)
+kill -INT "$pid"
+wait "$pid"
+code=$?
+ended=$(date +%s)
+printf 'exit=%s elapsed=%s\n' "$code" "$((ended-started))"
+if [ "$((ended-started))" -le 2 ]; then echo prompt=yes; else echo prompt=no; fi
+cat "$scenario/stdout"
+cat "$scenario/stderr" >&2
+"""
+  let ran = support.run_signal(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display()], script, {
+    LETTERBOXD_TEST_RECOVERY: "5000,5000",
+    LETTERBOXD_TEST_PACE: "100",
+  })?
+  assert ran.code == 0, ran.err
+  assert "exit=130" in ran.out, ran.out
+  assert "prompt=yes" in ran.out, ran.out
+  assert "Stopping after the current film." in ran.err, ran.err
+  assert "Interrupted. Saved data is kept; re-running resumes." in ran.err, ran.err
+  assert support.archive_count(out)? == 0
+  assert count_requests(request_lines(scenario)?, "navigate https://letterboxd.com/films/") == 1
+}
+
+test batch_cloudflare_challenge_shows_and_hides_once_then_retries_all { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  let slugs = four_film_scenario(ctx, scenario)?
+  for slug in slugs { support.add_film_fault(scenario, slug, "challenge")? }
+  support.route_challenge_state(scenario, true)?
+  let list = slug_file(dir, "companion-2025\nmissing-you-2025\nne-zha-2\nfourth-2025\n")?
+  let out = dir / "out"
+  let ran = support.run_scenario(ctx, scenario, ["films", "--slugs-file", list.display(), "--out", out.display(), "--concurrency", "4"])?
+  assert ran.code == 0, ran.err
+  assert support.archive_count(out)? == 4
+  let lines = request_lines(scenario)?
+  assert count_requests(lines, "show https://letterboxd.com/film/companion-2025/") == 1
+  assert count_requests(lines, "hide") == 1
+  assert count_requests(lines, "check https://letterboxd.com/film/companion-2025/") >= 1
+  assert count_lines_containing(lines, "films ") == 2
+  for slug in slugs {
+    assert count_requests(lines, f"film https://letterboxd.com/film/{slug}/") == 2, slug
+  }
 }

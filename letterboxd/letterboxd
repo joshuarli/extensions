@@ -5,9 +5,6 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 if [ -n "${LETTERBOXD_XSH:-}" ]; then
     exec "$LETTERBOXD_XSH" "$here/main.xsh" -- "$@"
 fi
-if [ -n "${X_ARCHIVE_XSH:-}" ]; then
-    exec "$X_ARCHIVE_XSH" "$here/main.xsh" -- "$@"
-fi
 case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) target=aarch64-apple-darwin ;;
     Linux-aarch64) target=aarch64-unknown-linux-musl ;;

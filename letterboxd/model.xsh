@@ -59,9 +59,9 @@ export type ReleaseIndexPage = {entries: List[ReleaseIndexEntry], hasNext: Bool}
 ## One fetched text response.
 export type FetchedText = {status: Int, url: Str, cfMitigated: Str?, text: Str}
 ## One film page result returned by page.js.
-export type FilmPageResult = {url: Str, kind: Str, film: FilmMetadata?, error: Str?, challengeUrl: Str?, notes: List[Str]}
+export type FilmPageResult = {url: Str, kind: Str, film: FilmMetadata?, error: Str?, challengeUrl: Str?}
 ## One release index page result returned by page.js.
-export type IndexPageResult = {url: Str, kind: Str, page: ReleaseIndexPage?, error: Str?, challengeUrl: Str?, notes: List[Str]}
+export type IndexPageResult = {url: Str, kind: Str, page: ReleaseIndexPage?, error: Str?, challengeUrl: Str?}
 ## Whether a challenge page has cleared in the hidden tab.
 export type ChallengeState = {clear: Bool}
 ## A full review text fragment.
