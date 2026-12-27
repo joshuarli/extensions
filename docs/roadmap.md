@@ -153,19 +153,56 @@ is one step of the Node build, which runs in CI without XSH.
 
 ## XSH profile archive
 
-**Paused 2026-12-26 by the owner. Make no live request to X from any tool here until
-the owner supplies a test account.** Month-by-month searches on the owner's own
-account were followed by X's bot check and an account block. Offline work on
-saved responses is fine, and the owner approved it on December 27. The archiver now waits
-at least a minute before each search. When live work resumes, use only the test
-account:
+**Handoff, December 27, 2026. Next: finish the historical search below.** The code is
+cut over and pushed. The first month searches ran on the owner's own account and were
+followed by X's bot check and an account block, so live X work uses only the test account
+the owner signed in to the browser on CDP port 9222.
 
-1. Search 2008-05 to 2022-02, and 2023-01 and 2023-02, which X left unfinished.
-2. Retry the two failed reply lookups, download media, export and check in Chromium.
+Before each live run, check without loading a page that the browser is still on the test
+account: the `twid` cookie for x.com (CDP `Storage.getCookies`) must match
+`viewer_user_id` in the `meta` table of the archive's `archive.db`. That row holds the
+last account used, which is the test account. If they differ, stop and ask the owner.
+Keep both IDs out of Git. If X shows a bot check, stop and tell the owner; do not work
+around it.
 
-Where the qualification profile stands: 15,876 posts, all three feeds read to their
-end, and all 12 posts that only the pilot archive had. 35 month searches finished and
-matched 3,356 posts, of which one was missing.
+The archive is `~/.local/share/dl/x/geoffreyhuntley`, private and outside Git. A copy of
+its database from before the live runs is
+`~/.local/share/dl/geoffreyhuntley-archive-20261227.db`; delete it when the archive is
+accepted. State after the last run, which was stopped with one Ctrl-C, exported and
+exited 130:
+
+- 15,890 posts and 11,032 context posts. All three feeds were read to their end, and no
+  reply lookup is outstanding: 682 parents are gone from X.
+- 50 of 55 searched periods ended. They matched 3,364 posts, of which the feeds had
+  missed one. Nothing before 2021 was new.
+- X returns one empty page without an end marker for 2018-04, 2018-07, 2022-02, 2023-01
+  and 2023-02. The two 2023 months did so in every run, on both accounts. January 2023
+  has one saved post that the search does not return.
+- In the last run that finished its media, 7 files were unavailable (HTTP 403 or 503)
+  and 212 were over the 16 MB default limit.
+
+To finish:
+
+1. Search 2008-05 to 2017-12, from the repository root:
+   `xsh/run x-profile/main.xsh geoffreyhuntley --history 2008-05..2017-12 --single-file`.
+   It waits a minute before each search and takes each quiet year as one search. A year
+   that X cuts short falls back to its months, which took over 30 minutes for 2018. A
+   run stops after six hours; repeat the command to continue.
+2. Retry the five open periods once more at most, then record them as a limit of X's
+   search. The [completeness table](../x-profile/README.md#is-an-archive-complete)
+   expects `ended` to equal `periods`, so state the exception there.
+3. Open `archive.html` and `geoffreyhuntley.html` in Chromium with the
+   [Shadowdriver example](https://github.com/joshuarli/shadowdriver/blob/master/examples/evaluate.xsh).
+   The export made before the live runs had about 26,900 posts on each page, no broken
+   picture and no outside request, but only 10 to 13 pictures were sampled. Sample the
+   `img` elements themselves on the final files.
+4. Replace this handoff with the result.
+
+Live runs have shown incremental updates, threads, media, search, and Ctrl-C with
+export. Expired cursors, rate limits, account changes, malformed answers and concurrent
+runs are tested only against replayed answers. `dl x download` starts through the
+TypeScript `dl` command; `xsh/run x-profile/main.xsh` runs the same program without
+Node.js.
 
 The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
 keeps browser programs with their hosts. [x-profile](../x-profile/README.md) is the
