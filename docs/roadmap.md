@@ -110,11 +110,44 @@ storage and lookup latency. Set concrete performance budgets from M0 rather
 than fabricating baseline numbers. No fleet-wide migration, new repository,
 or CI priority changes are implied by this campaign.
 
+## Campaign: terminal tools to XSH (approved 2026-12-26)
+
+### Goal and state
+
+Move the tools that only run in a terminal from TypeScript to XSH, with
+[Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#campaign-retire-python)
+as their browser. The X profile archiver below is done and is the pattern. T1 is next.
+
+The browser extension stays in TypeScript, because Chromium runs JavaScript. So do
+the cores it shares with a CLI (X, ChatGPT, Onefile, YouTube, Tansu, Hacker News):
+porting one of those CLIs would leave two copies of the site logic to maintain.
+X discovery stays for the same reason, since `x-client-core` imports its parser.
+
+### Slices
+
+| Slice | Scope | State |
+| --- | --- | --- |
+| T1 | Letterboxd: `letterboxd-client-core`, `letterboxd-archive-core`, `letterboxd-archive-cli` and its `ops/` scripts, including the Python backup | Next |
+| T2 | Instagram: `instagram-client-core`, `instagram-archive-core`, `instagram-archive-cli` | After T1 |
+| T3 | Oedo: `oedo-researcher` | After T1 |
+| T4 | Apple Notes: `apple-notes-cli`. It writes notes through `tansu-core`, which stays, so first settle how much of that client the port needs | After T1 |
+| T5 | Repository scripts that use only Node built-ins: `bench-budget`, `bench-process`, `generate-assets`, `rebuild-queue` | Ready |
+
+### Rules
+
+- One tool per slice. The TypeScript version is the reference until the XSH version
+  gives the same result on the same saved inputs, then the same change deletes it.
+- Existing archives open unchanged. Flags, output and exit codes stay the same; each
+  deliberate difference is written in the tool's README.
+- `pnpm dl` stays the entry point and starts the XSH program, as it does for X.
+- Generic browser operations go to Shadowdriver; site logic stays here.
+- Shared XSH code moves to a common module when the second tool needs it.
+
 ## XSH profile archive
 
 The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
 keeps browser programs with their hosts. [x-profile](../x-profile/README.md) is the
-port of the X profile archiver and is the only one: `dl x download HANDLE` runs it,
+port of the X profile archiver and the first one: `dl x download HANDLE` runs it,
 and the TypeScript collector, thread backfill, database and page writers for the
 CLI are gone. Extensions owns X requests, validation, storage, media and rendering.
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#xsh-browser-callers)
