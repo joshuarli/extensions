@@ -69,12 +69,6 @@ pure operation_timeout(client: Client, count: Int, pause_ms: Int) -> Int {
 ## Open the hidden tab, reach the origin and prepare page.js requests.
 export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TIMING, pace: Int = 100) -> Result[Client, Error] {
   control.check(run_)?
-  if timing.rate < 0 or timing.rate > 100 {
-    fail "Request rate must be between 0 (unlimited) and 100 per second."
-  }
-  if timing.film_concurrency < 1 or timing.film_concurrency > 16 {
-    fail "Film concurrency must be an integer between 1 and 16."
-  }
   let tab = browser.open(run_, browser.driver()?, cdp_url, operations.ORIGIN)?
   let reached = try {
     let _ = browser.navigate(tab, operations.ORIGIN + "/", timing.navigation_timeout_ms)?

@@ -59,7 +59,9 @@ save metadata for films released in a month:
 Options:
   --year N           release year (default 2025)
   --month N          release month, 1 to 12 (default 1)
-  --out DIR          archive root (default: $DL_ROOT/letterboxd)
+  --all              every release year, instead of one month
+  --out DIR          archive root (default: $DL_ROOT/letterboxd, or
+                     ~/.local/share/dl/letterboxd without DL_ROOT)
   --pause-ms N       wait between fetch chunks (default 250)
   --rate N           max requests per second (default unlimited)
   --concurrency N    films fetched at once (default 4)
@@ -87,7 +89,8 @@ a release year; use it to fill films the release index never lists.
 
 SIGINT, SIGTERM, SIGHUP, and SIGQUIT stop after the current film. Pending
 metadata is flushed and re-running resumes. A second stop signal forces exit by
-the original signal.
+the original signal. The command ends by the signal, which a shell reports as 130
+for Ctrl-C. It exits with 0 when done, 1 on a failure and 2 for a wrong option.
 """
 
 pure usage_text() -> Str { USAGE_BODY + "\n" }

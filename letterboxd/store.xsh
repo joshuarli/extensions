@@ -346,16 +346,7 @@ proc index_sql(db: SqliteDb, name: Str) -> Result[Str?, Error] {
   rows[0][0].require(Str)
 }
 
-proc count_table(db: SqliteDb, table: Str) -> Int {
-  match db.query(f"SELECT count(*) AS n FROM {table}") {
-    Ok(result) => {
-      if result.rows.is_empty() { 0 } else { match result.rows[0][0].require(Int) { Ok(value) => value, Err(_) => 0 } }
-    }
-    Err(_) => 0
-  }
-}
-
-proc count_table_strict(db: SqliteDb, table: Str) -> Result[Int, Error] {
+proc count_table(db: SqliteDb, table: Str) -> Result[Int, Error] {
   let result = db.query(f"SELECT count(*) AS n FROM {table}")?
   result.rows[0][0].require(Int)
 }
@@ -378,7 +369,8 @@ proc migrate_v4_v5(db: SqliteDb) -> Result[Unit, Error] {
   if cast_sql != null and "WITHOUT ROWID" in (cast_sql ?? "") { return Ok(()) }
   var counts_before: Map[Int] = {}
   for table in COUNTED_V4_TABLES {
-    counts_before = counts_before.set(table, count_table(db, table))
+    if table_sql(db, table)? == null { continue }
+    counts_before = counts_before.set(table, count_table(db, table)?)
   }
   let _ = db.execute("PRAGMA foreign_keys = OFF")?
   let _ = db.begin(.Immediate)?
@@ -402,21 +394,16 @@ proc migrate_v4_v5(db: SqliteDb) -> Result[Unit, Error] {
     let _ = db.execute(FTS_DDL)?
     let _ = db.execute("INSERT INTO films_fts(film_id, title, original_title, alt_titles) SELECT f.id, f.title, COALESCE(f.original_title, ''), COALESCE((SELECT group_concat(title, ' ') FROM alternative_titles WHERE film_id = f.id), '') FROM films f")?
     for {key: table, value: before} in counts_before {
-      let after = count_table(db, table)
+      let after = count_table(db, table)?
       fail f"Migration changed row count for {table}: {before} -> {after}" if after != before
     }
     let _ = db.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", ["5"])?
     let _ = db.commit()?
     ()
   }
-  let _ = db.execute("PRAGMA foreign_keys = ON")
-  match outcome {
-    Ok(_) => Ok(())
-    Err(e) => {
-      let _ = db.rollback()
-      Err(e)
-    }
-  }
+  if outcome is Err(_) { let _ = db.rollback() }
+  let _ = db.execute("PRAGMA foreign_keys = ON")?
+  outcome
 }
 
 proc migrate_v5_v6(db: SqliteDb) -> Result[Unit, Error] {
@@ -424,12 +411,12 @@ proc migrate_v5_v6(db: SqliteDb) -> Result[Unit, Error] {
   if imdb_sql == null or !("UNIQUE" in (imdb_sql ?? "")) { return Ok(()) }
   let _ = db.begin(.Immediate)?
   let outcome = try {
-    let before = count_table_strict(db, "films")?
+    let before = count_table(db, "films")?
     let _ = db.execute("DROP INDEX IF EXISTS films_imdb")?
     let _ = db.execute("DROP INDEX IF EXISTS films_tmdb")?
     let _ = db.execute("CREATE INDEX IF NOT EXISTS films_imdb ON films(imdb_id) WHERE imdb_id IS NOT NULL")?
     let _ = db.execute("CREATE INDEX IF NOT EXISTS films_tmdb ON films(tmdb_id, tmdb_type) WHERE tmdb_id IS NOT NULL")?
-    let after = count_table_strict(db, "films")?
+    let after = count_table(db, "films")?
     fail f"v5->v6 migration changed film count: {before} -> {after}" if before != after
     let _ = db.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", ["6"])?
     let _ = db.commit()?
@@ -457,7 +444,7 @@ proc migrate_v6_v7(db: SqliteDb) -> Result[Unit, Error] {
   }
   let _ = db.begin(.Immediate)?
   let outcome = try {
-    let before = count_table_strict(db, "reviews")?
+    let before = count_table(db, "reviews")?
     let _ = db.execute("CREATE TABLE IF NOT EXISTS review_bodies (film_id INTEGER PRIMARY KEY REFERENCES films(id) ON DELETE CASCADE, bodies BLOB NOT NULL)")?
     let _ = db.execute("CREATE TABLE reviews_v7 (viewing_id INTEGER PRIMARY KEY, film_id INTEGER NOT NULL REFERENCES films(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES authors(id), rank INTEGER NOT NULL, rating_halves INTEGER CHECK (rating_halves BETWEEN 1 AND 10), language TEXT, spoilers INTEGER NOT NULL CHECK (spoilers IN (0, 1)), like_count INTEGER NOT NULL, comment_count INTEGER NOT NULL)")?
     let _ = db.execute("INSERT INTO reviews_v7 (viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count) SELECT viewing_id, film_id, author_id, rank, rating_halves, language, spoilers, like_count, comment_count FROM reviews")?
@@ -502,7 +489,7 @@ proc migrate_v6_v7(db: SqliteDb) -> Result[Unit, Error] {
     let _ = db.execute("DROP TABLE reviews")?
     let _ = db.execute("ALTER TABLE reviews_v7 RENAME TO reviews")?
     let _ = db.execute("CREATE INDEX IF NOT EXISTS reviews_film ON reviews(film_id, rank)")?
-    let after = count_table_strict(db, "reviews")?
+    let after = count_table(db, "reviews")?
     fail f"v6->v7 migration changed review count: {before} -> {after}" if before != after
     let _ = db.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", ["7"])?
     let _ = db.commit()?
@@ -647,6 +634,15 @@ proc migrate_steps(db: SqliteDb) -> Result[Unit, Error] {
 ## Open or migrate an archive database.
 export proc open(path: Path) -> Result[Store, Error] {
   let db = sqlite.open(path)?
+  let ready = try { prepare(db, path)? }
+  if let Err(error) = ready {
+    let _ = db.close()
+    return Err(error)
+  }
+  Ok(Store(db:, path:))
+}
+
+proc prepare(db: SqliteDb, path: Path) -> Result[Unit, Error] {
   let _ = db.query("PRAGMA journal_mode = WAL")?
   let _ = db.execute("PRAGMA foreign_keys = ON")?
   let _ = db.query("PRAGMA busy_timeout = 5000")?
@@ -666,7 +662,6 @@ export proc open(path: Path) -> Result[Store, Error] {
       if version != "9" {
         let numeric = version.parse_int() ?? -1
         if numeric < 4 or numeric > 9 {
-          let _ = db.close()
           fail f"Letterboxd archive at {path.display()} has schema version {version}; this build writes version 9. Move it aside or export what you need first."
         }
         migrate_steps(db)?
@@ -680,8 +675,7 @@ export proc open(path: Path) -> Result[Store, Error] {
       }
     }
   }
-  discard_month_scan_positions(db)?
-  Ok(Store(db:, path:))
+  discard_month_scan_positions(db)
 }
 
 proc lookup(db: SqliteDb, table: Str, name: Str) -> Result[Int, Error] {

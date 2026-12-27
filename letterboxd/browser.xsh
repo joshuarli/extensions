@@ -67,6 +67,8 @@ export proc close(tab: Tab) -> Result[Unit, Error] {
 ## Attach to a CDP endpoint and open a hidden tab restricted to an origin.
 export proc open(run_: control.Run, driver_path: Path, control_url: Str, origin: Str) -> Result[Tab, Error] {
   let handle = process.spawn_duplex(process.command_argv(driver_path, [driver_path.display(), "-", origin]), 48h)?
+  var ready = false
+  defer { if !ready { handle.cancel() } }
   let _ = handle.write_stdin(bytes.from_text(control_url + "\n"), timeout: 5s)?
   let deadline = time.now() + 15000
   while true {
@@ -90,6 +92,7 @@ export proc open(run_: control.Run, driver_path: Path, control_url: Str, origin:
       Err(error) => fail f"The browser driver did not start: {error.message}" if time.now() > deadline
     }
   }
+  ready = true
   Ok(Tab(run_:, handle:, origin:))
 }
 

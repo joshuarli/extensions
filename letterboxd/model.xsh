@@ -46,26 +46,16 @@ export type FilmMetadata = {
   statistics: Statistics?,
   popularReviews: List[PopularReview],
 }
-## One review whose body was cut off on the film page.
-export type TruncatedReview = {viewingId: Str, fullTextUrl: Str}
-## Film page inputs.
-export type FilmPageInput = {html: Str, jsonText: Str, statsHtml: Str?, histogramHtml: Str?, capturedAt: Str}
-## A film page parse result.
-export type ParsedFilmPage = {film: FilmMetadata, truncatedReviews: List[TruncatedReview]}
 ## One film entry in the release index fragment.
 export type ReleaseIndexEntry = {href: Str, position: Int}
 ## One release index fragment.
 export type ReleaseIndexPage = {entries: List[ReleaseIndexEntry], hasNext: Bool}
-## One fetched text response.
-export type FetchedText = {status: Int, url: Str, cfMitigated: Str?, text: Str}
 ## One film page result returned by page.js.
 export type FilmPageResult = {url: Str, kind: Str, film: FilmMetadata?, error: Str?, challengeUrl: Str?}
 ## One release index page result returned by page.js.
 export type IndexPageResult = {url: Str, kind: Str, page: ReleaseIndexPage?, error: Str?, challengeUrl: Str?}
 ## Whether a challenge page has cleared in the hidden tab.
 export type ChallengeState = {clear: Bool}
-## A full review text fragment.
-export type FullReview = {bodyHtml: Str}
 ## A review row with its body decoded.
 export type StoredReview = {viewingId: Str, rank: Int, authorUsername: Str, authorDisplayName: Str, ratingHalves: Int?, bodyHtml: Str, language: Str?, containsSpoilers: Bool, likeCount: Int, commentCount: Int}
 ## Expanded artwork URLs.

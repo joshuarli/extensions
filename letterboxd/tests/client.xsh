@@ -198,28 +198,6 @@ test client_expands_truncated_reviews_through_the_full_text_endpoint { |ctx|
   assert "a pedestal as well" in body
 }
 
-test client_validates_rate_and_concurrency_before_opening_a_tab {
-  let run_ = control.start(0)?
-  let fast_rate = {...client.DEFAULT_TIMING, rate: 101}
-  let rate_message = match client.connect(run_, "http://127.0.0.1:1", fast_rate) {
-    Ok(session) => {
-      let _ = client.close(session)
-      fail "expected rate rejection"
-    }
-    Err(error) => error.message
-  }
-  assert rate_message == "Request rate must be between 0 (unlimited) and 100 per second.", rate_message
-  let fast_concurrency = {...client.DEFAULT_TIMING, film_concurrency: 17}
-  let concurrency_message = match client.connect(run_, "http://127.0.0.1:1", fast_concurrency) {
-    Ok(session) => {
-      let _ = client.close(session)
-      fail "expected concurrency rejection"
-    }
-    Err(error) => error.message
-  }
-  assert concurrency_message == "Film concurrency must be an integer between 1 and 16.", concurrency_message
-}
-
 test client_reports_failures_and_keeps_the_archive { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"

@@ -8,10 +8,7 @@ const NOTICE = "Stopping after the current film. Saved metadata is kept; re-runn
 
 ## Take over stop signals and start the run record.
 export proc start(pace: Int) -> Result[Run, Error] {
-  match unix.signal_setup(SIGNALS) {
-    Ok(_) => ()
-    Err(_) => ()
-  }
+  unix.signal_setup(SIGNALS)?
   let log = sqlite.memory()?
   let _ = log.execute("CREATE TABLE stopped (signal TEXT)")?
   Ok(Run(log:, pace:))
