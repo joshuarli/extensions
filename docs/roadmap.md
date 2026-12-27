@@ -119,6 +119,11 @@ Move the tools that only run in a terminal from TypeScript to XSH, with
 as their browser. The X profile archiver below and T1 are done and are the pattern.
 T2 is in progress.
 
+Apple Notes stays in TypeScript, decided 2026-12-26. It sends notes through
+`tansu-core`, which the extension also uses, it needs an HTML parser that XSH does
+not have, and a person runs it once. A port would add a second copy of the Tansu
+client and Markdown rules.
+
 The browser extension stays in TypeScript, because Chromium runs JavaScript. So do
 the cores it shares with a CLI (X, ChatGPT, Onefile, YouTube, Tansu, Hacker News):
 porting one of those CLIs would leave two copies of the site logic to maintain.
@@ -133,9 +138,8 @@ is one step of the Node build, which runs in CI without XSH.
 | Slice | Scope | State |
 | --- | --- | --- |
 | T1 | Letterboxd: [letterboxd/](../letterboxd/README.md). No live request was made; the first live run is the owner's | Done |
-| T2 | Instagram: `instagram-client-core`, `instagram-archive-core`, `instagram-archive-cli` | In progress |
-| T3 | Oedo: `oedo-researcher` | Next |
-| T4 | Apple Notes: `apple-notes-cli`. It writes notes through `tansu-core`, which stays, so first settle how much of that client the port needs | After T3 |
+| T2 | Instagram: `instagram-archive-core`, `instagram-archive-cli`. `instagram-client-core` stays until T3, because Oedo uses it | In progress |
+| T3 | Oedo: `oedo-researcher`, then delete `instagram-client-core` | Next |
 
 ### Rules
 
