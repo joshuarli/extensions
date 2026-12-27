@@ -12,12 +12,13 @@ letterboxd/letterboxd --help
 letterboxd/letterboxd --version
 ```
 
-The launcher runs the pinned XSH runtime from `xsh-runtime.lock` (or `LETTERBOXD_XSH` / `X_ARCHIVE_XSH`). Run tests with:
+The launcher runs the pinned XSH runtime from `xsh-runtime.lock` (or `LETTERBOXD_XSH` / `X_ARCHIVE_XSH`). Run checks and tests with:
 
 ```sh
 cd letterboxd
 xsht check .
 X_ARCHIVE_XSH=/path/to/xsh xsht test .
+SHADOWDRIVER_CHROMIUM_BINARY=/path/to/chromium X_ARCHIVE_XSH=/path/to/xsh xsht test real_browser
 ```
 
 Options and environment:
@@ -29,6 +30,10 @@ Options and environment:
 - `LETTERBOXD_BUILD_REVISION` must be a 7–40 character Git revision for `--version`.
 
 Without a CDP endpoint the launcher starts or reuses Helium, Chromium, or Google Chrome with a dedicated profile at `$XDG_STATE_HOME/dl/browser-profiles/letterboxd` (or `~/.local/state/dl/browser-profiles/letterboxd`), never the everyday profile. Requests go through one hidden tab opened with `shadowdriver-tab - https://letterboxd.com`; the endpoint is sent on stdin and the control argument is `-`.
+
+Requests and parsing happen in the browser. `page.js` fetches and parses one batch of up to `--concurrency` films or release index pages in one `evaluate` call, using the browser's `DOMParser` and the browser's own cookies. It applies `--rate`, `--pause-ms`, server retries, session refresh, sign-in and redirect rules independently per film or index page so one failure does not discard the other results. XSH keeps option handling, scheduling, validation of returned records against declared types, storage, resume and signals.
+
+A Cloudflare challenge opens the challenged page in a visible tab in front of the user with `{"op":"show","url":...}` in the same browser profile. The hidden tab polls for clearance for up to five minutes through `page.js`; once clear (or after the wait), `{"op":"hide"}` closes the visible tab and the run either continues with the cleared page or stops with the challenge reason.
 
 Stop signals `SIGINT`, `SIGTERM`, `SIGHUP`, and `SIGQUIT` stop after the current film, flush pending metadata, and let the next run resume. A second stop signal exits by the original signal.
 
@@ -45,8 +50,10 @@ Review HTML is stored zlib-deflated in `review_bodies`, with each body prefixed 
 
 ## Deliberate differences
 
-- **Single hidden tab, serialized films.** `shadowdriver-tab` owns one hidden tab. Each film's four URLs are fetched as one in-page batch (`Promise.all`), but index pages and films are processed one at a time instead of the TypeScript client's multiple concurrent pages. `--concurrency` still sets chunk size and validation bounds.
-- **Cloudflare challenge shortfall.** `shadowdriver-tab` exposes `navigate`, `evaluate`, and `response` only, and opens a hidden tab. There is no activate/bring-to-front operation and no visible window, so the dedicated-profile challenge step cannot bring the challenge tab to the front for a person. The port prints the five-minute wait message and polls for clearance; if the challenge clears it reloads and continues, otherwise it fails with the challenge reason. The exact missing capability is an operation (or launch mode) that shows/activates the hidden tab; no direct-CDP workaround is used.
+- **Single browser parser.** HTML fetching and parsing live only in `page.js`; the old XSH HTML parser is gone. Returned records are validated in XSH against the declared record types before storage.
+- **Session refresh is an in-page fetch.** Sign-in recovery refreshes browser clearance with a fetch to `/films/` inside the same `evaluate` call instead of navigating the hidden tab, so the batch can retry only the affected film or release index page. Server retries, redirect checks, `--rate` and `--pause-ms` also run per film or page in `page.js`.
+- **One hidden tab, batched films.** Each `evaluate` call handles up to `--concurrency` films or release index pages; requests inside a film are fetched together and the shared rate limiter persists across calls. A failed result stays local to its entry and successful entries from the same call are still stored.
+- **Visible challenge tab.** Cloudflare clearing uses `show`/`hide` on the same dedicated-profile browser. The hidden tab polls clearance and the visible tab is closed on timeout, error or interrupt.
 - **No lookup caches.** Normalized IDs are inserted and selected directly instead of using the TypeScript in-memory LRU nickname caches; stored rows and behavior match.
 - **File-based zlib compression.** XSH's compression API is file-based, so review bodies are deflated/inflated through temporary files while keeping the exact same zlib length-prefixed block format.
 - **Signal polling.** Signals are captured and polled rather than delivered by callbacks. Same-type signals coalesce in the runtime; a distinct pending second signal forces exit by the stored original signal as tested.
