@@ -722,6 +722,48 @@ proc captured_session(form: Map[Str], username: Str, kind: Str, friendly: Str, c
   session
 }
 
+## Navigate to a URL and capture the page's own GraphQL POST forms for the named queries.
+## Polling waits until every wait_for query appears or wait_ms x pace passes, scrolling every 1.5s x pace.
+export proc capture_forms(tab: Tab, url: Str, names: List[Str], wait_for: List[Str], scroll: Bool, wait_ms: Int, operation: Str?, run_: control.Run) -> Result[Map[Map[Str]], Error] {
+  let landed = navigate(tab, url, [GRAPHQL_PATH], [], 40000)?
+  let deadline = time.now() + wait_ms * run_.pace / 100
+  var captured: Map[Map[Str]] = {}
+  var last_scroll = time.now()
+  while true {
+    control.check(run_)?
+    if let form = posted_form(tab, GRAPHQL_PATH, 250)? {
+      let friendly = form.get("fb_api_req_friendly_name") ?? ""
+      if friendly in names and friendly not in captured {
+        captured[friendly] = form
+      }
+    }
+    var ready = true
+    for wanted in wait_for {
+      if wanted not in captured { ready = false }
+    }
+    if ready and !wait_for.is_empty() { break }
+    if operation != null {
+      let text = match page_text(tab) { Ok(found) => found, Err(_) => "" }
+      let _ = classify_page(landed, text, operation?)?
+    }
+    if scroll and time.now() - last_scroll >= 1500 * run_.pace / 100 {
+      last_scroll = time.now()
+      match try { evaluate(tab, SCROLL_SCRIPT, 10000)? } {
+        Ok(_) => ()
+        Err(e) => {
+          if !(control.interrupted(run_) ?? false) {
+            eprint f"search scroll failed: {e.message}"
+            io.flush_stderr()
+          }
+        }
+      }
+    }
+    if time.now() >= deadline { break }
+    control.pause(run_, 250)?
+  }
+  captured
+}
+
 ## Open a profile or its tagged tab and take the query that the page itself sends.
 export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) -> Result[ProfileSession, Error] {
   let friendly = if kind == "tagged" { TAGGED_QUERY_NAME } else { PROFILE_QUERY_NAME }
@@ -729,21 +771,43 @@ export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) 
   let connection_key = if kind == "tagged" { TAGGED_CONNECTION_KEY } else { PROFILE_CONNECTION_KEY }
   let encoded = fsutil.encode_uri_component(username)
   let url = origin_base() + "/" + encoded + "/" + (if kind == "tagged" { "tagged/" } else { "" })
-  let landed = navigate(tab, url, [GRAPHQL_PATH], [], 40000)?
-  let deadline = time.now() + 20000 * run_.pace / 100
-  while true {
-    control.check(run_)?
-    if let form = posted_form(tab, GRAPHQL_PATH, 250)? {
-      if (form.get("fb_api_req_friendly_name") ?? "") == friendly {
-        return captured_session(form, username, kind, friendly, connection_key, operation)
-      }
-    }
-    let text = match page_text(tab) { Ok(found) => found, Err(_) => "" }
-    let _ = classify_page(landed, text, operation)?
-    if time.now() >= deadline {
+  let forms = capture_forms(tab, url, [friendly], [friendly], false, 20000, operation, run_)?
+  let form = match forms.get(friendly) {
+    Ok(found) => found
+    Err(_) => {
       return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
     }
   }
+  captured_session(form, username, kind, friendly, connection_key, operation)
+}
+
+## Run one captured query through the shared request policy and return its data object.
+export proc query(tab: Tab, doc_id: Str, variables: Map[Any], friendly: Str, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
+  let outcome = request_policy(tab, query_script(doc_id, variables, friendly)?, operation, run_)?
+  let payload = json_outcome(outcome, operation)?
+  let errors_raw = json.get(payload, ["errors"], null)
+  if errors_raw != null {
+    let errors_result = errors_raw.require(List[Any])
+    if errors_result is Ok(_) {
+      let errors = errors_result?
+      if !errors.is_empty() {
+        var messages: List[Str] = []
+        for item in errors {
+          let message = error_message(item)
+          if message != "" and messages.len() < 2 { messages += [message] }
+        }
+        let detail = messages.join("; ")
+        let rendered = if detail == "" { "unknown error" } else { detail }
+        return Err(failures.Failure.Unrecognized(message: f"Instagram {operation} failed: {rendered}", operation: operation))
+      }
+    }
+  }
+  let data_raw = json.get(payload, ["data"], null)
+  let data_result = data_raw.require(Map[Any])
+  if data_raw == null or data_result is Err(_) {
+    return Err(failures.Failure.Shape(message: f"Instagram {operation} had no data.", operation: operation))
+  }
+  data_result?
 }
 
 ## Read one profile or tagged feed page.

@@ -1,0 +1,28 @@
+{
+  "queries": {
+    "#大江戸骨董市": {
+      "cursor": "cursor-2",
+      "pages": 2,
+      "done": false
+    },
+    "oedo antique market": {
+      "cursor": null,
+      "pages": 1,
+      "done": true
+    }
+  },
+  "profileQuery": {
+    "docId": "123456",
+    "friendly": "PolarisProfilePageContentQuery",
+    "variables": {
+      "after": "cursor-2",
+      "first": 24,
+      "include_reel": true,
+      "username": "oedo"
+    }
+  },
+  "posts": 3,
+  "images": 4,
+  "skippedVideos": 1,
+  "vendors": 2
+}
