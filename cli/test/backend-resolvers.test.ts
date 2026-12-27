@@ -1,24 +1,19 @@
 import { describe, expect, it } from "vitest";
 import * as chatgpt from "../../chatgpt-client-core/src/backend.ts";
 import * as chatgptLegacy from "../../chatgpt-archive-cli/src/backend.ts";
-import * as instagram from "../../instagram-client-core/src/backend.ts";
 import * as x from "../../x-client-core/src/backend.ts";
 import * as xLegacy from "../../x-archive-cli/src/backend.ts";
 
-it.each([
-  { name: "chatgpt", core: chatgpt, legacy: chatgptLegacy },
-  { name: "x", core: x, legacy: xLegacy },
-])("$name keeps the legacy import path as the same resolver", ({ core, legacy }) => {
-  expect(legacy.planBackend).toBe(core.planBackend);
-  expect(legacy.resolveBackend).toBe(core.resolveBackend);
-  expect(legacy.HELIUM_BACKEND).toBe(core.HELIUM_BACKEND);
-});
-
 describe.each([
-  { name: "chatgpt", envPrefix: "CHATGPT_ARCHIVE", session: "chatgpt-archive", core: chatgpt },
-  { name: "instagram", envPrefix: "INSTAGRAM_ARCHIVE", session: "instagram-archive", core: instagram },
-  { name: "x", envPrefix: "X_ARCHIVE", session: "xarchive", core: x },
-])("$name backend ownership", ({ envPrefix, session, core }) => {
+  { name: "chatgpt", envPrefix: "CHATGPT_ARCHIVE", session: "chatgpt-archive", core: chatgpt, legacy: chatgptLegacy },
+  { name: "x", envPrefix: "X_ARCHIVE", session: "xarchive", core: x, legacy: xLegacy },
+])("$name backend ownership", ({ envPrefix, session, core, legacy }) => {
+  it("keeps the legacy import path as the same resolver", () => {
+    expect(legacy.planBackend).toBe(core.planBackend);
+    expect(legacy.resolveBackend).toBe(core.resolveBackend);
+    expect(legacy.HELIUM_BACKEND).toBe(core.HELIUM_BACKEND);
+  });
+
   it("keeps defaults and attaches without launching a browser", () => {
     expect(core.planBackend({}, {})).toEqual({ kind: "helium", session, explicitCdpUrl: null });
     expect(core.planBackend({ backend: "bctl" }, {})).toEqual({ kind: "bctl", session, explicitCdpUrl: null });

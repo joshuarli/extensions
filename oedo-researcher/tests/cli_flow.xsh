@@ -619,14 +619,14 @@ test torn_line_held_lock_and_stale_lock { |ctx|
   let recorded_posts = support.recorded(ctx, "search-edges-posts.jsonl")?
   let lines = recorded_posts.split("\n")
   fsutil.write_atomic_text(store_.posts_path, lines[1] + "\n" + lines[1][..40])?
-  let page: List[Any] = []
+  let page: List[Any] = [image_item("after_torn", "u1", "nobody", "Nobody", "Just a photo", "https://127.0.0.1:1/p1.jpg")]
   let _ = set_search_page(b, "first", page, false, null)?
   let qfile = query_file(b, ["oedo antique market"])?
   let ran = go_main(b, ["research", "--queries", qfile.display()])?
   assert ran.code == 0, ran.out + ran.err
-  assert ran.out.starts_with("1 photo posts, 0 images, 0 vendors, 0 videos/reels skipped.\n"), ran.out
-  assert store.load_posts(store_)?.len() == 1
-  assert (store_.posts_path).read_text()?.ends_with(lines[1][..40])
+  assert ran.out.starts_with("2 photo posts, 0 images, 0 vendors, 0 videos/reels skipped.\n"), ran.out
+  assert [post.shortcode for post in store.load_posts(store_)?][1] == "after_torn"
+  assert (store_.posts_path).read_text()?.starts_with(lines[1] + "\n{")
 
   let lock_out = b.dir / "locked-out"
   lock_out.mkdir()?

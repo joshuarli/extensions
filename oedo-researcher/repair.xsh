@@ -121,9 +121,7 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
       let updated = updates.get(post.shortcode) ?? post
       lines += [store.encode_post(updated)]
     }
-    let mask = fs.umask()?
-    let mode = (0o666).word_and((0o777).word_xor(mask))
-    fsutil.write_atomic_text(store_.posts_path, lines.join("\n") + "\n", mode: mode)?
+    fsutil.write_atomic_text(store_.posts_path, lines.join("\n") + "\n", mode: store.file_mode()?)?
   }
   let after = store.load_posts(store_)?
   var remaining = 0

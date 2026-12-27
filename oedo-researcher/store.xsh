@@ -115,7 +115,8 @@ export proc init_store(store: ResearchStore) -> Result[Unit, Error] {
   Ok(())
 }
 
-proc file_mode() -> Result[Int, Error] {
+## The 0666 file mode under the current umask.
+export proc file_mode() -> Result[Int, Error] {
   let mask = fs.umask()?
   (0o666).word_and((0o777).word_xor(mask))
 }
@@ -572,6 +573,15 @@ export proc load_posts(store: ResearchStore) -> Result[List[Post], Error] {
     out += [post]
   }
   out
+}
+
+## Drop a last line that a killed run left unfinished, so the next record starts on its own line.
+export proc drop_torn_post(store: ResearchStore) -> Result[Unit, Error] {
+  let text = fsutil.read_text_or_null(store.posts_path)? ?? ""
+  if text == "" or text.ends_with("\n") { return Ok(()) }
+  let lines = text.split("\n")
+  let whole = lines[..lines.len() - 1]
+  fsutil.write_atomic_text(store.posts_path, if whole.is_empty() { "" } else { whole.join("\n") + "\n" }, mode: file_mode()?)
 }
 
 ## Append a post record unless its shortcode is already known.

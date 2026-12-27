@@ -3,7 +3,7 @@ import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
 import { main as hnMain } from "../../hackernews-archive-cli/src/main.ts";
 import { main as instagramMain } from "./instagram.ts";
 import { main as letterboxdMain } from "./letterboxd.ts";
-import { main as oedoMain } from "../../oedo-researcher/src/cli.ts";
+import { main as oedoMain } from "./oedo.ts";
 import { main as onefileMain } from "../../onefile-cli/src/main.ts";
 import { main as xMain } from "./x.ts";
 import { main as youtubeMain } from "../../youtube-transcript-cli/src/main.ts";

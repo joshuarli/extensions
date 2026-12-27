@@ -116,8 +116,8 @@ or CI priority changes are implied by this campaign.
 
 Move the tools that only run in a terminal from TypeScript to XSH, with
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#campaign-retire-python)
-as their browser. The X profile archiver below and T1 are done and are the pattern.
-T3 is next.
+as their browser. All slices are done. T1 to T3 have not run against
+their live sites: the first live run of each is the owner's.
 
 Apple Notes stays in TypeScript, decided 2026-12-26. It sends notes through
 `tansu-core`, which the extension also uses, it needs an HTML parser that XSH does
@@ -137,9 +137,9 @@ is one step of the Node build, which runs in CI without XSH.
 
 | Slice | Scope | State |
 | --- | --- | --- |
-| T1 | Letterboxd: [letterboxd/](../letterboxd/README.md). No live request was made; the first live run is the owner's | Done |
-| T2 | Instagram: [instagram/](../instagram/README.md). `instagram-client-core` and `instagram-archive-core` stay until T3, because Oedo uses them. Not run against live Instagram | Done |
-| T3 | Oedo: `oedo-researcher`, then delete `instagram-client-core` and `instagram-archive-core` | Next |
+| T1 | Letterboxd: [letterboxd/](../letterboxd/README.md) | Done |
+| T2 | Instagram: [instagram/](../instagram/README.md) | Done |
+| T3 | Oedo: [oedo-researcher/](../oedo-researcher/README.md), which imports the Instagram archiver's modules | Done |
 
 ### Rules
 

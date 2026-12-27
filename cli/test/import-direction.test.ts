@@ -31,8 +31,7 @@ function forbiddenEdges(root: string, filename: string, source: string): string[
   return moduleEdges(filename, source).filter((specifier) => {
     if (!specifier.startsWith(".") && !isAbsolute(specifier)) return false;
     const [targetPackage] = relative(root, resolve(dirname(filename), specifier)).split(sep);
-    return targetPackage === "cli" || targetPackage === "oedo-researcher"
-      || targetPackage?.endsWith("-cli") === true || targetPackage?.startsWith("extension-") === true;
+    return targetPackage === "cli" || targetPackage?.endsWith("-cli") === true || targetPackage?.startsWith("extension-") === true;
   });
 }
 
@@ -53,7 +52,7 @@ describe("production module direction", () => {
       'export { action } from "../../extension-demo/src/action.ts";',
       'export * from "../../cli/src/main.ts";',
       'const value = import("../../extension-suite/src/action.ts");',
-      'type Result = import("../../oedo-researcher/src/result.ts").Result;',
+      'type Result = import("../../third-cli/src/result.ts").Result;',
       'const other = import(`../../onefile-cli/src/save.ts`);',
       'import type { Core } from "../../other-core/src/types.ts";',
       'import { helper } from "../../lib/helper.ts";',
@@ -65,7 +64,7 @@ describe("production module direction", () => {
       "../../extension-demo/src/action.ts",
       "../../cli/src/main.ts",
       "../../extension-suite/src/action.ts",
-      "../../oedo-researcher/src/result.ts",
+      "../../third-cli/src/result.ts",
       "../../onefile-cli/src/save.ts",
     ]);
   });

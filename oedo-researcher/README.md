@@ -91,9 +91,8 @@ Exit status is `0` on success, `1` for runtime failures, `2` for usage errors,
 - `repair` walks stored posts, re-downloads missing photos, and refreshes
   expired media URLs by re-reading the post page, so transient download
   failures are recoverable without re-scraping.
-- A killed run leaves at most one torn line at the end of `posts.jsonl`; it is
-  ignored on load and the post is re-discovered on resume, so the archive stays
-  readable without manual repair.
+- A killed run leaves at most one torn line at the end of `posts.jsonl`. It is
+  ignored on load, the next `research` run removes it, and its post is found again.
 - `run.lock` stops two research runs from clobbering the same archive. A stale
   lock left by a dead process is recovered on the next run.
 - Text and media files are published atomically beside their targets and
@@ -140,6 +139,8 @@ request policy, used by both the archiver and this researcher.
   `SIGINT`.
 - Profile query variables preserve their top-level key order; nested objects in
   captured query variables are encoded with sorted keys.
+- A torn last line of `posts.jsonl` is removed before new records are added. The
+  TypeScript version appended to it, which made the file unreadable.
 - `--max-media-size` values beyond a signed 64-bit integer are rejected with the
   usage error instead of becoming a JavaScript float.
 - Profile website URLs are normalized for ordinary `http(s)` URLs; exotic WHATWG

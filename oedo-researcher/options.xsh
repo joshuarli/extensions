@@ -315,6 +315,7 @@ proc do_research(parsed: Parsed, store_: store.ResearchStore, run_: control.Run)
       store.write_running_job(store_, current_job)?
     }
   }
+  store.drop_torn_post(store_)?
   let client = browser.connect(run_, null, value(parsed, "backend"), value(parsed, "session"), value(parsed, "cdp-url"))?
   var client_open = true
   defer { if client_open { let _ = browser.close(client.tab) } }
