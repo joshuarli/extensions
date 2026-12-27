@@ -191,8 +191,9 @@ export proc render_site(store_: store.ResearchStore, posts: List[store.Post], ve
   let index_path = store.join_text(store_.root_text, "index.html")
   let vendors_path = store.join_text(store_.root_text, "vendors.html")
   let markdown_path = store.join_text(store_.root_text, "vendors.md")
-  fp"{index_path}".write(index_html)?
-  fp"{vendors_path}".write(vendors_html)?
-  fp"{markdown_path}".write(markdown)?
+  let mode = store.file_mode()?
+  fsutil.write_atomic_text(fp"{index_path}", index_html, mode: mode)?
+  fsutil.write_atomic_text(fp"{vendors_path}", vendors_html, mode: mode)?
+  fsutil.write_atomic_text(fp"{markdown_path}", markdown, mode: mode)?
   RenderedSite(index_path: index_path, vendors_path: vendors_path)
 }

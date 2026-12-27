@@ -185,9 +185,9 @@ proc parse_size(raw: Str?) -> Result[Int, Error] {
   } else {
     1
   }
-  let count = match found[1].parse_int() {
-    Ok(found_count) => found_count
-    Err(_) => { return Err(Usage.Invalid(message: "oedo: invalid --max-media-size: " + text + ". Try 'dl oedo -h'.")) }
+  let count = found[1].parse_int() ?? -1
+  if count < 0 or count > 9007199254740991 / factor {
+    return Err(Usage.Invalid(message: "oedo: invalid --max-media-size: " + text + ". Try 'dl oedo -h'."))
   }
   count * factor
 }

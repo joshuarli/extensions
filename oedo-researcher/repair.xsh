@@ -28,7 +28,16 @@ proc missing_indexes(store_: store.ResearchStore, post: store.Post, max_images: 
 
 proc stopped_error() -> Error { failures.Failure.Stopped(message: "Stopped by user.", operation: "media.repair") }
 
-## Repair posts in place, returning the summary.
+proc save_updates(store_: store.ResearchStore, posts: List[store.Post], updates: Map[store.Post]) -> Result[Unit, Error] {
+  if updates.is_empty() { return Ok(()) }
+  var lines: List[Str] = []
+  for post in posts {
+    lines += [store.encode_post(updates.get(post.shortcode) ?? post)]
+  }
+  fsutil.write_atomic_text(store_.posts_path, lines.join("\n") + "\n", mode: store.file_mode()?)
+}
+
+## Repair posts in place, returning the summary. Refreshed posts are saved even when the run stops early.
 export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options: RepairOptions, pause_ms: Int, run_: control.Run) -> Result[RepairReport, Error] {
   let posts = store.load_posts(store_)?
   var updates: Map[store.Post] = {}
@@ -37,6 +46,8 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
   var downloaded = 0
   var refreshed = 0
   var failed = 0
+  var finished = false
+  defer { if !finished { let _ = save_updates(store_, posts, updates) } }
   for post in posts {
     if control.interrupted(run_)? { return Err(stopped_error()) }
     if options.limit > 0 and checked >= options.limit { break }
@@ -115,14 +126,8 @@ export proc repair_media(tab: browser.Tab, store_: store.ResearchStore, options:
       }
     }
   }
-  if !updates.is_empty() {
-    var lines: List[Str] = []
-    for post in posts {
-      let updated = updates.get(post.shortcode) ?? post
-      lines += [store.encode_post(updated)]
-    }
-    fsutil.write_atomic_text(store_.posts_path, lines.join("\n") + "\n", mode: store.file_mode()?)?
-  }
+  finished = true
+  save_updates(store_, posts, updates)?
   let after = store.load_posts(store_)?
   var remaining = 0
   for post in after {

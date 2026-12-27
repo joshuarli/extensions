@@ -280,6 +280,7 @@ test help_usage_and_errors_exit_with_two { |ctx|
     {words: ["research", "--limit-posts", "0"], says: "oedo: --limit-posts must be a positive integer, got \"0\". Try 'dl oedo -h'."},
     {words: ["research", "--pause-ms=-1"], says: "oedo: --pause-ms must be non-negative, got \"-1\". Try 'dl oedo -h'."},
     {words: ["research", "--max-media-size", "bad"], says: "oedo: invalid --max-media-size: bad. Try 'dl oedo -h'."},
+    {words: ["research", "--max-media-size", "99999999999999G"], says: "oedo: invalid --max-media-size: 99999999999999G. Try 'dl oedo -h'."},
     {words: ["research", "--resume=1"], says: "oedo: Option --resume does not take a value Try 'dl oedo -h'."},
     {words: ["research", "--out", "/a", "--out", "/b"], says: "oedo: Repeated option: --out Try 'dl oedo -h'."},
     {words: ["research", "extra"], says: "oedo: Unexpected argument: extra Try 'dl oedo -h'."},
@@ -610,6 +611,47 @@ test repair_fills_and_refreshes_media { |ctx|
   assert (refresh_store.media_dir / "ABC123_2.jpg.part").read_text()? == "foreign repair stage"
   let reqs = requests(refresh_bench)?
   assert count_lines(reqs, "navigate /p/ABC123/") == 1
+}
+
+test interrupted_repair_keeps_refreshed_posts { |ctx|
+  let b = bench(ctx)?
+  let store_ = seed_store(b)?
+  store.init_store(store_)?
+  for code in ["FIRST1", "SECOND2"] {
+    let post = store.Post(
+      shortcode: code,
+      media_id: code,
+      author: store.Author(id: "1", username: "shop", full_name: "Shop", is_verified: false),
+      caption: "Oedo Antique Market",
+      hashtags: [],
+      mentions: [],
+      taken_at: null,
+      like_count: 0.0,
+      comment_count: 0.0,
+      post_type: "photo",
+      images: [store.ImageRef(url: "https://127.0.0.1:1/expired.jpg", width: 10.0, height: 10.0)],
+      source_query: "oedo antique market",
+    )
+    let _ = store.append_post(store_, post, null)?
+    let _ = set_post_scripts(b, code, ["https://127.0.0.1:1/fresh.jpg"])?
+  }
+  let handle = process.spawn_duplex(plan(b, ["repair", "--pause-ms", "300000"], true), 120s)?
+  var err = ""
+  for _ in range(1800) {
+    break when "refreshing media for SECOND2" in err
+    if let Ok(chunk) = handle.read_stderr(65536, timeout: 50ms) {
+      break when chunk == null
+      err += (chunk ?? b"").decode_lossy()
+    }
+  }
+  assert "refreshing media for SECOND2" in err, err
+  process.kill_group(handle.pid, signal: "INT")
+  let ended = wait handle?
+  assert ended.signaled() and ended.signal_number()? == 2
+  let saved = store.load_posts(store_)?
+  assert saved.len() == 2
+  assert saved[0].images[0].url == "https://127.0.0.1:1/fresh.jpg", saved[0].images[0].url
+  assert !(b.out / "run.lock").exists()?
 }
 
 test torn_line_held_lock_and_stale_lock { |ctx|

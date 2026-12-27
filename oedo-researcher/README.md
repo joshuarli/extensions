@@ -129,7 +129,8 @@ request policy, used by both the archiver and this researcher.
 - The browser transport is `shadowdriver-tab` over CDP instead of Playwright;
   browser environment variables are the Instagram archiver's
   (`INSTAGRAM_ARCHIVE_SHADOWDRIVER`, `INSTAGRAM_ARCHIVE_BACKEND`,
-  `INSTAGRAM_ARCHIVE_SESSION`, `INSTAGRAM_ARCHIVE_ORIGIN`).
+  `INSTAGRAM_ARCHIVE_SESSION`, `INSTAGRAM_ARCHIVE_CDP_URL`,
+  `INSTAGRAM_ARCHIVE_ORIGIN`).
 - Page form capture polls for up to 15 s x pace (instead of 15 s) and scales
   pacing waits by the command's pace; tests use the smallest pace setting.
 - Search and profile URLs honor `INSTAGRAM_ARCHIVE_ORIGIN` for loopback replay
@@ -141,8 +142,8 @@ request policy, used by both the archiver and this researcher.
   captured query variables are encoded with sorted keys.
 - A torn last line of `posts.jsonl` is removed before new records are added. The
   TypeScript version appended to it, which made the file unreadable.
-- `--max-media-size` values beyond a signed 64-bit integer are rejected with the
-  usage error instead of becoming a JavaScript float.
+- `--max-media-size` values above 9007199254740991 bytes are rejected with the
+  usage error instead of losing precision.
 - Profile website URLs are normalized for ordinary `http(s)` URLs; exotic WHATWG
   normalizations (IDN hosts, default ports, dot-segment paths) are not
   reproduced.
