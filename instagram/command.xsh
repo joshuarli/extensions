@@ -176,7 +176,6 @@ proc run_archive(options: cli_args.Options, run_: control.Run, db: SqliteDb, cli
   job.clear_job(options.out)?
   io.write_stdout(f"{options.command}: {written} post(s) recorded, {downloaded} media file(s) downloaded, {skipped} skipped.\n")
   io.write_stdout(f"Archive: {options.out_text}\n")
-  if control.interrupted(run_)? { return 130 }
   0
 }
 
@@ -257,7 +256,7 @@ export proc start(argv: List[Str], pace: Int) -> Result[Int, Error] {
   let outcome = run_command(options, run_)
   match outcome {
     Ok(code) => {
-      if code == 130 {
+      if control.interrupted(run_)? {
         eprint "Interrupted. Saved data is kept; re-running resumes."
         control.die(run_)
         return 130

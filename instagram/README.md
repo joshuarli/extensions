@@ -71,7 +71,7 @@ failures, `3` for a parked job, and the process dies by `SIGINT` on Ctrl-C.
   once: `pnpm dl ig scan --saved --out DIR --expected-account-id ID`. If you do not,
   keep that archive offline and choose a new `--out`. Do not change the signed-in
   account while a command runs: the account is checked when it connects.
-- **Refusals.** Symlinked, dangling, non-regular or ambiguous `archive.db`,
+- **Refusals.** On a command that connects, symlinked, dangling, non-regular or ambiguous `archive.db`,
   collection markers and `job.json` entries are refused before connecting or
   touching their targets. The selected archive root itself may be a directory
   symlink. Unknown formats, malformed owned schemas, legacy conflicts and
@@ -79,7 +79,7 @@ failures, `3` for a parked job, and the process dies by `SIGINT` on Ctrl-C.
 - **Stops and parking.** A security checkpoint, account warning, rejected
   session, rate limit or unrecognized GraphQL answer is not retried past the
   rule. Typed request failures that park write `job.json`; later online runs
-  refuse work until `--resume`. `SIGINT` saves the current committed page or
+  refuse work until `--resume`. A stop signal saves the current committed page or
   media file, exits by the signal, and resumes next run. A second Ctrl-C forces
   exit. A second command on the same archive is refused by `.archive-lock`.
 - **Atomic files.** Text, media and job files are staged beside their targets,

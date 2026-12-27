@@ -24,6 +24,7 @@ export proc build_site(db: SqliteDb, root: Path, media_dir: Str, run_: control.R
   var written = 0
   var skipped = 0
   for key in archive_db.list_collections(db)? {
+    control.check(run_)?
     let dir = layout.collection_dir(root, key)
     let state = archive_db.collection(db, key)?
     if state == null { fail f"Missing collection: {key}" }

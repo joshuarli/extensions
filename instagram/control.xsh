@@ -5,10 +5,10 @@ use failures
 ## pace scales every pause in percent.
 export type Run = {log: SqliteDb, started: Int, pace: Int, tty: Bool}
 
-const SIGNALS = ["INT"]
+const SIGNALS = ["INT", "TERM", "HUP", "QUIT"]
 const INTERRUPT = "Stopping after the current post or media file. Saved data is kept; re-running resumes. Ctrl-C again to force exit."
 
-## Take over Ctrl-C and start the progress clock.
+## Take over stop signals and start the progress clock.
 export proc start(pace: Int) -> Result[Run, Error] {
   unix.signal_setup(SIGNALS)?
   let log = sqlite.memory()?
@@ -18,7 +18,7 @@ export proc start(pace: Int) -> Result[Run, Error] {
   Run(log:, started: time.now(), pace:, tty: unix.isatty(2))
 }
 
-## True once Ctrl-C arrived. The first call restores the default action so a second kills at once.
+## True once a stop signal arrived. The first call restores the default action so a second kills at once.
 export proc interrupted(run_: Run) -> Result[Bool, Error] {
   return true if ! run_.log.query("SELECT 1 FROM stopped")?.rows.is_empty()
   let taken = unix.take_signals()?

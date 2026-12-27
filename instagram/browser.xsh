@@ -365,6 +365,8 @@ export proc open_tab(run_: control.Run, endpoint_url: Str) -> Result[Tab, Error]
   let driver_bin = driver()?
   let origin = origin_base()
   let handle = process.spawn_duplex(process.command_argv(driver_bin, [driver_bin.display(), "-", origin]), 48h)?
+  var opened = false
+  defer { if !opened { handle.cancel() } }
   let _ = handle.write_stdin(bytes.from_text(endpoint_url + "\n"), timeout: 5s)?
   let deadline = time.now() + 30000
   while true {
@@ -384,6 +386,7 @@ export proc open_tab(run_: control.Run, endpoint_url: Str) -> Result[Tab, Error]
   }
   let tab: Tab = {run_: run_, handle: handle}
   let _ = navigate(tab, origin_base() + "/", [], [], 40000)?
+  opened = true
   tab
 }
 
@@ -814,11 +817,9 @@ export proc post_page(tab: Tab, shortcode: Str) -> Result[List[Map[Any]], Error]
 export proc media_bytes(url: Str, max_bytes: Int, run_: control.Run) -> Result[Bytes, Error] {
   control.check(run_)?
   let response = net.open({method: "GET", url: url, headers: [{name: "Accept", value: "*/*"}, {name: "Referer", value: "https://www.instagram.com/"}]})?
+  defer { let _ = response.close() }
   let status = response.status
-  if status < 200 or status >= 300 {
-    let _ = response.close()
-    fail f"HTTP {status}"
-  }
+  fail f"HTTP {status}" if status < 200 or status >= 300
   var declared: Int? = null
   for header in response.headers {
     if header.name.lower() == "content-length" {
@@ -831,7 +832,6 @@ export proc media_bytes(url: Str, max_bytes: Int, run_: control.Run) -> Result[B
   }
   if max_bytes > 0 and declared != null and declared? > max_bytes {
     let size = declared ?? 0
-    let _ = response.close()
     return Err(failures.Failure.MediaTooLarge(message: f"Media exceeds the size limit ({size} bytes).", bytes: size))
   }
   var chunks: List[Bytes] = []
@@ -841,22 +841,17 @@ export proc media_bytes(url: Str, max_bytes: Int, run_: control.Run) -> Result[B
     let chunk = match response.read(65536, timeout: 250ms) {
       Ok(found) => found,
       Err(NetError.Timeout {..}) => { continue }
-      Err(e) => {
-        let _ = response.close()
-        Err(e)?
-      }
+      Err(e) => { Err(e)? }
     }
     if chunk == null { break }
     let data = chunk ?? b""
     if max_bytes > 0 and total + data.len() > max_bytes {
       let size = total + data.len()
-      let _ = response.close()
       return Err(failures.Failure.MediaTooLarge(message: f"Media exceeds the size limit ({size} bytes).", bytes: size))
     }
     chunks += [data]
     total += data.len()
   }
-  let _ = response.close()
   bytes.concat(chunks)
 }
 
