@@ -118,7 +118,7 @@ profile download. Follow [the runbook](../x-profile/README.md) to resume.
 Extensions owns X requests, page validation, storage, media and rendering.
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#xsh-browser-callers)
 owns generic browser operations. Its native example checks the offline page.
-Live capture still uses agent-browser. Keep the TypeScript suite and CLI
+Live XSH capture uses Shadowdriver’s observe example. Keep the TypeScript suite and CLI
 available until real coverage and fixture comparisons justify any cutover.
 
 - First target only, GeoffreyHuntley (14961859). At the start X reported
@@ -128,14 +128,20 @@ available until real coverage and fixture comparisons justify any cutover.
   249 referenced IDs. Keep those separate from the 294-post difference
   against the initial counter. X reported 16,163 during collection.
   The archive covers the observed feeds, with historical completeness open.
-  Next, compare bounded date windows against the saved IDs before spending
-  more requests on a wider backfill. The pre-August 6, 2021 search returned
-  two IDs already present.
+  Seven first-page Latest searches returned 64 distinct IDs, all present.
+  The windows were November 18–20, 2021, March 9 and October 18, 2022,
+  September 10 and all of November 2023, January 2024 and February 8, 2025.
+  Only March 9 and November 2023 terminated, both empty. Replaying the
+  private search cache produced a byte-identical export. Prioritize pagination
+  in the five open windows before expanding the date range.
 - Offline replay and the Shadowdriver check reached 15,864 distinct articles.
   Of 5,193 distinct media URLs, 4,993 were saved and 192 exceeded 16 MB.
   Four posters redirected to takedown notices and their four videos returned
   HTTP 403. Keep the unavailable references visible. Count distinct files
   by name in assets.ndjson because several posts can share an attachment.
 - Before broader use, compare both parsers against shared synthetic fixtures,
-  qualify the Shadowdriver live transport and test account changes, expired
-  cursors and interruption. No production CLI routing changes in this pilot.
+  test account changes, expired cursors and interruption. Shadowdriver
+  passed live reads on all three feeds, cursor resume and parent lookups.
+  Eight posts newer than the snapshot are separate in the private updates
+  directory. Exclude them from the historical comparison. No production CLI
+  routing changes in this pilot.

@@ -33,6 +33,10 @@ export type Head = {page: Int, cursor: Str, ended: Bool}
 pure page(body: Any) -> Result[Page, Error] {
   fail "GraphQL error" if json.get(body, ["errors"], []) != []
   let instructions = json.get(body, ["data","user","result","timeline","timeline","instructions"])?.require(List[Any])?
+  decode(instructions)
+}
+
+pure decode(instructions: List[Any]) -> Result[Page] {
   var ended = false
   var rows: List[Any] = []
   for instruction in instructions {
@@ -128,4 +132,36 @@ export pure focal(body: Any, id: Str) -> Result[Str?, Error] {
     }
   }
   Err(DetailError.Missing(f"missing focal entry for {id}"))
+}
+
+## Search samples may be empty and only an explicit bottom ends pagination.
+export type Sample = {matches: Map[Any], ended: Bool}
+
+## Validate the observed search before comparing its IDs to the offline export.
+export pure sample(url: Str, query: Str, body: Any) -> Result[Sample, Error] {
+  fail "unexpected search URL" unless rx"^https://x\.com/i/api/graphql/[A-Za-z0-9_-]+/SearchTimeline\?variables=".matches(url)
+  let variables = json.decode(url.split("?variables=")[1].split("&")[0].percent_decode()?)?
+  fail "wrong search" unless json.get(variables, ["rawQuery"])? == query and json.get(variables, ["product"])? == "Latest" and json.get(variables, ["cursor"], "") == ""
+  fail "GraphQL error" if json.get(body, ["errors"], []) != []
+  let instructions = json.get(body, ["data","search_by_raw_query","search_timeline","timeline","instructions"])?.require(List[Any])?
+  let page = decode(instructions)?
+  var matches: Map[Any] = {}
+  for entry in page.rows {
+    for post in posts(entry)? {
+      let id = json.get(post, ["rest_id"])?.require(Str)?
+      fail "invalid search ID" unless rx"^[0-9]{1,20}$".matches(id)
+      matches[id] = post
+    }
+  }
+  fail "empty search without termination" if matches.len() == 0 and !page.ended
+  Ok(Sample(matches:, ended: page.ended))
+}
+
+type Response = {url: Str, body: Str}
+
+## Bind the cached response to its window on every replay.
+export pure window(raw: Str, since: Str, end_date: Str) -> Result[Sample, Error] {
+  let response = json.decode(raw)?.require(Response)?
+  let query = f"from:GeoffreyHuntley since:{since} until:{end_date}"
+  sample(response.url, query, json.decode(response.body)?)
 }

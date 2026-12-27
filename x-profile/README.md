@@ -5,10 +5,9 @@ account 14961859. The XSH programs run without Node or the TypeScript CLI.
 The signed-in browser supplies the site session. The archive contains private
 viewer-specific data. Keep the directory outside Git and do not publish it.
 
-Use XSH and xsht at 5490e600653dcc7ff29de5d278e29ed51073e8ac, native
-agent-browser 0.45.1 and a local signed-in Chromium CDP endpoint. From the
-Extensions root, set up a private directory and a dedicated browser tab.
-On the managed Mac you can substitute
+Use XSH and xsht at 5490e600653dcc7ff29de5d278e29ed51073e8ac and a
+local signed-in Chromium CDP endpoint. Build the observer in the sibling
+Shadowdriver checkout. On the managed Mac you can substitute
 `sh ~/usr/bootstrap/xsh-run aarch64-apple-darwin ~/usr/bootstrap/xsh-runtime.lock`
 for `xsh` after checking the revision with `--version`.
 
@@ -16,27 +15,26 @@ for `xsh` after checking the revision with `--version`.
 umask 077
 d="$HOME/.local/share/dl/x/GeoffreyHuntley-xsh"
 mkdir -p "$d"
-s=$(agent-browser session id --scope worktree --prefix hunt)
-agent-browser --session "$s" --cdp 9222 tab new https://x.com/GeoffreyHuntley
-xsh x-profile/download.xsh -- "$d" "$s" UserOriginalsTimeline 2
-agent-browser --session "$s" open https://x.com/GeoffreyHuntley/with_replies
-xsh x-profile/download.xsh -- "$d" "$s" UserRepliesTimeline 2
-agent-browser --session "$s" open https://x.com/GeoffreyHuntley/reposts
-xsh x-profile/download.xsh -- "$d" "$s" UserRepostsTimeline 2
+(cd ../shadowdriver && cargo build --locked --example observe)
+driver=../shadowdriver/target/debug/examples/observe
+control=http://127.0.0.1:9222
+xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserOriginalsTimeline 2
+xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserRepliesTimeline 2
+xsh x-profile/download.xsh -- "$d" "$driver" "$control" UserRepostsTimeline 2
 ```
 
-Wait for each timeline to load before starting its command. Only navigate
-the dedicated tab. The browser request log contains secrets. The collector
-reads it in memory and sends a same-origin fetch expression on stdin.
-Keep this session on X until the runs end. Reload the relevant tab in a
-fresh session if the request has aged out or login changed.
+Shadowdriver opens a separate tab for each operation. The observer keeps
+the selected request headers in memory and runs same-origin reads.
+Use only a trusted local driver and control URL. The child lifetime is
+four hours. Rerun after a timeout or login change. Forced interruption
+can leave the new tab open.
 
 The last argument bounds additional pages. Repeat the corresponding command
 with a larger budget to continue. Each feed locks independently. A page
 becomes visible to export when its checkpoint advances after the raw response
 is saved. Ctrl-C stops the XSH process. Interrupting before checkpoint publication
 leaves the previous checkpoint usable. Rerun the command to resume.
-Requests share a browser lock. Two retries cover browser transport failures.
+Transport failures stop the run. Each retry opens a fresh tab.
 A run pauses for the reported quota reset with three requests left.
 On HTTP failure, GraphQL errors, stalls, or unfamiliar data, inspect the
 failure and resume from the saved cursor. A zero exit can mean the page
@@ -47,12 +45,11 @@ budget ran out. Check each `User*Timeline.json` for `ended`.
 After all three feeds end, check the reply chains. Any reply in the saved
 pages can identify a missing parent by this account, including a reply by
 another user. Lookups follow further links from recovered posts.
-Open a public status in the dedicated session to observe TweetDetail.
+The driver opens a public status to observe TweetDetail.
 Use a small batch first.
 
 ```sh
-agent-browser --session "$s" open https://x.com/GeoffreyHuntley/status/1890689341917155474
-xsh x-profile/download.xsh -- "$d" "$s" TweetDetail 5
+xsh x-profile/download.xsh -- "$d" "$driver" "$control" TweetDetail 5
 ```
 
 Each lookup saves only the requested ID after checking the author. A
@@ -62,6 +59,22 @@ stops with three requests left in the quota. Repeat after reset and export
 again to include recovered posts.
 Remove an individual null marker only to request a fresh availability check.
 The archive never treats an unavailable reference as a recovered post.
+
+## Compare a historical window
+
+Start with an existing posts.ndjson. Supply a start date and an exclusive
+end date up to 31 days later.
+
+```sh
+xsh x-profile/search.xsh -- "$d" "$driver" "$control" 2022-03-09 2022-03-10
+```
+
+This samples the first Latest page that X sends to Chromium. X returned
+HTTP 404 on a separate search fetch. The pilot checks the observed query,
+product and numeric author ID, and caches the response under `search/`.
+Repeating a window uses that cache. The next export merges any new IDs
+after the parent lookups. A sample with `ended false` leaves pagination
+open. Even a terminated search cannot establish historical completeness.
 
 ## Offline export and media
 

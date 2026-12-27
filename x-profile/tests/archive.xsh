@@ -73,3 +73,21 @@ test parent_lookup_excludes_other_conversation_entries {
   assert profile.focal(body, "12")? == null
   assert profile.focal(body, "13") is Err(_)
 }
+
+test search_checks_identity_query_and_termination {
+  let url = "https://x.com/i/api/graphql/fixture/SearchTimeline?variables=%7B%22rawQuery%22%3A%22q%22%2C%22product%22%3A%22Latest%22%7D"
+  let body = json.decode("""{"data":{"search_by_raw_query":{"search_timeline":{"timeline":{"instructions":[
+    {"type":"TimelineAddEntries","entries":[
+      {"content":{"entryType":"TimelineTimelineItem","itemContent":{"itemType":"TimelineTweet","tweet_results":{"result":{"rest_id":"11","legacy":{"user_id_str":"14961859"}}}}}},
+      {"content":{"entryType":"TimelineTimelineItem","itemContent":{"itemType":"TimelineTweet","tweet_results":{"result":{"rest_id":"12","legacy":{"user_id_str":"1"}}}}}}
+    ]}
+  ]}}}}}""")?
+  let sample = profile.sample(url, "q", body)?
+  assert !sample.ended and sample.matches.len() == 1 and "11" in sample.matches
+  assert profile.sample(url, "another", body) is Err(_)
+  assert profile.sample(url.replace("Latest", with: "Top"), "q", body) is Err(_)
+  assert profile.sample(url.replace("x.com", with: "x.com.invalid"), "q", body) is Err(_)
+  assert profile.sample(url, "q", json.decode("""{"errors":[{}]}""")?) is Err(_)
+  let empty = json.decode("""{"data":{"search_by_raw_query":{"search_timeline":{"timeline":{"instructions":[]}}}}}""")?
+  assert profile.sample(url, "q", empty) is Err(_)
+}

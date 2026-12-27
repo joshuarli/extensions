@@ -26,17 +26,25 @@ tempdir dir {
   (parents / "102.json").write("null")
   let enriched = run.text $runtime x-profile/export.xsh -- $dir
   exit 1 unless enriched.trim().lines().len() == 2
+  let search = dir / "search"
+  search.mkdir()
+  let url = "https://x.com/i/api/graphql/test/SearchTimeline?variables=%7B%22rawQuery%22%3A%22from%3AGeoffreyHuntley%20since%3A2022-03-09%20until%3A2022-03-10%22%2C%22product%22%3A%22Latest%22%7D"
+  let instructions = json.get(json.decode(body.replace("100", with: "103"))?, ["data","user","result","timeline","timeline","instructions"])?
+  let result = json.encode({data: {search_by_raw_query: {search_timeline: {timeline: {instructions}}}}})?
+  (search / "2022-03-09_2022-03-10.json").write(json.encode({url, body: result})?)
+  let recovered = run.text $runtime x-profile/export.xsh -- $dir
+  assert recovered.trim().lines().len() == 3 and "103" in recovered
   let post = assets.decode(json.decode(raw)?)?
   exit 1 unless post.id == "100" and post.files.len() == 1
   (dir / "posts.ndjson").write(raw)
-  let driver = dir / "agent-browser"
+  let driver = dir / "observe"
   driver.write(f"#!{runtime}\n" + p"x-profile/fixtures/browser.xsh".read_text()?, mode: 0o700)
   env ({PATH: dir.display()}) {
-    run $runtime x-profile/download.xsh -- $dir offline TweetDetail 1
+    run $runtime x-profile/download.xsh -- $dir $driver offline TweetDetail 1
     exit 1 unless (parents / "99.json").exists()? and !(parents / "98.json").exists()?
-    run $runtime x-profile/download.xsh -- $dir offline TweetDetail 5
+    run $runtime x-profile/download.xsh -- $dir $driver offline TweetDetail 5
     exit 1 unless (parents / "98.json").exists()? and !(parents / "97.json").exists()?
-    let refused = run.capture --text $runtime x-profile/download.xsh -- $dir offline TweetDetail 5
+    let refused = run.capture --text $runtime x-profile/download.xsh -- $dir $driver offline TweetDetail 5
     exit 1 if refused.status.ok or "HTTP 429" not in refused.stderr or (parents / "97.json").exists()?
   }
   let pending = run.status $runtime x-profile/media.xsh -- $dir 0

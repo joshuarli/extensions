@@ -1,44 +1,7 @@
 use profile
+use browser
 
-error BrowserError = Unavailable | Http(message: Str, status: Int) | Quota | InvalidParent
-
-enum Position { After(Str), Parent(Str) }
-
-type Request = {url: Str, headers: Map[Str], status: Int?}
-type Reply = {status: Int, remaining: Str?, reset: Str?, body: Str}
-
-proc fetch(dir: Path, session: Str, request: Request, position: Position) -> Result[Reply] {
-  let h = request.headers
-  var variables: Map[Str] = {}
-  match position {
-    After(cursor) => { if cursor != "" { variables["cursor"] = cursor } }
-    Parent(id) => variables["focalTweetId"] = id
-  }
-  let input = json.encode({
-    url: request.url, variables,
-    headers: {
-      authorization: h["authorization"],
-      "x-csrf-token": h["x-csrf-token"],
-      "x-twitter-active-user": "yes",
-      "x-twitter-auth-type": "OAuth2Session"
-    }
-  })?
-  let script = """
-    (async ({url,variables,headers}) => {
-      const u = new URL(url)
-      if (location.origin !== "https://x.com" || u.origin !== location.origin) throw Error("wrong origin")
-      const vars = JSON.parse(u.searchParams.get("variables"))
-      Object.assign(vars,variables)
-      u.searchParams.set("variables",JSON.stringify(vars))
-      const res = await fetch(u,{headers,mode:"same-origin",redirect:"error",signal:AbortSignal.timeout(30000)})
-      return {status:res.status,reset:res.headers.get("x-rate-limit-reset"),remaining:res.headers.get("x-rate-limit-remaining"),body:await res.text()}
-    })("""
-  let command = process.command_argv("agent-browser", ["agent-browser", "--session", session, "eval", "--stdin", "--json"], stdin: bytes.from_text(script + input + ")"), timeout: 40s)
-  let browser = fs.lock(dir / "browser.lock")?
-  let response = process.capture(command)?
-  return Err(BrowserError.Unavailable("browser request failed")) unless response.status.ok
-  Ok(json.get(json.decode(response.stdout.utf8()?)?, ["data","result"])?.require(Reply)?)
-}
+error BrowserError = Http(message: Str, status: Int) | Quota | InvalidParent
 
 pure parent_id(post: Any) -> Result[Str?] {
   return Ok(null) unless json.get(post, ["legacy","in_reply_to_user_id_str"], "") == profile.USER
@@ -60,7 +23,7 @@ pure parent_ids(post: Any) -> Result[List[Str]] {
   Ok(ids)
 }
 
-proc parents(dir: Path, session: Str, request: Request, limit: Int) -> Result[Unit] {
+proc parents(dir: Path, tab: ProcessHandle, limit: Int) -> Result[Unit] {
   let folder = dir / "parents"
   folder.mkdir()
   var known: Map[Bool] = {}
@@ -71,8 +34,8 @@ proc parents(dir: Path, session: Str, request: Request, limit: Int) -> Result[Un
     continue if parent == null
     for id in parent_ids(parent)? { references[id] = true }
   }
-  for tab in profile.FEEDS {
-    let feed = profile.operation(tab)
+  for feed_kind in profile.FEEDS {
+    let feed = profile.operation(feed_kind)
     let head = json.read(dir / f"{feed}.json")?.require(profile.Head)?
     for index in range(head.page) {
       let body = json.read(dir / f"{feed}-{index + 1}.json")?
@@ -95,7 +58,7 @@ proc parents(dir: Path, session: Str, request: Request, limit: Int) -> Result[Un
     let dest = folder / f"{key}.json"
     continue if key in known or dest.exists()?
     break when attempted >= limit
-    let reply = retry [15s, 60s] on (is Timeout | BrowserError.Unavailable) { fetch(dir, session, request, Parent(key))? }?
+    let reply = browser.fetch(tab, "TweetDetail", {focalTweetId: key})?
     return Err(BrowserError.Http(f"HTTP {reply.status}", status: reply.status)) unless reply.status == 200
     attempted += 1
     let post = profile.focal(json.decode(reply.body)?, key)?
@@ -117,14 +80,14 @@ proc parents(dir: Path, session: Str, request: Request, limit: Int) -> Result[Un
   Ok(())
 }
 
-proc collect(dir: Path, session: Str, operation: Str, request: Request, pages: Int) -> Result[Unit] {
+proc collect(dir: Path, tab: ProcessHandle, operation: Str, pages: Int) -> Result[Unit] {
   let checkpoint = dir / f"{operation}.json"
   var head = if checkpoint.exists()? { json.read(checkpoint)?.require(profile.Head)? } else { profile.Head(page: 0, cursor: "", ended: false) }
   var cursors: Map[Bool] = {}
   for index in range(pages) {
     break when head.ended
     cursors[head.cursor] = true
-    let reply = retry [15s, 60s] on (is Timeout | BrowserError.Unavailable) { fetch(dir, session, request, After(head.cursor))? }?
+    let reply = browser.fetch(tab, operation, if head.cursor == "" { {} } else { {cursor: head.cursor} })?
     return Err(BrowserError.Http(f"HTTP {reply.status}", status: reply.status)) unless reply.status == 200
     let next = profile.advance(head, json.decode(reply.body)?)?
     fail "pagination cycle" if !next.ended and next.cursor in cursors
@@ -152,26 +115,25 @@ proc collect(dir: Path, session: Str, operation: Str, request: Request, pages: I
   Ok(())
 }
 
-cli main(dir: Path, session: Str, operation: Str, pages: Int) {
+cli main(dir: Path, driver: Str, control: Str, operation: Str, pages: Int) {
   guard let kind = operation.require(profile.Feed) else { exit 2 }
   exit 2 unless pages > 0
   let lock = fs.lock(dir / f"{operation}.lock", nonblocking: true)?
-  let raw = run.text agent-browser --session $session network requests --filter $operation --json
-  let requests = json.get(json.decode(raw)?, ["data","requests"])?.require(List[Request])?
-  for request in requests {
-    let url = request.url
-    continue unless request.status == 200 and f"/{operation}?variables=" in url
-    continue unless rx"^https://x\.com/i/api/graphql/[A-Za-z0-9_-]+/(User(Originals|Replies|Reposts)Timeline|TweetDetail)\?variables=".matches(url)
-    continue unless "authorization" in request.headers and "x-csrf-token" in request.headers
-    let variables = json.decode(url.split("?variables=")[1].split("&")[0].percent_decode()?)?
-    if kind == .Detail {
-      parents(dir, session, request, pages)?
-      exit 0
-    }
-    continue unless json.get(variables, ["userId"], "") == profile.USER and json.get(variables, ["cursor"], "") == ""
-    collect(dir, session, operation, request, pages)?
-    exit 0
+  let checkpoint = dir / f"{operation}.json"
+  if kind != .Detail and checkpoint.exists()? and json.read(checkpoint)?.require(profile.Head)?.ended { exit 0 }
+  let path = match kind {
+    profile.Originals => "GeoffreyHuntley"
+    profile.Replies => "GeoffreyHuntley/with_replies"
+    profile.Reposts => "GeoffreyHuntley/reposts"
+    profile.Detail => "GeoffreyHuntley/status/1890689341917155474"
   }
-  eprint "Visit the target tab in this browser session first"
-  exit 1
+  let tab = browser.open(driver, control, path, operation)?
+  let result = if kind == .Detail {
+    parents(dir, tab, pages)
+  } else {
+    collect(dir, tab, operation, pages)
+  }
+  let status = wait tab?
+  result?
+  exit 1 unless status.ok
 }

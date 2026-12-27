@@ -42,5 +42,19 @@ cli main(dir: Path) {
     }
     eprint f"{seen.len() - before} additional parents, {unavailable} unavailable"
   }
+  let search = dir / "search"
+  if search.exists()? {
+    let before = seen.len()
+    for entry in fs.children(search)? |> sort-by .name {
+      continue unless entry.kind == "file" and rx"^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}-[0-9]{2}-[0-9]{2}\.json$".matches(entry.name)
+      let sample = profile.window(entry.path.read_text()?, entry.name[..10], entry.name[11..21])?
+      for {key, value} in sample.matches {
+        continue if key in seen
+        seen[key] = true
+        print (json.encode(value)?)
+      }
+    }
+    eprint f"{seen.len() - before} additional search posts"
+  }
   eprint f"{seen.len()} unique posts"
 }
