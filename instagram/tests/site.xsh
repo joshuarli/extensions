@@ -144,8 +144,7 @@ test build_site_matches_typescript_byte_for_byte { |ctx|
   assert "href=\"@alice/alice.html\"" in (xsh_root / "index.html").read_text()?
   let page = (xsh_root / "@alice/alice.html").read_text()?
   assert "<img src=\"media/img1.jpg\" alt=\"img1\" loading=\"lazy\">" in page
-  let lazy = "pre" + "load=\"metadata\""
-  assert f"<video src=\"media/car1_2.mp4\" controls {lazy} aria-label=\"car1\"></video>" in page
+  assert "<video src=\"media/car1_2.mp4\" controls preload=\"metadata\" aria-label=\"car1\"></video>" in page
 }
 
 test build_migrates_legacy_images_once_and_reports_conflicts { |ctx|

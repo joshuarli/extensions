@@ -1,6 +1,5 @@
 use archive_db
 use browser
-use control
 use fsutil
 use layout
 use model
@@ -924,20 +923,15 @@ test capture_profile_query_in_real_chromium_through_shadowdriver { |ctx|
     let active = wait_for_file(profile / "DevToolsActivePort")?
     let cdp_port = active.split("\n")[0].trim()
     let cdp_url = f"http://127.0.0.1:{cdp_port}"
-    let inner: Result[Unit, Error] = env ({INSTAGRAM_ARCHIVE_ORIGIN: origin}) {
-      let run_ = control.start(100)?
-      let tab = browser.open_tab(run_, cdp_url)?
-      defer { let _ = browser.close(tab) }
-      let session = browser.open_profile(tab, "alice", "profile", run_)?
-      assert session.doc_id == "111" and session.friendly == "PolarisProfilePostsQuery"
-      let page = browser.profile_page(tab, session, null, run_)?
-      assert page.posts.len() == 1
-      let node = model.object(page.posts[0])
-      assert model.as_text(json.get(node, ["code"], null)) == "loop1"
-      assert !page.has_next and page.cursor == null
-      Ok(())
+    let out = dir / "archive"
+    let ran = env ({INSTAGRAM_ARCHIVE_ORIGIN: origin}) {
+      support.run_main(ctx, ["scan", "@alice", "--cdp-url", cdp_url, "--out", out.display()])?
     }
-    inner?
+    assert ran.code == 0, ran.err
+    let db = sqlite.open(out / "archive.db")?
+    let saved = db.query("SELECT shortcode FROM membership")?.rows
+    let _ = db.close()
+    assert saved.len() == 1 and saved[0][0].require(Str)? == "loop1"
     let logs = log_file.read_lines()?
     assert logs.len() >= 2, json.encode(logs)?
     let first_log = model.object(json.decode(logs[0])?)

@@ -18,8 +18,7 @@ pure media_element(post: model.Post, path: Str, media_url: Str) -> Str {
   let source = fsutil.escape_html(media_url + "/" + fsutil.encode_uri_component(path))
   let post_type = model.as_text(json.get(post, ["postType"], null)) ?? ""
   if post_type == "video" or path.ends_with(".mp4") {
-    let lazy = "pre" + "load=\"metadata\""
-    return f"<video src=\"{source}\" controls {lazy} aria-label=\"{name}\"></video>"
+    return f"<video src=\"{source}\" controls preload=\"metadata\" aria-label=\"{name}\"></video>"
   }
   f"<img src=\"{source}\" alt=\"{name}\" loading=\"lazy\">"
 }

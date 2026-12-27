@@ -14,13 +14,10 @@ export type ProfileSession = {username: Str, kind: Str, doc_id: Str, variables: 
 ## One decoded feed page.
 export type Page = {posts: List[Any], cursor: Str?, has_next: Bool}
 
-type QueryAttempt = {doc_id: Str, variables: Map[Any], friendly: Str}
-type RequestPlan = {kind: Str, url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool, doc_id: Str, variables: Map[Any], friendly: Str}
-
 const LINE = 40 * 1024 * 1024
 const MAX_RETRIES = 3
 const RETRY_BASE_MS = 500
-const GRAPHQL_CAPTURE_PATHS = ["/api/graphql"]
+const GRAPHQL_PATH = "/api/graphql"
 const PROFILE_QUERY_NAME = "PolarisProfilePostsQuery"
 const TAGGED_QUERY_NAME = "PolarisProfileTaggedTabContentQuery"
 const PROFILE_CONNECTION_KEY = "xdt_api__v1__feed__user_timeline_graphql_connection"
@@ -252,13 +249,16 @@ proc navigate(tab: Tab, url: Str, paths: List[Str], headers: List[Str], limit_ms
   value
 }
 
-proc captured_response(tab: Tab, path: Str, headers: List[Str], limit_ms: Int) -> Result[Any, Error] {
-  let reply = exchange(tab.run_, tab.handle, {op: "response", path: path, headers: headers, request_body: true}, limit_ms)?
-  if !(json.get(reply, ["ok"], false) == true) {
-    if json.get(reply, ["timed_out"], false) == true { return null }
-    return Err(failures.Failure.Transport(message: model.as_text(json.get(reply, ["error"], null)) ?? "The browser response wait failed.", operation: "session"))
+# The form a page posted with its next answered request, or null when none was
+# answered in time or the answer broke off.
+proc posted_form(tab: Tab, path: Str, limit_ms: Int) -> Result[Map[Str]?, Error] {
+  let reply = exchange(tab.run_, tab.handle, {op: "response", path: path, request_body: true}, limit_ms)?
+  let body = model.as_text(json.get(reply, ["value", "request_body"], null))
+  if body == null { return null }
+  match decode_form(body ?? "") {
+    Ok(form) => form
+    Err(_) => null
   }
-  json.get(reply, ["value"], null)
 }
 
 pure page_url_path(url: Str) -> Str {
@@ -427,13 +427,14 @@ proc outcome_map(value: Any, operation: Str) -> Result[Map[Any], Error] {
   found?
 }
 
-proc page_fetch(tab: Tab, url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool, operation: Str) -> Result[Map[Any], Error] {
-  var header_map: Map[Any] = {}
-  for name in headers.keys() { header_map[name] = headers[name] }
-  let request: Map[Any] = {url: url, method: method, headers: header_map, body: body, auth: auth}
-  let script = FETCH_SCRIPT.replace("__REQUEST__", with: json.encode(request)?)
-  let value = evaluate(tab, script, 60000)?
-  outcome_map(value, operation)
+proc fetch_script(url: Str, headers: Map[Str], auth: Bool) -> Result[Str, Error] {
+  let request: Map[Any] = {url: url, method: "GET", headers: headers, body: null, auth: auth}
+  FETCH_SCRIPT.replace("__REQUEST__", with: json.encode(request)?)
+}
+
+proc query_script(doc_id: Str, variables: Map[Any], friendly: Str) -> Result[Str, Error] {
+  let input: Map[Any] = {docId: doc_id, variables: variables, friendly: friendly}
+  QUERY_SCRIPT.replace("__INPUT__", with: json.encode(input)?)
 }
 
 pure pow2(attempt: Int) -> Int {
@@ -491,30 +492,12 @@ export proc retry_after_seconds(value: Str?) -> Result[Float, Error] {
   if delta > 0.0 { delta } else { 0.0 }
 }
 
-pure fetch_plan(url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool) -> RequestPlan {
-  let empty_vars: Map[Any] = {}
-  let plan: RequestPlan = {kind: "fetch", url: url, method: method, headers: headers, body: body, auth: auth, doc_id: "", variables: empty_vars, friendly: ""}
-  plan
-}
-
-pure query_plan(query: QueryAttempt) -> RequestPlan {
-  let headers: Map[Str] = {}
-  let plan: RequestPlan = {kind: "query", url: "", method: "POST", headers: headers, body: null, auth: false, doc_id: query.doc_id, variables: query.variables, friendly: query.friendly}
-  plan
-}
-
-proc plan_attempt(tab: Tab, plan: RequestPlan, operation: Str) -> Result[Map[Any], Error] {
-  if plan.kind == "query" {
-    return query_script(tab, plan.doc_id, plan.variables, plan.friendly, operation)
-  }
-  page_fetch(tab, plan.url, plan.method, plan.headers, plan.body, plan.auth, operation)
-}
-
-proc request_policy(tab: Tab, plan: RequestPlan, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
+# Run a page script that makes one request, repeating it while the failure can pass.
+proc request_policy(tab: Tab, script: Str, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
   var attempt = 0
   while true {
     control.check(run_)?
-    let outcome = match try { plan_attempt(tab, plan, operation)? } {
+    let outcome = match try { outcome_map(evaluate(tab, script, 60000)?, operation)? } {
       Ok(found) => found
       Err(e) => {
         if e is failures.Failure.Stopped {..} { return Err(e) }
@@ -576,13 +559,6 @@ proc json_outcome(outcome: Map[Any], operation: Str) -> Result[Map[Any], Error] 
     return Err(failures.Failure.Shape(message: f"Instagram {operation} returned a non-object response.", operation: operation))
   }
   map?
-}
-
-proc query_script(tab: Tab, doc_id: Str, variables: Map[Any], friendly: Str, operation: Str) -> Result[Map[Any], Error] {
-  let input: Map[Any] = {docId: doc_id, variables: variables, friendly: friendly}
-  let script = QUERY_SCRIPT.replace("__INPUT__", with: json.encode(input)?)
-  let value = evaluate(tab, script, 60000)?
-  outcome_map(value, operation)
 }
 
 pure error_message(value: Any) -> Str {
@@ -725,84 +701,46 @@ pure decode_form(body: Str) -> Result[Map[Str], Error] {
   out
 }
 
-proc parse_captured_query(body: Str, username: Str, kind: Str, friendly: Str, connection_key: Str, operation: Str) -> Result[ProfileSession, Error] {
-  let form = match try { decode_form(body) } {
-    Ok(found) => found
-    Err(_) => {
-      return Err(failures.Failure.Unrecognized(message: "Query body was not form encoded.", operation: "profile.posts"))
-    }
-  }
+proc captured_session(form: Map[Str], username: Str, kind: Str, friendly: Str, connection_key: Str, operation: Str) -> Result[ProfileSession, Error] {
   let doc_id = form.get("doc_id") ?? ""
   let raw_variables = form.get("variables") ?? ""
   if doc_id == "" or raw_variables == "" {
-    return Err(failures.Failure.Unrecognized(message: "Query was missing doc_id or variables.", operation: "profile.posts"))
+    return Err(failures.Failure.Unrecognized(message: "Query was missing doc_id or variables.", operation: operation))
   }
   let decoded = json.decode(raw_variables)
   if decoded is Err(_) {
-    return Err(failures.Failure.Unrecognized(message: "Query variables were not JSON.", operation: "profile.posts"))
+    return Err(failures.Failure.Unrecognized(message: "Query variables were not JSON.", operation: operation))
   }
-  let vars_result = (decoded ?? null).require(Map[Any])
-  if vars_result is Err(_) {
-    return Err(failures.Failure.Unrecognized(message: "Query variables were not an object.", operation: "profile.posts"))
+  let variables = (decoded ?? null).require(Map[Any])
+  if variables is Err(_) {
+    return Err(failures.Failure.Unrecognized(message: "Query variables were not an object.", operation: operation))
   }
-  var vars: Map[Any] = {...vars_result?}
-  vars = vars.remove("after")
-  vars = vars.remove("before")
-  let session: ProfileSession = {username: username, kind: kind, doc_id: doc_id, variables: vars, friendly: friendly, connection_key: connection_key, operation: operation}
+  let session: ProfileSession = {username: username, kind: kind, doc_id: doc_id, variables: variables?.remove("after").remove("before"), friendly: friendly, connection_key: connection_key, operation: operation}
   session
 }
 
-proc capture_page_text(tab: Tab) -> Result[Str, Error] {
-  match try { page_text(tab) } {
-    Ok(text) => text
-    Err(_) => ""
-  }
-}
-
-pure capture_read_ms(pace: Int) -> Int {
-  if pace <= 0 { return 50 }
-  let scaled = 250 * pace / 100
-  if scaled < 50 { 50 } else { scaled }
-}
-
-## Capture the profile or tagged page query document id and variables from page traffic.
+## Open a profile or its tagged tab and take the query that the page itself sends.
 export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) -> Result[ProfileSession, Error] {
   let friendly = if kind == "tagged" { TAGGED_QUERY_NAME } else { PROFILE_QUERY_NAME }
   let operation = if kind == "tagged" { "profile.tagged" } else { "profile.posts" }
   let connection_key = if kind == "tagged" { TAGGED_CONNECTION_KEY } else { PROFILE_CONNECTION_KEY }
   let encoded = fsutil.encode_uri_component(username)
   let url = origin_base() + "/" + encoded + "/" + (if kind == "tagged" { "tagged/" } else { "" })
-  let _ = navigate(tab, url, GRAPHQL_CAPTURE_PATHS, [], 40000)?
+  let landed = navigate(tab, url, [GRAPHQL_PATH], [], 40000)?
   let deadline = time.now() + 20000 * run_.pace / 100
   while true {
     control.check(run_)?
-    let response = captured_response(tab, "/api/graphql", [], capture_read_ms(run_.pace))?
-    if response != null {
-      let entry = model.object(response)
-      let body = model.as_text(json.get(entry, ["request_body"], null))
-      if body != null {
-        let parsed = decode_form(body ?? "")
-        if parsed is Ok(_) {
-          let form = parsed?
-          if (form.get("fb_api_req_friendly_name") ?? "") == friendly {
-            return parse_captured_query(body ?? "", username, kind, friendly, connection_key, operation)
-          }
-        }
+    if let form = posted_form(tab, GRAPHQL_PATH, 250)? {
+      if (form.get("fb_api_req_friendly_name") ?? "") == friendly {
+        return captured_session(form, username, kind, friendly, connection_key, operation)
       }
-      let text = capture_page_text(tab)?
-      let _ = classify_page(url, text, operation)?
-      if run_.pace > 0 and time.now() >= deadline {
-        return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
-      }
-      continue
     }
-    let text = capture_page_text(tab)?
-    let _ = classify_page(url, text, operation)?
+    let text = match page_text(tab) { Ok(found) => found, Err(_) => "" }
+    let _ = classify_page(landed, text, operation)?
     if time.now() >= deadline {
       return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
     }
   }
-  Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
 }
 
 ## Read one profile or tagged feed page.
@@ -814,8 +752,7 @@ export proc profile_page(tab: Tab, session: ProfileSession, cursor: Str?, run_: 
   vars = vars.remove("after")
   vars = vars.remove("before")
   if cursor != null { vars["after"] = cursor }
-  let query: QueryAttempt = {doc_id: session.doc_id, variables: vars, friendly: session.friendly}
-  let outcome = request_policy(tab, query_plan(query), session.operation, run_)?
+  let outcome = request_policy(tab, query_script(session.doc_id, vars, session.friendly)?, session.operation, run_)?
   connection_page(outcome, session.operation, session.connection_key)
 }
 
@@ -941,7 +878,7 @@ export proc following_page(tab: Tab, account_id: Str, cursor: Str?, run_: contro
     "X-IG-WWW-Claim": "0",
     "X-Requested-With": "XMLHttpRequest",
   }
-  let outcome = request_policy(tab, fetch_plan(following_url(account_id, cursor), "GET", headers, null, true), "following", run_)?
+  let outcome = request_policy(tab, fetch_script(following_url(account_id, cursor), headers, true)?, "following", run_)?
   control.check(run_)?
   let payload = json_outcome(outcome, "following")?
   let users = if json.get(payload, ["users"], null).require(List[Any]) is Ok(_) { model.array(json.get(payload, ["users"], null)) } else { [] }
@@ -974,8 +911,7 @@ export proc list_following(tab: Tab, account_id: Str, run_: control.Run) -> Resu
 ## Resolve a username to its numeric user id through web_profile_info.
 export proc profile_info(tab: Tab, username: Str, run_: control.Run) -> Result[Str, Error] {
   let url = origin_base() + "/api/v1/users/web_profile_info/?username=" + fsutil.encode_uri_component(username)
-  let empty_headers: Map[Str] = {}
-  let outcome = request_policy(tab, fetch_plan(url, "GET", empty_headers, null, true), "profile.info", run_)?
+  let outcome = request_policy(tab, fetch_script(url, {}, true)?, "profile.info", run_)?
   let payload = json_outcome(outcome, "profile.info")?
   let data = model.object(json.get(payload, ["data"], null))
   let user = model.object(json.get(data, ["user"], null))
@@ -990,8 +926,7 @@ export proc profile_info(tab: Tab, username: Str, run_: control.Run) -> Result[S
 ## Read media info, preserving only failures that park the job.
 export proc media_info(tab: Tab, media_id: Str, run_: control.Run) -> Result[Map[Any], Error] {
   let url = origin_base() + "/api/v1/media/" + fsutil.encode_uri_component(media_id) + "/info/"
-  let empty_headers: Map[Str] = {}
-  let outcome = request_policy(tab, fetch_plan(url, "GET", empty_headers, null, false), "media.info", run_)?
+  let outcome = request_policy(tab, fetch_script(url, {}, false)?, "media.info", run_)?
   control.check(run_)?
   json_outcome(outcome, "media.info")
 }
