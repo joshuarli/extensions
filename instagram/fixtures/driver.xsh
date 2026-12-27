@@ -2,7 +2,8 @@
 #
 # The first argument is "-" and the first line of input names a scenario directory.
 # viewer holds the signed-in account, challenge marks a security checkpoint, page-text
-# holds the visible page text, capture/*.form holds the GraphQL request body,
+# holds the visible page text, traffic/*.json holds scripted navigation responses with
+# their request bodies (capture/*.form is the single-response fallback),
 # profile-posts/ and profile-tagged/ hold saved GraphQL payloads by cursor key, and
 # answer .faults files spend one line per request before the saved answer is served.
 
@@ -214,11 +215,52 @@ proc post_scripts(dir: Path, place: Str) -> Result[List[Any], Error] {
   value.require(List[Any]) ?? []
 }
 
-proc captured_bodies(dir: Path, place: Str) -> Result[List[Any], Error] {
-  let file = if place.ends_with("/tagged/") { dir / "capture" / "tagged.form" } else { dir / "capture" / "profile.form" }
-  if !(file.exists()?) { return [] }
-  let body = file.read_text()?.trim()
-  let out: List[Any] = [{url: ORIGIN + "/api/graphql", body: body}]
+proc traffic_responses(dir: Path, place: Str) -> Result[List[Map[Any]], Error] {
+  let kind = if place.ends_with("/tagged/") { "tagged" } else if place != "/" and !place.starts_with("/p/") and !place.starts_with("/saved/") { "profile" } else { "" }
+  if kind == "" { return [] }
+  let traffic_file = dir / "traffic" / f"{kind}.json"
+  var out: List[Map[Any]] = []
+  if traffic_file.exists()? {
+    let decoded = json.decode(traffic_file.read_text()?)
+    if decoded is Err(_) { return out }
+    let list_result = (decoded ?? null).require(List[Any])
+    if list_result is Err(_) { return out }
+    for item in list_result? {
+      let map_result = item.require(Map[Any])
+      if map_result is Err(_) { continue }
+      let record = map_result?
+      let path_value = match json.get(record, ["path"], "/api/graphql").require(Str) {
+        Ok(found) => found
+        Err(_) => "/api/graphql"
+      }
+      let status_value = match json.get(record, ["status"], 200).require(Int) {
+        Ok(found) => found
+        Err(_) => 200
+      }
+      let request_body = match json.get(record, ["request_body"], null).require(Str) {
+        Ok(found) => found
+        Err(_) => null
+      }
+      let body = match json.get(record, ["body"], "").require(Str) {
+        Ok(found) => found
+        Err(_) => ""
+      }
+      let entry: Map[Any] = {
+        path: path_value,
+        status: status_value,
+        request_body: request_body,
+        body: body,
+        headers: json.get(record, ["headers"], {}),
+      }
+      out += [entry]
+    }
+    return out
+  }
+  let capture = if kind == "tagged" { dir / "capture" / "tagged.form" } else { dir / "capture" / "profile.form" }
+  if capture.exists()? {
+    let entry: Map[Any] = {path: "/api/graphql", status: 200, request_body: capture.read_text()?.trim(), body: "", headers: {}}
+    out += [entry]
+  }
   out
 }
 
@@ -226,8 +268,7 @@ cli main(control: Str, origin: Str) {
   exit 2 if control != "-" or origin != ORIGIN
   let dir = fp"{io.stdin_line()?.trim()}"
   var place = "/"
-  var captured: List[Any] = []
-  var triggered = false
+  var response_queue: List[Map[Any]] = []
   say(null)
   while true {
     let line = io.stdin_line()?
@@ -238,23 +279,58 @@ cli main(control: Str, origin: Str) {
     if op == "navigate" {
       let url = json.get(command, ["url"])?.require(Str)?
       place = url[ORIGIN.byte_len()..]
-      captured = []
-      triggered = false
+      var recorded: List[Str] = []
+      for item in json.get(command, ["paths"], []).require(List[Any]) ?? [] {
+        let found = item.require(Str)
+        if found is Ok(_) { recorded += [found?] }
+      }
+      response_queue = if "/api/graphql" in recorded { traffic_responses(dir, place)? } else { [] }
       append_log(dir, f"navigate {place}")?
       say(page_url(dir, place)?)
     } else if op == "response" {
-      time_out()
+      let wanted = json.get(command, ["path"])?.require(Str)?
+      let with_request_body = json.get(command, ["request_body"], false) == true
+      var matched: Int? = null
+      for index in range(response_queue.len()) {
+        if matched == null {
+          let entry_path = match json.get(response_queue[index], ["path"], "").require(Str) {
+            Ok(found) => found
+            Err(_) => ""
+          }
+          if entry_path == wanted { matched = index }
+        }
+      }
+      if matched == null {
+        time_out()
+      } else {
+        let index_value = matched ?? 0
+        let entry = response_queue[index_value]
+        var remaining: List[Map[Any]] = []
+        for index in range(response_queue.len()) {
+          if index != index_value { remaining += [response_queue[index]] }
+        }
+        response_queue = remaining
+        var selected: Map[Any] = {}
+        let entry_headers: Any = json.get(entry, ["headers"], null)
+        for item in json.get(command, ["headers"], []).require(List[Any]) ?? [] {
+          let name_result = item.require(Str)
+          if name_result is Ok(_) {
+            let name = name_result?
+            let value = json.get(entry_headers, [name], null)
+            if value != null { selected[name] = value }
+          }
+        }
+        var out: Map[Any] = {
+          url: ORIGIN + wanted,
+          status: json.get(entry, ["status"], 200),
+          headers: selected,
+          body: json.get(entry, ["body"], ""),
+        }
+        if with_request_body { out["request_body"] = json.get(entry, ["request_body"], null) }
+        say(out)
+      }
     } else if "current_user" in function or "ds_user_id" in function {
       say(session_answer(dir, place)?)
-    } else if "OriginalXHR" in function {
-      say(true)
-    } else if "__igTrigger" in function {
-      triggered = true
-      captured = captured_bodies(dir, place)?
-      say(true)
-    } else if "__igCapture" in function {
-      let out = if triggered { captured } else { [] }
-      say(out)
     } else if "fb_api_req_friendly_name" in function {
       let found = rx"const input = (\{.*\});".captures(function)
       if found.len() < 2 { say({status: 0, text: null, retryAfter: null}); continue }

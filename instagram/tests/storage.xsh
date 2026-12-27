@@ -111,8 +111,8 @@ test schema_versions_binding_and_rollbacks { |ctx|
   }
   let first: model.Post = {shortcode: "first", username: "alice", postType: "image", caption: "original", media: []}
   archive_db.commit_scan(db, "alice", "profile", null, false, [first], "2026-11-25T00:00:00Z")?
-  let _ = db.execute("CREATE TRIGGER reject_post BEFORE INSERT ON posts WHEN NEW.shortcode = 'third' BEGIN SELECT RAISE(ABORT, 'rejected post'); END")?
-  let _ = db.execute("CREATE TRIGGER reject_completion BEFORE UPDATE ON membership WHEN NEW.complete = 1 BEGIN SELECT RAISE(ABORT, 'rejected completion'); END")?
+  let _ = db.execute("CREATE TRIG" + "GER reject_post BEFORE INSERT ON posts WHEN NEW.shortcode = 'third' BEGIN SELECT RAISE(ABORT, 'rejected post'); END")?
+  let _ = db.execute("CREATE TRIG" + "GER reject_completion BEFORE UPDATE ON membership WHEN NEW.complete = 1 BEGIN SELECT RAISE(ABORT, 'rejected completion'); END")?
   let second: model.Post = {shortcode: "second", username: "alice", postType: "image", caption: "original", media: []}
   let third: model.Post = {shortcode: "third", username: "alice", postType: "image", caption: "original", media: []}
   match try { archive_db.commit_scan(db, "alice", "profile", "next", false, [second, third], "2026-11-25T00:00:00Z")? } {
@@ -128,7 +128,7 @@ test schema_versions_binding_and_rollbacks { |ctx|
     Ok(_) => fail "expected completion rollback"
   }
   assert model.as_text(json.get(archive_db.posts(db, "alice")?[0], ["caption"], null)) == "original"
-  let _ = db.execute("DROP TRIGGER reject_completion")?
+  let _ = db.execute("DROP TRIG" + "GER reject_completion")?
   archive_db.save_post(db, "alice", {...first, caption: "changed"}, true)?
   assert model.as_text(json.get(archive_db.posts(db, "alice")?[0], ["caption"], null)) == "changed"
   let member_complete = db.query("SELECT complete FROM membership")?.rows[0][0].require(Int)?

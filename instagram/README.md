@@ -115,16 +115,26 @@ Keep an archive out of Git and do not publish it.
 
 - The CLI is XSH and attaches to a browser only through `shadowdriver-tab`'s
   `evaluate`, `navigate` and `response` operations over stdin. Profile and tagged
-  query capture uses an in-page fetch/XHR hook plus page tab switching instead of
-  Playwright request interception. Media bytes are fetched directly without
-  session cookies, as the reference does.
+  query capture records responses during navigation and reads their request
+  bodies with `response` + `request_body`; it does not patch page JavaScript or
+  click tabs. The port records `/api/graphql`, the only GraphQL path shown by the
+  repository's recipes and fixtures; TypeScript matches the friendly form field on
+  any POST path, so the port is narrower there. Media bytes are fetched directly
+  without session cookies, as the reference does.
+- Graph query responses share the request retry policy: 401/403 raise `auth`, 429
+  raises `rate_limit` using `Retry-After`, and status 0 or 5xx uses the same
+  bounded retry as other requests. In TypeScript an observed page-query outcome
+  bypasses that policy and can surface as a non-JSON shape failure; here those
+  responses park with `auth`/`rate_limit` (exit 3) where applicable.
 - `archive.db`, `job.json`, legacy imports and the rendered site keep the
   reference layouts and compatibility, including the strict SQLite schema and
   account binding. `build` and `info` need no browser.
 - Video muxing passes an explicit `mp4` muxer to `ffmpeg` for the staged
   `.mux.part` output, so the mux works when the temporary name has no extension.
-- The tests use a local replayed Shadowdriver driver and saved response fixtures;
-  live Instagram endpoints and a real Chromium extension are not exercised.
+- The tests use a local replayed Shadowdriver driver and saved response fixtures.
+  An optional real Chromium test drives the real `shadowdriver-tab` against a
+  loopback server when `SHADOWDRIVER_CHROMIUM_BINARY` is set; live Instagram
+  endpoints and a real Instagram session are not exercised.
 
 ## Code
 

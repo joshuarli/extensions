@@ -10,19 +10,27 @@ export type Tab = {run_: control.Run, handle: ProcessHandle}
 ## An admitted signed-in session and its tab.
 export type Client = {tab: Tab, account_id: Str}
 ## A captured profile or tagged query document id and base variables.
-export type ProfileSession = Map[Any]
+export type ProfileSession = {username: Str, kind: Str, doc_id: Str, variables: Map[Any], friendly: Str, connection_key: Str, operation: Str}
 ## One decoded feed page.
 export type Page = {posts: List[Any], cursor: Str?, has_next: Bool}
+
+type QueryAttempt = {doc_id: Str, variables: Map[Any], friendly: Str}
+type RequestPlan = {kind: Str, url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool, doc_id: Str, variables: Map[Any], friendly: Str}
 
 const LINE = 40 * 1024 * 1024
 const MAX_RETRIES = 3
 const RETRY_BASE_MS = 500
-const HOME = "https://www.instagram.com/"
-const GRAPHQL_PATH = "/api/graphql_capture_marker"
+const GRAPHQL_CAPTURE_PATHS = ["/api/graphql"]
 const PROFILE_QUERY_NAME = "PolarisProfilePostsQuery"
 const TAGGED_QUERY_NAME = "PolarisProfileTaggedTabContentQuery"
 const PROFILE_CONNECTION_KEY = "xdt_api__v1__feed__user_timeline_graphql_connection"
 const TAGGED_CONNECTION_KEY = "xdt_api__v1__usertags__user_id__feed_connection"
+
+## The Instagram origin, or the loopback origin used by tests.
+export proc origin_base() -> Str {
+  let origin = e"INSTAGRAM_ARCHIVE_ORIGIN" ?? "https://www.instagram.com"
+  if origin.ends_with("/") { origin[..origin.count_chars() - 1] } else { origin }
+}
 
 const SESSION_SCRIPT = r"""
 async () => {
@@ -63,85 +71,6 @@ async () => {
     url: location.href,
     text: document.body ? document.body.innerText : ""
   };
-}
-"""
-
-const HOOK_SCRIPT = r"""
-() => {
-  if (!window.__igCapture) {
-    window.__igCapture = [];
-    window.__igHookInstalled = true;
-    const originalFetch = window.fetch;
-    window.fetch = function(input, init) {
-      try {
-        const url = typeof input === "string" ? input : (input && input.url ? input.url : "");
-        const method = (init && init.method) || (input && input.method) || "GET";
-        if (String(url).includes("/api/graphql") && String(method).toUpperCase() === "POST") {
-          const body = init && typeof init.body === "string" ? init.body : "";
-          window.__igCapture.push({url: String(url), body: body, at: Date.now()});
-        }
-      } catch (error) {}
-      return originalFetch.apply(this, arguments);
-    };
-    const OriginalXHR = window.XMLHttpRequest;
-    if (OriginalXHR && OriginalXHR.prototype) {
-      const originalOpen = OriginalXHR.prototype.open;
-      const originalSend = OriginalXHR.prototype.send;
-      OriginalXHR.prototype.open = function(method, url) {
-        this.__igUrl = url;
-        this.__igMethod = method;
-        return originalOpen.apply(this, arguments);
-      };
-      OriginalXHR.prototype.send = function(body) {
-        try {
-          if (String(this.__igUrl || "").includes("/api/graphql") && String(this.__igMethod || "").toUpperCase() === "POST") {
-            window.__igCapture.push({url: String(this.__igUrl), body: typeof body === "string" ? body : "", at: Date.now()});
-          }
-        } catch (error) {}
-        return originalSend.apply(this, arguments);
-      };
-    }
-  }
-  return true;
-}
-"""
-
-const CHECK_CAPTURE_SCRIPT = r"""
-() => {
-  const __igCheck = true;
-  const list = window.__igCapture || [];
-  return list.map(item => ({url: item.url, body: item.body}));
-}
-"""
-
-const TRIGGER_SCRIPT = r"""
-async () => {
-  const __igTrigger = true;
-  const target = __TARGET__;
-  const base = __BASE__;
-  window.scrollTo(0, document.documentElement.scrollHeight);
-  const switchTab = (wanted) => {
-    const links = Array.from(document.querySelectorAll("a[href]"));
-    for (const link of links) {
-      const href = link.getAttribute("href") || "";
-      if (href === wanted || href.endsWith(wanted)) {
-        try { link.click(); return true; } catch (error) {}
-      }
-    }
-    return false;
-  };
-  if (target.endsWith("/tagged/")) {
-    switchTab(base);
-    await new Promise(done => setTimeout(done, 400));
-    switchTab(target);
-  } else {
-    switchTab(base.replace(/\/$/, "") + "/tagged/");
-    await new Promise(done => setTimeout(done, 400));
-    switchTab(target);
-  }
-  await new Promise(done => setTimeout(done, 500));
-  window.scrollTo(0, document.documentElement.scrollHeight);
-  return true;
 }
 """
 
@@ -324,7 +253,7 @@ proc navigate(tab: Tab, url: Str, paths: List[Str], headers: List[Str], limit_ms
 }
 
 proc captured_response(tab: Tab, path: Str, headers: List[Str], limit_ms: Int) -> Result[Any, Error] {
-  let reply = exchange(tab.run_, tab.handle, {op: "response", path: path, headers: headers}, limit_ms)?
+  let reply = exchange(tab.run_, tab.handle, {op: "response", path: path, headers: headers, request_body: true}, limit_ms)?
   if !(json.get(reply, ["ok"], false) == true) {
     if json.get(reply, ["timed_out"], false) == true { return null }
     return Err(failures.Failure.Transport(message: model.as_text(json.get(reply, ["error"], null)) ?? "The browser response wait failed.", operation: "session"))
@@ -421,7 +350,8 @@ export proc endpoint(backend: Str?, session: Str?, cdp_url: Str?) -> Result[Str,
   url
 }
 
-proc driver_path() -> Result[Path, Error] {
+## The shadowdriver-tab executable path.
+export proc driver() -> Result[Path, Error] {
   let named = e"INSTAGRAM_ARCHIVE_SHADOWDRIVER" ?? ""
   if named != "" { return fp"{named}" }
   guard let found = process.which("shadowdriver-tab") else {
@@ -430,10 +360,11 @@ proc driver_path() -> Result[Path, Error] {
   found
 }
 
-## Attach to a browser and open https://www.instagram.com/ in a hidden tab.
+## Attach to a browser and open the Instagram origin in a hidden tab.
 export proc open_tab(run_: control.Run, endpoint_url: Str) -> Result[Tab, Error] {
-  let driver = driver_path()?
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver.display(), "-", "https://www.instagram.com"]), 48h)?
+  let driver_bin = driver()?
+  let origin = origin_base()
+  let handle = process.spawn_duplex(process.command_argv(driver_bin, [driver_bin.display(), "-", origin]), 48h)?
   let _ = handle.write_stdin(bytes.from_text(endpoint_url + "\n"), timeout: 5s)?
   let deadline = time.now() + 30000
   while true {
@@ -452,7 +383,7 @@ export proc open_tab(run_: control.Run, endpoint_url: Str) -> Result[Tab, Error]
     }
   }
   let tab: Tab = {run_: run_, handle: handle}
-  let _ = navigate(tab, HOME, [], [], 40000)?
+  let _ = navigate(tab, origin_base() + "/", [], [], 40000)?
   tab
 }
 
@@ -560,11 +491,30 @@ export proc retry_after_seconds(value: Str?) -> Result[Float, Error] {
   if delta > 0.0 { delta } else { 0.0 }
 }
 
-proc request_policy(tab: Tab, url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
+pure fetch_plan(url: Str, method: Str, headers: Map[Str], body: Str?, auth: Bool) -> RequestPlan {
+  let empty_vars: Map[Any] = {}
+  let plan: RequestPlan = {kind: "fetch", url: url, method: method, headers: headers, body: body, auth: auth, doc_id: "", variables: empty_vars, friendly: ""}
+  plan
+}
+
+pure query_plan(query: QueryAttempt) -> RequestPlan {
+  let headers: Map[Str] = {}
+  let plan: RequestPlan = {kind: "query", url: "", method: "POST", headers: headers, body: null, auth: false, doc_id: query.doc_id, variables: query.variables, friendly: query.friendly}
+  plan
+}
+
+proc plan_attempt(tab: Tab, plan: RequestPlan, operation: Str) -> Result[Map[Any], Error] {
+  if plan.kind == "query" {
+    return query_script(tab, plan.doc_id, plan.variables, plan.friendly, operation)
+  }
+  page_fetch(tab, plan.url, plan.method, plan.headers, plan.body, plan.auth, operation)
+}
+
+proc request_policy(tab: Tab, plan: RequestPlan, operation: Str, run_: control.Run) -> Result[Map[Any], Error] {
   var attempt = 0
   while true {
     control.check(run_)?
-    let outcome = match try { page_fetch(tab, url, method, headers, body, auth, operation)? } {
+    let outcome = match try { plan_attempt(tab, plan, operation)? } {
       Ok(found) => found
       Err(e) => {
         if e is failures.Failure.Stopped {..} { return Err(e) }
@@ -775,42 +725,44 @@ pure decode_form(body: Str) -> Result[Map[Str], Error] {
   out
 }
 
-proc captured_query(tab: Tab, friendly: Str, operation: Str) -> Result[Any, Error] {
-  let value = evaluate(tab, CHECK_CAPTURE_SCRIPT, 10000)?
-  let list = model.array(value)
-  for item in list {
-    let entry = model.object(item)
-    let body = model.as_text(json.get(entry, ["body"], null)) ?? ""
-    if body == "" { continue }
-    let form = decode_form(body)?
-    if (form.get("fb_api_req_friendly_name") ?? "") != friendly { continue }
-    let doc_id = form.get("doc_id") ?? ""
-    let raw_variables = form.get("variables") ?? ""
-    if doc_id == "" or raw_variables == "" {
-      return Err(failures.Failure.Unrecognized(message: "Query was missing doc_id or variables.", operation: operation))
+proc parse_captured_query(body: Str, username: Str, kind: Str, friendly: Str, connection_key: Str, operation: Str) -> Result[ProfileSession, Error] {
+  let form = match try { decode_form(body) } {
+    Ok(found) => found
+    Err(_) => {
+      return Err(failures.Failure.Unrecognized(message: "Query body was not form encoded.", operation: "profile.posts"))
     }
-    let decoded = json.decode(raw_variables)
-    if decoded is Err(_) {
-      return Err(failures.Failure.Unrecognized(message: "Query variables were not JSON.", operation: operation))
-    }
-    let vars_result = (decoded ?? null).require(Map[Any])
-    if vars_result is Err(_) {
-      return Err(failures.Failure.Unrecognized(message: "Query variables were not an object.", operation: operation))
-    }
-    var vars: Map[Any] = {...vars_result?}
-    vars = vars.remove("after")
-    vars = vars.remove("before")
-    let out: Map[Any] = {doc_id: doc_id, variables: vars}
-    return out
   }
-  null
+  let doc_id = form.get("doc_id") ?? ""
+  let raw_variables = form.get("variables") ?? ""
+  if doc_id == "" or raw_variables == "" {
+    return Err(failures.Failure.Unrecognized(message: "Query was missing doc_id or variables.", operation: "profile.posts"))
+  }
+  let decoded = json.decode(raw_variables)
+  if decoded is Err(_) {
+    return Err(failures.Failure.Unrecognized(message: "Query variables were not JSON.", operation: "profile.posts"))
+  }
+  let vars_result = (decoded ?? null).require(Map[Any])
+  if vars_result is Err(_) {
+    return Err(failures.Failure.Unrecognized(message: "Query variables were not an object.", operation: "profile.posts"))
+  }
+  var vars: Map[Any] = {...vars_result?}
+  vars = vars.remove("after")
+  vars = vars.remove("before")
+  let session: ProfileSession = {username: username, kind: kind, doc_id: doc_id, variables: vars, friendly: friendly, connection_key: connection_key, operation: operation}
+  session
 }
 
-proc trigger_script(kind: Str, username: Str) -> Str {
-  let encoded = fsutil.encode_uri_component(username)
-  let target = if kind == "tagged" { "/" + encoded + "/tagged/" } else { "/" + encoded + "/" }
-  let base = "/" + encoded + "/"
-  TRIGGER_SCRIPT.replace("__TARGET__", with: fsutil.json_string(target)).replace("__BASE__", with: fsutil.json_string(base))
+proc capture_page_text(tab: Tab) -> Result[Str, Error] {
+  match try { page_text(tab) } {
+    Ok(text) => text
+    Err(_) => ""
+  }
+}
+
+pure capture_read_ms(pace: Int) -> Int {
+  if pace <= 0 { return 50 }
+  let scaled = 250 * pace / 100
+  if scaled < 50 { 50 } else { scaled }
 }
 
 ## Capture the profile or tagged page query document id and variables from page traffic.
@@ -819,95 +771,58 @@ export proc open_profile(tab: Tab, username: Str, kind: Str, run_: control.Run) 
   let operation = if kind == "tagged" { "profile.tagged" } else { "profile.posts" }
   let connection_key = if kind == "tagged" { TAGGED_CONNECTION_KEY } else { PROFILE_CONNECTION_KEY }
   let encoded = fsutil.encode_uri_component(username)
-  let url = "https://www.instagram.com/" + encoded + "/" + (if kind == "tagged" { "tagged/" } else { "" })
-  let _ = navigate(tab, url, ["/api/graphql"], [], 40000)?
-  let _ = evaluate(tab, HOOK_SCRIPT, 10000)?
-  let deadline = time.now() + 20000
-  var triggered = false
-  while time.now() < deadline {
+  let url = origin_base() + "/" + encoded + "/" + (if kind == "tagged" { "tagged/" } else { "" })
+  let _ = navigate(tab, url, GRAPHQL_CAPTURE_PATHS, [], 40000)?
+  let deadline = time.now() + 20000 * run_.pace / 100
+  while true {
     control.check(run_)?
-    let current_url = location_href(tab)?
-    let text = page_text(tab)?
-    let _ = classify_page(current_url, text, operation)?
-    let found = captured_query(tab, friendly, operation)?
-    if found != null {
-      let captured = model.object(found)
-      let doc_id = model.as_text(json.get(captured, ["doc_id"], null))
-      let variables = model.object(json.get(captured, ["variables"], null))
-      if doc_id != null {
-        let session: ProfileSession = {username: username, kind: kind, doc_id: doc_id, variables: variables, preload: null, friendly: friendly, connection_key: connection_key, operation: operation}
-        return session
+    let response = captured_response(tab, "/api/graphql", [], capture_read_ms(run_.pace))?
+    if response != null {
+      let entry = model.object(response)
+      let body = model.as_text(json.get(entry, ["request_body"], null))
+      if body != null {
+        let parsed = decode_form(body ?? "")
+        if parsed is Ok(_) {
+          let form = parsed?
+          if (form.get("fb_api_req_friendly_name") ?? "") == friendly {
+            return parse_captured_query(body ?? "", username, kind, friendly, connection_key, operation)
+          }
+        }
       }
+      let text = capture_page_text(tab)?
+      let _ = classify_page(url, text, operation)?
+      if run_.pace > 0 and time.now() >= deadline {
+        return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
+      }
+      continue
     }
-    if !triggered {
-      let _ = evaluate(tab, trigger_script(kind, username), 15000)?
-      triggered = true
+    let text = capture_page_text(tab)?
+    let _ = classify_page(url, text, operation)?
+    if time.now() >= deadline {
+      return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
     }
-    control.pause(run_, 250)?
   }
-  let current_url = location_href(tab)?
-  let text = page_text(tab)?
-  let _ = classify_page(current_url, text, operation)?
   Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
 }
 
 ## Read one profile or tagged feed page.
 export proc profile_page(tab: Tab, session: ProfileSession, cursor: Str?, run_: control.Run) -> Result[Page, Error] {
-  let operation = model.as_text(json.get(session, ["operation"], null)) ?? "profile.posts"
-  let friendly = model.as_text(json.get(session, ["friendly"], null)) ?? PROFILE_QUERY_NAME
-  let connection_key = model.as_text(json.get(session, ["connection_key"], null)) ?? PROFILE_CONNECTION_KEY
-  let kind = model.as_text(json.get(session, ["kind"], null)) ?? "profile"
-  let preload = json.get(session, ["preload"], null)
-  if preload != null and cursor == null {
-    return connection_page(model.object(preload), operation, connection_key)
-  }
-  let doc_id = model.as_text(json.get(session, ["doc_id"], null))
-  if doc_id == null {
-    return Err(failures.Failure.Unrecognized(message: f"The page did not issue {friendly}.", operation: operation))
-  }
-  let base = model.object(json.get(session, ["variables"], null))
-  var vars: Map[Any] = {...base}
-  if kind == "profile" {
-    vars["username"] = model.as_text(json.get(session, ["username"], null)) ?? ""
+  var vars: Map[Any] = {...session.variables}
+  if session.kind == "profile" {
+    vars["username"] = session.username
   }
   vars = vars.remove("after")
   vars = vars.remove("before")
   if cursor != null { vars["after"] = cursor }
-  let outcome = query_script(tab, doc_id ?? "", vars, friendly, operation)?
-  connection_page(outcome, operation, connection_key)
-}
-
-## Record the first page response body captured by navigation as a preload.
-export proc preload_page(tab: Tab, kind: Str) -> Result[Any, Error] {
-  let response = captured_response(tab, "/api/graphql", ["x-rate-limit-remaining"], 250)?
-  if response == null { return null }
-  let entry = model.object(response)
-  let status = match json.get(entry, ["status"], 0).require(Int) {
-    Ok(found) => found
-    Err(_) => 0
-  }
-  let body = model.as_text(json.get(entry, ["body"], null)) ?? ""
-  if status != 200 { return null }
-  let decoded = json.decode(body)
-  if decoded is Err(_) { return null }
-  let payload = model.object(decoded ?? null)
-  let wrapped = json.encode({status: 200, data: json.get(payload, ["data"], null), errors: model.array(json.get(payload, ["errors"], null)), errorSummary: json.get(payload, ["errorSummary"], null)})?
-  let outcome: Map[Any] = {status: 200, text: wrapped, retryAfter: null}
-  let connection_key = if kind == "tagged" { TAGGED_CONNECTION_KEY } else { PROFILE_CONNECTION_KEY }
-  let operation = if kind == "tagged" { "profile.tagged" } else { "profile.posts" }
-  match connection_page(outcome, operation, connection_key) {
-    Ok(page) => {
-      let map: Map[Any] = {posts: page.posts, cursor: page.cursor, has_next: page.has_next}
-      map
-    }
-    Err(_) => null
-  }
+  let query: QueryAttempt = {doc_id: session.doc_id, variables: vars, friendly: session.friendly}
+  let outcome = request_policy(tab, query_plan(query), session.operation, run_)?
+  connection_page(outcome, session.operation, session.connection_key)
 }
 
 ## Read saved post shortcodes by scrolling the Saved tab.
 export proc saved_shortcodes(tab: Tab, username: Str?, run_: control.Run) -> Result[List[Str], Error] {
   let path = if username == null { "/saved/all-posts/" } else { "/" + fsutil.encode_uri_component(username ?? "") + "/saved/all-posts/" }
-  let _ = navigate(tab, "https://www.instagram.com" + path, [], [], 45000)?
+  let _ = navigate(tab, origin_base() + path, [], [], 45000)?
   let anchor_deadline = time.now() + 10000 * run_.pace / 100
   while true {
     control.check(run_)?
@@ -948,7 +863,7 @@ export proc saved_shortcodes(tab: Tab, username: Str?, run_: control.Run) -> Res
 
 ## Read the media exposed by the post page's embedded Relay web-info state.
 export proc post_page(tab: Tab, shortcode: Str, run_: control.Run) -> Result[List[Map[Any]], Error] {
-  let _ = navigate(tab, "https://www.instagram.com/p/" + fsutil.encode_uri_component(shortcode) + "/", [], [], 40000)?
+  let _ = navigate(tab, origin_base() + "/p/" + fsutil.encode_uri_component(shortcode) + "/", [], [], 40000)?
   let scripts_value = evaluate(tab, POST_SCRIPTS_SCRIPT, 15000)?
   let scripts = [model.as_text(item) ?? "" for item in model.array(scripts_value)]
   let media = model.parse_post_media(scripts, shortcode)
@@ -1009,23 +924,24 @@ export proc media_bytes(url: Str, max_bytes: Int, run_: control.Run) -> Result[B
 }
 
 proc following_url(account_id: Str, cursor: Str?) -> Str {
-  var url = "https://www.instagram.com/api/v1/friendships/" + fsutil.encode_uri_component(account_id) + "/following/?count=20"
+  var url = origin_base() + "/api/v1/friendships/" + fsutil.encode_uri_component(account_id) + "/following/?count=20"
   if cursor != null { url += "&max_id=" + fsutil.encode_uri_component(cursor ?? "") }
   url
 }
 
 ## Read one page of the signed-in account's following list.
 export proc following_page(tab: Tab, account_id: Str, cursor: Str?, run_: control.Run) -> Result[Map[Any], Error] {
+  let origin = origin_base()
   let headers: Map[Str] = {
     Accept: "*/*",
-    Origin: "https://www.instagram.com",
-    Referer: f"https://www.instagram.com/{account_id}/",
+    Origin: origin,
+    Referer: f"{origin}/{account_id}/",
     "X-IG-App-ID": "936619743392459",
     "X-ASBD-ID": "359341",
     "X-IG-WWW-Claim": "0",
     "X-Requested-With": "XMLHttpRequest",
   }
-  let outcome = request_policy(tab, following_url(account_id, cursor), "GET", headers, null, true, "following", run_)?
+  let outcome = request_policy(tab, fetch_plan(following_url(account_id, cursor), "GET", headers, null, true), "following", run_)?
   control.check(run_)?
   let payload = json_outcome(outcome, "following")?
   let users = if json.get(payload, ["users"], null).require(List[Any]) is Ok(_) { model.array(json.get(payload, ["users"], null)) } else { [] }
@@ -1057,8 +973,9 @@ export proc list_following(tab: Tab, account_id: Str, run_: control.Run) -> Resu
 
 ## Resolve a username to its numeric user id through web_profile_info.
 export proc profile_info(tab: Tab, username: Str, run_: control.Run) -> Result[Str, Error] {
-  let url = "https://www.instagram.com/api/v1/users/web_profile_info/?username=" + fsutil.encode_uri_component(username)
-  let outcome = request_policy(tab, url, "GET", {}, null, true, "profile.info", run_)?
+  let url = origin_base() + "/api/v1/users/web_profile_info/?username=" + fsutil.encode_uri_component(username)
+  let empty_headers: Map[Str] = {}
+  let outcome = request_policy(tab, fetch_plan(url, "GET", empty_headers, null, true), "profile.info", run_)?
   let payload = json_outcome(outcome, "profile.info")?
   let data = model.object(json.get(payload, ["data"], null))
   let user = model.object(json.get(data, ["user"], null))
@@ -1072,8 +989,9 @@ export proc profile_info(tab: Tab, username: Str, run_: control.Run) -> Result[S
 
 ## Read media info, preserving only failures that park the job.
 export proc media_info(tab: Tab, media_id: Str, run_: control.Run) -> Result[Map[Any], Error] {
-  let url = "https://www.instagram.com/api/v1/media/" + fsutil.encode_uri_component(media_id) + "/info/"
-  let outcome = request_policy(tab, url, "GET", {}, null, false, "media.info", run_)?
+  let url = origin_base() + "/api/v1/media/" + fsutil.encode_uri_component(media_id) + "/info/"
+  let empty_headers: Map[Str] = {}
+  let outcome = request_policy(tab, fetch_plan(url, "GET", empty_headers, null, false), "media.info", run_)?
   control.check(run_)?
   json_outcome(outcome, "media.info")
 }

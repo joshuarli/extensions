@@ -1,4 +1,6 @@
 use archive_db
+use browser
+use control
 use fsutil
 use layout
 use model
@@ -401,11 +403,12 @@ test challenge_rate_limit_and_graphql_failures_park_or_stop { |ctx|
   let resumed = go(b, ["scan", "@alice", "--resume"])?
   assert resumed.code == 0, resumed.err
   assert !(b.out / "job.json").exists()?
-  for {kind, code, reason, says} in [
-    {kind: "error", code: 3, reason: "unrecognized", says: "Query: Unspecified"},
-    {kind: "strange", code: 1, reason: "shape", says: "no feed connection"},
-    {kind: "garbage", code: 1, reason: "shape", says: "non-JSON"},
-    {kind: "500", code: 1, reason: "shape", says: "non-JSON"},
+  for {kind, code, reason, says, attempts} in [
+    {kind: "error", code: 3, reason: "unrecognized", says: "Query: Unspecified", attempts: 1},
+    {kind: "strange", code: 1, reason: "shape", says: "no feed connection", attempts: 1},
+    {kind: "garbage", code: 1, reason: "shape", says: "non-JSON", attempts: 1},
+    {kind: "500\n500\n500\n500", code: 1, reason: "transport", says: "failed after retries (HTTP 500)", attempts: 4},
+    {kind: "0\n0\n0\n0", code: 1, reason: "transport", says: "failed after retries (HTTP 0)", attempts: 4},
   ] {
     let fresh = bench(ctx, "")?
     fsutil.write_atomic_text(fresh.scenario / "profile-posts/first.faults", kind + "\n")?
@@ -415,7 +418,7 @@ test challenge_rate_limit_and_graphql_failures_park_or_stop { |ctx|
     let marker = (fresh.out / "job.json").read_text()?
     assert f"\"reason\": \"{reason}\"" in marker, kind + ": " + marker
     let queries = [line for line in requests(fresh)? if line == "query PolarisProfilePostsQuery first"]
-    assert queries.len() == 1, kind + ": " + json.encode(queries)?
+    assert queries.len() == attempts, kind + ": " + json.encode(queries)?
   }
   let unauthenticated = bench(ctx, "")?
   fsutil.write_atomic_text(unauthenticated.scenario / "following/first.faults", "401\n")?
@@ -734,6 +737,223 @@ test owned_schema_conflicts_and_malformed_identity_refuse_writes { |ctx|
   let absent = go(wrong_new, ["scan", "--saved", "--expected-account-id", "owner-A"])?
   assert absent.code == 2 and "expects Instagram account owner-A but received owner-B" in absent.err, absent.out + absent.err
   assert !wrong_new.out.exists()?
+}
+
+proc write_traffic(b: Bench, kind: Str, entries: List[Any]) -> Result[Unit, Error] {
+  let dir = b.scenario / "traffic"
+  dir.mkdir()?
+  fsutil.write_atomic_text(dir / (kind + ".json"), json.encode(entries)?)?
+}
+
+test capture_skips_another_query_and_finds_the_navigation_query { |ctx|
+  let b = bench(ctx, "")?
+  let other: Map[Any] = {path: "/api/graphql", status: 200, request_body: "variables=%7B%22x%22%3A1%7D&fb_api_req_friendly_name=PolarisSomeOtherQuery", body: "", headers: {}}
+  let wanted: Map[Any] = {path: "/api/graphql", status: 200, request_body: form_body("PolarisProfilePostsQuery")?, body: "", headers: {}}
+  write_traffic(b, "profile", [other, wanted])?
+  let ran = go(b, ["scan", "@alice"])?
+  assert ran.code == 0, ran.out + ran.err
+  assert "scan: 3 post(s) recorded" in ran.out, ran.out
+  assert requests(b)? == ["navigate /", "navigate /alice/", "query PolarisProfilePostsQuery first"], json.encode(requests(b)?)?
+  let db = sqlite.open(b.out / "archive.db")?
+  assert db.query("SELECT COUNT(*) FROM posts")?.rows[0][0].require(Int)? == 3
+  let _ = db.close()
+}
+
+test capture_reports_missing_query_bad_forms_and_checkpoint_while_waiting { |ctx|
+  for {body, message} in [
+    {body: "doc_id=111&fb_api_req_friendly_name=PolarisProfilePostsQuery", message: "Query was missing doc_id or variables."},
+    {body: "variables=%7B%7D&fb_api_req_friendly_name=PolarisProfilePostsQuery", message: "Query was missing doc_id or variables."},
+    {body: "doc_id=111&variables=not-json&fb_api_req_friendly_name=PolarisProfilePostsQuery", message: "Query variables were not JSON."},
+    {body: "doc_id=111&variables=%5B%5D&fb_api_req_friendly_name=PolarisProfilePostsQuery", message: "Query variables were not an object."},
+  ] {
+    let fresh = bench(ctx, "")?
+    let entry: Map[Any] = {path: "/api/graphql", status: 200, request_body: body, body: "", headers: {}}
+    write_traffic(fresh, "profile", [entry])?
+    let ran = go(fresh, ["scan", "@alice"])?
+    assert ran.code == 3, message + ": " + ran.out + ran.err
+    assert message in ran.err, message + ": " + ran.err
+    let marker = (fresh.out / "job.json").read_text()?
+    assert "\"reason\": \"unrecognized\"" in marker and "\"operation\": \"profile.posts\"" in marker, marker
+    assert [line for line in requests(fresh)? if line.starts_with("query ")] == []
+  }
+  let missing = bench(ctx, "")?
+  write_traffic(missing, "profile", [])?
+  let ran = go(missing, ["scan", "@alice"])?
+  assert ran.code == 3, ran.out + ran.err
+  assert "The page did not issue PolarisProfilePostsQuery." in ran.err, ran.err
+  let marker = (missing.out / "job.json").read_text()?
+  assert "\"reason\": \"unrecognized\"" in marker and "\"operation\": \"profile.posts\"" in marker, marker
+  assert requests(missing)? == ["navigate /", "navigate /alice/"], json.encode(requests(missing)?)?
+  let checkpoint = bench(ctx, "")?
+  write_traffic(checkpoint, "profile", [])?
+  fsutil.write_atomic_text(checkpoint.scenario / "page-text", "Please complete the security check.")?
+  let stopped = go(checkpoint, ["scan", "@alice"])?
+  assert stopped.code == 3, stopped.out + stopped.err
+  assert "Instagram job parked: Instagram presented a security checkpoint." in stopped.err, stopped.err
+  let checkpoint_marker = (checkpoint.out / "job.json").read_text()?
+  assert "\"reason\": \"checkpoint\"" in checkpoint_marker and "\"operation\": \"profile.posts\"" in checkpoint_marker, checkpoint_marker
+  assert [line for line in requests(checkpoint)? if line.starts_with("query ")] == []
+}
+
+test capture_later_page_401_and_429_keep_cursor_and_resume { |ctx|
+  for {status, reason, message} in [
+    {status: "401", reason: "auth", message: "Instagram rejected the session for profile.posts."},
+    {status: "429", reason: "rate_limit", message: "Instagram rate limited profile.posts. Retry after 60s."},
+  ] {
+    let b = bench(ctx, "")?
+    let first: List[Any] = [image_node("p1", "alice", "https://cdn/p1.jpg", "one")]
+    let second: List[Any] = [image_node("p2", "alice", "https://cdn/p2.jpg", "two")]
+    let _ = set_profile_posts(b, "first", first, true, "page2")?
+    let _ = set_profile_posts(b, "page2", second, false, null)?
+    fsutil.write_atomic_text(b.scenario / "profile-posts/page2.faults", status + "\n")?
+    let ran = go(b, ["scan", "@alice"])?
+    assert ran.code == 3, status + ": " + ran.out + ran.err
+    assert message in ran.err, status + ": " + ran.err
+    let marker = model.object(json.decode((b.out / "job.json").read_text()?)?)
+    assert model.as_text(json.get(marker, ["reason"], null)) == reason
+    assert model.as_text(json.get(marker, ["operation"], null)) == "profile.posts"
+    assert model.as_text(json.get(marker, ["collection"], null)) == "alice"
+    assert model.as_text(json.get(marker, ["lastCompleted"], null)) == "p1"
+    let db = sqlite.open(b.out / "archive.db")?
+    let state = db.query("SELECT cursor, complete FROM collections WHERE key = 'alice'")?.rows[0]
+    assert state[0].require(Str?)? == "page2" and state[1].require(Int)? == 0
+    let codes = db.query("SELECT shortcode FROM posts")?.rows
+    assert codes.len() == 1 and codes[0][0].require(Str)? == "p1"
+    let _ = db.close()
+    let reqs = requests(b)?
+    assert [line for line in reqs if line == "query PolarisProfilePostsQuery first"].len() == 1, json.encode(reqs)?
+    assert [line for line in reqs if line == "query PolarisProfilePostsQuery page2"].len() == 1, json.encode(reqs)?
+    fsutil.remove_if_exists(b.scenario / "profile-posts/page2.faults")?
+    let _ = clear_requests(b)?
+    let resumed = go(b, ["scan", "@alice", "--resume"])?
+    assert resumed.code == 0, resumed.err
+    assert !(b.out / "job.json").exists()?
+    let resumed_reqs = requests(b)?
+    assert "query PolarisProfilePostsQuery first" not in resumed_reqs, json.encode(resumed_reqs)?
+    assert "query PolarisProfilePostsQuery page2" in resumed_reqs, json.encode(resumed_reqs)?
+    let db2 = sqlite.open(b.out / "archive.db")?
+    let after = db2.query("SELECT shortcode FROM posts ORDER BY id")?.rows
+    assert after.len() == 2 and after[1][0].require(Str)? == "p2"
+    assert db2.query("SELECT complete FROM collections WHERE key = 'alice'")?.rows[0][0].require(Int)? == 1
+    let _ = db2.close()
+  }
+}
+
+const REAL_CAPTURE_SERVER_JS = r"""
+const http = require("node:http");
+const fs = require("node:fs");
+const portFile = process.argv[1];
+const logFile = process.argv[2];
+const payload = { status: 200, data: { xdt_api__v1__feed__user_timeline_graphql_connection: { edges: [{ node: { code: "loop1", user: { username: "alice" }, caption: { text: "from chromium" }, image_versions2: { candidates: [{ url: "https://cdn/loop1.jpg", width: 10, height: 10 }] } } }], page_info: { has_next_page: false, end_cursor: null } } }, errors: [], errorSummary: null };
+const page = '<!doctype html><html><body><script>window.require=function(name){if(name==="DTSGInitData")return {token:"dtsg"};if(name==="LSD")return {token:"lsd"};return null;};fetch("/api/graphql",{method:"POST",credentials:"include",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({doc_id:"111",variables:"{}",fb_api_req_friendly_name:"PolarisProfilePostsQuery"}).toString()});</script>loop page</body></html>';
+const root = '<!doctype html><html><body>root</body></html>';
+const cookies = ["ds_user_id=fixture-account; Path=/", "sessionid=session-token; Path=/", "csrftoken=csrf-token; Path=/"];
+const server = http.createServer((req, res) => {
+  const path = req.url.split("?")[0];
+  if (req.method === "POST" && path === "/api/graphql") {
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => {
+      const params = new URLSearchParams(body);
+      fs.appendFileSync(logFile, JSON.stringify({ friendly: params.get("fb_api_req_friendly_name"), doc_id: params.get("doc_id"), variables: params.get("variables") }) + "\n");
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify(payload));
+    });
+    return;
+  }
+  if (path === "/alice/" || path === "/alice") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": cookies });
+    res.end(page);
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": cookies });
+  res.end(root);
+});
+server.listen(0, "127.0.0.1", () => fs.writeFileSync(portFile, String(server.address().port) + "\n"));
+"""
+
+proc wait_for_file(path: Path, deadline_ms: Int = 15000) -> Result[Str, Error] {
+  let deadline = time.now() + deadline_ms
+  while time.now() < deadline {
+    if path.exists()? {
+      let text = path.read_text()?.trim()
+      if text != "" { return text }
+    }
+    time.sleep(time.millis(20))
+  }
+  fail f"Timed out waiting for {path.display()}"
+}
+
+test capture_profile_query_in_real_chromium_through_shadowdriver { |ctx|
+  let binary = e"SHADOWDRIVER_CHROMIUM_BINARY" ?? ""
+  if binary == "" {
+    return test.skip("Set SHADOWDRIVER_CHROMIUM_BINARY to a Chromium executable to run the real shadowdriver-tab capture test.")
+  }
+  let binary_exists = match fp"{binary}".is_file() {
+    Ok(found) => found
+    Err(_) => false
+  }
+  if !binary_exists {
+    return test.skip(f"SHADOWDRIVER_CHROMIUM_BINARY is not an executable file: {binary}")
+  }
+  let driver = match browser.driver() {
+    Ok(found) => found
+    Err(error) => { return test.skip(f"shadowdriver-tab is not configured: {error.message}") }
+  }
+  let help = process.capture(process.command_argv(driver, [driver.display(), "--help"], timeout: 5s))?
+  if !help.status.ok or !("request_body" in help.stdout.decode_lossy()) {
+    return test.skip("shadowdriver-tab does not support response request_body; install the updated driver.")
+  }
+  let dir = test.temp_dir(ctx)?
+  let port_file = dir / "port"
+  let log_file = dir / "log"
+  let server_pid = process.spawn(process.command_argv("node", ["node", "-e", REAL_CAPTURE_SERVER_JS, port_file.display(), log_file.display()], detach: true))?.pid
+  var chrome_pid: Int? = null
+  let outcome: Result[Unit, Error] = try {
+    let port = wait_for_file(port_file)?
+    let origin = f"http://127.0.0.1:{port}"
+    let profile = dir / "profile"
+    profile.mkdir()?
+    let chrome = process.spawn(process.command_argv(binary, [
+      binary, "--headless", "--remote-debugging-port=0",
+      f"--user-data-dir={profile.display()}", "--use-mock-keychain", "--password-store=basic",
+      "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+      "--disable-component-update", "--disable-sync", "about:blank",
+    ], detach: true))?
+    chrome_pid = chrome.pid
+    let active = wait_for_file(profile / "DevToolsActivePort")?
+    let cdp_port = active.split("\n")[0].trim()
+    let cdp_url = f"http://127.0.0.1:{cdp_port}"
+    let inner: Result[Unit, Error] = env ({INSTAGRAM_ARCHIVE_ORIGIN: origin}) {
+      let run_ = control.start(100)?
+      let tab = browser.open_tab(run_, cdp_url)?
+      defer { let _ = browser.close(tab) }
+      let session = browser.open_profile(tab, "alice", "profile", run_)?
+      assert session.doc_id == "111" and session.friendly == "PolarisProfilePostsQuery"
+      let page = browser.profile_page(tab, session, null, run_)?
+      assert page.posts.len() == 1
+      let node = model.object(page.posts[0])
+      assert model.as_text(json.get(node, ["code"], null)) == "loop1"
+      assert !page.has_next and page.cursor == null
+      Ok(())
+    }
+    inner?
+    let logs = log_file.read_lines()?
+    assert logs.len() >= 2, json.encode(logs)?
+    let first_log = model.object(json.decode(logs[0])?)
+    let second_log = model.object(json.decode(logs[1])?)
+    assert model.as_text(json.get(first_log, ["friendly"], null)) == "PolarisProfilePostsQuery", json.encode(logs)?
+    assert model.as_text(json.get(first_log, ["doc_id"], null)) == "111", json.encode(logs)?
+    assert model.as_text(json.get(first_log, ["variables"], null)) == "{}"
+    assert model.as_text(json.get(second_log, ["friendly"], null)) == "PolarisProfilePostsQuery"
+    let vars_text = model.as_text(json.get(second_log, ["variables"], null)) ?? ""
+    assert "alice" in vars_text, vars_text
+    Ok(())
+  }
+  if let pid = chrome_pid { let _ = process.kill(pid, "TERM") }
+  let _ = process.kill(server_pid, "TERM")
+  time.sleep(200ms)
+  outcome
 }
 
 test video_mux_merges_tracks_and_overwrites_output { |ctx|

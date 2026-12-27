@@ -17,10 +17,6 @@ export proc repo(ctx: TestContext) -> Result[Path, Error] { home(ctx)?.parent() 
 export proc xsh_binary(ctx: TestContext) -> Result[Path, Error] {
   let named = e"INSTAGRAM_XSH" ?? ""
   if named != "" { return fp"{named}" }
-  match process.which("xsh") {
-    Ok(found) => { return found }
-    Err(_) => ()
-  }
   let host_result = process.capture(process.command_argv("uname", ["uname", "-sm"]))?
   let host = host_result.stdout.decode_lossy().trim()
   let target = match host {
@@ -40,7 +36,7 @@ export proc xsh_binary(ctx: TestContext) -> Result[Path, Error] {
       }
     }
   }
-  fail "Put xsh on PATH or set INSTAGRAM_XSH to an xsh binary."
+  fail "Set INSTAGRAM_XSH to an xsh binary."
 }
 
 ## Run instagram/main.xsh with arguments.
