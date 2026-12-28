@@ -36,9 +36,9 @@ proc metadata(archive: onefile_archive.Archive, layout: Str, prefix: Int?) -> Re
 }
 
 proc payload(archive: onefile_archive.Archive, layout: Str, prefix: Int) -> Result[Bytes, Error] {
-  var files = [onefile_zip.File(name: file.name, data: file.data) for file in archive.files]
+  var files = archive.files
   let saved = metadata(archive, layout, if layout == "appended" { prefix } else { null })?
-  files += [onefile_zip.File(name: "metadata.json", data: bytes.from_text(saved))]
+  files += [onefile_archive.File(name: "metadata.json", mime: "application/json", data: bytes.from_text(saved))]
   onefile_zip.build(files, prefix, archive.metadata.capturedAtMs)
 }
 
