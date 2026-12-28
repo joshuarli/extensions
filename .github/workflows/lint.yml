@@ -32,4 +32,4 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
       - name: lint
-        run: make lint
+        run: bootstrap/buildlib-tasks scripts/tasks.xsh run lint

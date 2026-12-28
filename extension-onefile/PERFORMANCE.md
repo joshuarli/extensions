@@ -44,8 +44,8 @@ After the suite merge on 2026-11-02, Onefile shares the suite worker and lives u
 
 ## Benchmark entrypoint
 
-`scripts/bench.mjs` is the single entrypoint. `make bench-list` prints the
-registry; `make bench BENCH_ARGS='...'` passes selectors through.
+`scripts/bench.mjs` is the single entrypoint. `bootstrap/buildlib-tasks scripts/tasks.xsh run bench-list` prints the
+registry; `bootstrap/buildlib-tasks scripts/tasks.xsh run bench ...` passes selectors through.
 
 | Tier | Workloads | Requirements | Cost |
 | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ requirement names the fix and the affected workloads and nothing runs. A busy
 host still runs the selection; the summary marks timing validity as
 "busy host: ratios only", so only paired ratios and work counters decide claims.
 
-Run a single Change workload with `make bench BENCH_ARGS='--workload=x-export'`.
+Run a single Change workload with `bootstrap/buildlib-tasks scripts/tasks.xsh run bench --workload=x-export`.
 `onefile-assemble` builds 64 archives from the article fixture and verifies the
 marker and directory entries; `x-export` parses the conversation fixture,
 exports 500 records, re-reads them and verifies record identity.
@@ -103,7 +103,7 @@ validate an alternate pin. Full remains manual only.
 
 ## Validation 2026-11-21
 
-`make bench BENCH_ARGS='--tier=edit'` and `vitest run scripts/bench.test.ts` pass:
+`bootstrap/buildlib-tasks scripts/tasks.xsh run bench --tier=edit` and `vitest run scripts/bench.test.ts` pass:
 selection, unknown selectors, all-skipped rejection, dry-run with no writes,
 preflight failure with an unmet comparator pin, and paired budget math.
 
