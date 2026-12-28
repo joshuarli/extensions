@@ -332,6 +332,7 @@
   "x-archive-core/src/thread-markdown.ts": "browser: imported by x-archive-core/src/post-html.ts",
   "x-archive-core/src/thread-onefile.ts": "browser: imported by extension-x-archive/src/thread-archive.ts",
   "x-archive-core/src/thread-posts.ts": "browser: imported by extension-x-archive/src/thread-conversation.ts",
+  "x-archive/reference.mjs": "test: verify bookmark fixtures against TypeScript",
   "x-archive-core/test/api.test.ts": "test: x-archive-core fixtures and compatibility checks against JS behavior",
   "x-archive-core/test/collector.test.ts": "test: x-archive-core fixtures and compatibility checks against JS behavior",
   "x-archive-core/test/debug.test.ts": "test: x-archive-core fixtures and compatibility checks against JS behavior",
