@@ -17,3 +17,10 @@ for (const item of cases) {
   assert.equal(valid, item.valid, item.json);
 }
 console.log(`${cases.length} reference cases passed`);
+
+const { assembleBookmarkArchive } = await import(new URL("storage.ts", reference).href);
+const fixture = JSON.parse(await readFile(new URL("fixtures/assembly.json", import.meta.url), "utf8"));
+const archive = assembleBookmarkArchive(fixture.posts, fixture.folders, fixture.state, "42");
+archive.export_metadata.exported_at = "2026-01-01T00:00:00.000Z";
+assert.deepEqual(archive, fixture.expected);
+console.log("1 bookmark assembly reference case passed");
