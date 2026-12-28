@@ -15,18 +15,18 @@ Credentials stay in the browser page; no cookie, token or header is written to d
    `http://127.0.0.1:9222`, or pass `--cdp-url`. On the `bctl` backend
    (`--backend bctl`), the session defaults to `instagram-archive` or
    `--session NAME`.
-3. Run `pnpm dl ig <command> [options] [@username ...]`, or
+3. Run `./dl ig <command> [options] [@username ...]`, or
    `xsh/run instagram/main.xsh <command>` directly. The launcher uses the runtime
-   pinned in `xsh/runtime.lock` through `~/usr/bootstrap/xsh-run`. Set `DL_XSH` to
-   an `xsh` binary on a machine without that runner.
+   pinned in `xsh/runtime.lock` through the vendored Buildlib bootstrap. Set `DL_XSH` to
+   an `xsh` binary to override it.
 
 ```sh
-pnpm dl ig update @alice             # scan, then download missing media
-pnpm dl ig update --tagged @alice    # posts where @alice is tagged
-pnpm dl ig update --saved            # your own saved posts
-pnpm dl ig update --saved @alice     # a profile's Saved tab
-pnpm dl ig update                    # every collection already in the archive
-pnpm dl ig build
+./dl ig update @alice             # scan, then download missing media
+./dl ig update --tagged @alice    # posts where @alice is tagged
+./dl ig update --saved            # your own saved posts
+./dl ig update --saved @alice     # a profile's Saved tab
+./dl ig update                    # every collection already in the archive
+./dl ig build
 ```
 
 Commands:
@@ -71,7 +71,7 @@ failures, `3` for a parked job, and the process dies by `SIGINT` on Ctrl-C.
   `--expected-account-id` before their first write.
 - **Binding an older archive.** The owner is never guessed from a username, a
   directory or the current browser. If you know the original account ID, pass it
-  once: `pnpm dl ig scan --saved --out DIR --expected-account-id ID`. If you do not,
+  once: `./dl ig scan --saved --out DIR --expected-account-id ID`. If you do not,
   keep that archive offline and choose a new `--out`. Do not change the signed-in
   account while a command runs: the account is checked when it connects.
 - **Refusals.** On a command that connects, symlinked, dangling, non-regular or ambiguous `archive.db`,

@@ -110,46 +110,72 @@ storage and lookup latency. Set concrete performance budgets from M0 rather
 than fabricating baseline numbers. No fleet-wide migration, new repository,
 or CI priority changes are implied by this campaign.
 
-## Campaign: terminal tools to XSH (approved 2026-12-26)
+## Campaign: XSH-first host and browser migration (reopened 2026-12-28)
 
-### Goal and state
+### Goal
 
-Move the tools that only run in a terminal from TypeScript to XSH, with
-[Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#campaign-retire-python)
-as their browser. All slices are done. T1 to T3 have not run against
-their live sites: the first live run of each is the owner's.
+Everything that runs outside the browser is XSH: command dispatch, archivers, HTTP,
+storage, builds, installation, benchmarks and releases. Native commands run without
+Node, pnpm or TypeScript. The browser extension moves to XSH through
+[XWeb](https://github.com/laputa-systems/xweb) as its compiler gains support. Until a
+replacement qualifies, the TypeScript version is the reference.
 
-Apple Notes stays in TypeScript, decided 2026-12-26. It sends notes through
-`tansu-core`, which the extension also uses, it needs an HTML parser that XSH does
-not have, and a person runs it once. A port would add a second copy of the Tansu
-client and Markdown rules.
+The campaign approved on 2026-12-26 ported Letterboxd, Instagram and Oedo and stopped
+there. Shared TypeScript cores, a missing HTML parser and CI without XSH no longer
+justify keeping host code in TypeScript.
 
-The browser extension stays in TypeScript, because Chromium runs JavaScript. So do
-the cores it shares with a CLI (X, ChatGPT, Onefile, YouTube, Tansu, Hacker News):
-porting one of those CLIs would leave two copies of the site logic to maintain.
-X discovery stays for the same reason, since `x-client-core` imports its parser.
+### Status
 
-The repository scripts stay too. `bench-budget`, `bench-process` and `rebuild-queue`
-are imported by TypeScript scripts that need Vite or Playwright, and `generate-assets`
-is one step of the Node build, which runs in CI without XSH.
-
-### Slices
-
-| Slice | Scope | State |
+| Slice | State | Next |
 | --- | --- | --- |
-| T1 | Letterboxd: [letterboxd/](../letterboxd/README.md) | Done |
-| T2 | Instagram: [instagram/](../instagram/README.md) | Done |
-| T3 | Oedo: [oedo-researcher/](../oedo-researcher/README.md), which imports the Instagram archiver's modules | Done |
+| Native `dl`, Buildlib tasks, pinned runtime, native suites and language policy in CI | On `feat/native-host` | Merge on green CI |
+| Letterboxd, Instagram, Oedo, X profile | Native | First live run of the first three is the owner's |
+| Hacker News | Partial: arguments, decoding, graph (`port/native-hn`) | Needs URL parsing, then HTTP, page, publication |
+| YouTube | Partial: transcript domain (`port/native-youtube`) | Needs URL parsing, then HTTP and command |
+| ChatGPT archive | Partial: state, records, browser client (`port/native-chatgpt`) | Archive loop, media, command |
+| X bookmarks, likes, lists | Partial: decoding, stored snapshots (`port/native-x-archive`) | Browser flow, export, command |
+| X discovery | Partial: report and topic classifier (`port/native-x-discovery`) | Store, browser operations, command |
+| Onefile | Partial: explode and repack (`port/native-onefile`) | Compression, save, command |
+| Apple Notes | Partial: arguments | Needs the HTML library |
+| HTML library | Owned here, delivered in XSH ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | Parser, entities, traversal |
+| URL parsing | Filed in XSH ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | Blocks Hacker News and YouTube |
+| Remaining scripts: benchmarks, extension install, icons | TypeScript or JavaScript | Port; keep only Vite and Playwright adapters |
+| Browser track | Not started | Capability inventory, then the suite popup |
+
+A partial port is not reachable from `dl`. `dl` starts the TypeScript command until the
+native one passes the same recorded inputs.
+
+### HTML library
+
+HTML is a data format, so it belongs to XSH and must not depend on XWeb, a browser or
+JavaScript. Apple Notes is the first consumer of parsing; the X archive renderer is the
+first consumer of construction. [blood-html](https://github.com/jamesward/blood-html) (MIT)
+is the donor for tree building, entities, selectors and typed templates. Agree the
+document representation with XWeb before replacing its own escaping.
+
+### Browser track
+
+Extensions is an XWeb consumer beside Stats. It owns its own adoption, not XWeb or the
+browser compiler. It keeps one Manifest V3 suite, its permissions, content security policy
+and existing browser tests. The order is the suite popup, content scripts, background
+workers, then the ChatGPT dashboard. CLI ports do not wait for it.
 
 ### Rules
 
-- One tool per slice. The TypeScript version is the reference until the XSH version
-  gives the same result on the same saved inputs, then the same change deletes it.
+- The TypeScript version is the reference until the XSH version gives the same result on
+  the same recorded inputs, then the same change deletes it.
 - Existing archives open unchanged. Flags, output and exit codes stay the same; each
   deliberate difference is written in the tool's README.
-- `pnpm dl` stays the entry point and starts the XSH program, as it does for X.
-- Generic browser operations go to Shadowdriver; site logic stays here.
-- Shared XSH code moves to a common module when the second tool needs it.
+- Code needed by both the browser and a CLI may exist twice when both copies pass the
+  same fixtures.
+- `host-policy.json` names every remaining script outside XSH and its reason. CI rejects
+  an unlisted one. `pending` entries must reach zero.
+- Generic browser operations go to Shadowdriver, generic parsing to XSH; site logic stays here.
+- File missing XSH features upstream with a small reproduction and continue other slices.
+- No signed-in scraping or change to a production archive without the owner's approval.
+
+The campaign is complete when no `pending` entry remains, CI is green, each port has
+compatibility evidence, and every remaining TypeScript or JavaScript file has a reason.
 
 ## XSH profile archive
 
