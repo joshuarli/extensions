@@ -39,3 +39,8 @@ export pure scan(content: Str) -> Scan {
   }
   Scan(by_id:, undecodable:)
 }
+
+## A listing entry needs a new version if it is missing, newer, or renamed.
+export pure needs_fetch(saved: Saved?, title: Str, updated_ms: Float) -> Bool {
+  if saved == null { true } else { saved.updated_ms < updated_ms or saved.title != title }
+}
