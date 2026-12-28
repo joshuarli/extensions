@@ -1,0 +1,139 @@
+[
+  {
+    "segments": [
+      {
+        "start": 0,
+        "text": "The quick brown"
+      },
+      {
+        "start": 2,
+        "text": "fox jumps over the lazy dog."
+      },
+      {
+        "start": 4,
+        "text": "Then it ran"
+      },
+      {
+        "start": 6,
+        "text": "away quickly."
+      }
+    ],
+    "expected": [
+      {
+        "speakerChange": false,
+        "start": 0,
+        "text": "The quick brown fox jumps over the lazy dog."
+      },
+      {
+        "speakerChange": false,
+        "start": 4,
+        "text": "Then it ran away quickly."
+      }
+    ]
+  },
+  {
+    "segments": [
+      {
+        "start": 0,
+        "text": "Welcome to the show."
+      },
+      {
+        "start": 3,
+        "text": ">> Tell me about your work."
+      },
+      {
+        "start": 6,
+        "text": "Well I started"
+      },
+      {
+        "start": 9,
+        "text": "back in 2010."
+      },
+      {
+        "start": 12,
+        "text": ">> That's interesting."
+      }
+    ],
+    "expected": [
+      {
+        "speakerChange": false,
+        "start": 0,
+        "text": "Welcome to the show."
+      },
+      {
+        "speakerChange": true,
+        "start": 3,
+        "text": "Tell me about your work.",
+        "speaker": 0
+      },
+      {
+        "speakerChange": false,
+        "start": 6,
+        "text": "Well I started back in 2010.",
+        "speaker": 0
+      },
+      {
+        "speakerChange": true,
+        "start": 12,
+        "text": "That's interesting.",
+        "speaker": 1
+      }
+    ]
+  },
+  {
+    "segments": [
+      {
+        "start": 0,
+        "text": "one"
+      },
+      {
+        "start": 16,
+        "text": "a sentence. Next phrase"
+      },
+      {
+        "start": 31,
+        "text": "last"
+      }
+    ],
+    "expected": [
+      {
+        "speakerChange": false,
+        "start": 0,
+        "text": "one a sentence."
+      },
+      {
+        "speakerChange": false,
+        "start": 16,
+        "text": "Next phrase last"
+      }
+    ]
+  },
+  {
+    "segments": [
+      {
+        "start": 0,
+        "text": "你好"
+      },
+      {
+        "start": 3,
+        "text": "世界。"
+      },
+      {
+        "start": 5,
+        "text": "再见！"
+      }
+    ],
+    "expected": [
+      {
+        "speakerChange": false,
+        "start": 0,
+        "text": "你好 世界。"
+      },
+      {
+        "speakerChange": false,
+        "start": 5,
+        "text": "再见！"
+      }
+    ]
+  }
+]
