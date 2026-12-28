@@ -36,6 +36,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check host language policy
         run: xsh/run scripts/boundary.xsh
+      - name: Install ffmpeg for the Instagram video test
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
       - name: Install pinned XSH and xsht and run native suites
         run: bootstrap/buildlib-tasks scripts/tasks.xsh run native
       - name: typecheck and unit tests
