@@ -8,12 +8,12 @@ XSH and reaches Letterboxd through one hidden browser tab driven by
 
 1. Install the browser driver: `cargo install --locked --path ../shadowdriver --bin shadowdriver-tab`.
    `LETTERBOXD_SHADOWDRIVER` names another build.
-2. Run `pnpm dl letterboxd films --year 2025 --month 1`, or `xsh/run letterboxd/main.xsh films` directly.
+2. Run `./dl letterboxd films --year 2025 --month 1`, or `xsh/run letterboxd/main.xsh films` directly.
    `--help` lists every option.
 
 The launcher uses the runtime pinned in `xsh/runtime.lock` through
-`~/usr/bootstrap/xsh-run`. Set `DL_XSH` to an `xsh` binary on a machine
-without it.
+the vendored Buildlib bootstrap. Set `DL_XSH` to an `xsh` binary
+to override it.
 
 Without `--cdp-url` or `LETTERBOXD_CDP_URL`, the run starts or reuses Helium,
 Chromium or Google Chrome with its own profile in
