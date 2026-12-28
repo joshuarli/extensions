@@ -6,14 +6,14 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 
 ## Commands
 
-`make clean` removes this checkout’s build output in `./build` and `./dist`. It refuses symlinks and ordinary files at those paths.
+`bootstrap/buildlib-tasks scripts/tasks.xsh run clean` removes this checkout’s build output in `./build` and `./dist`. It refuses symlinks and ordinary files at those paths.
 
 - Install the pinned pnpm CLI with Node.js: `npm install --global pnpm@12.21.0`
 - Install dependencies: `pnpm install`
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
-- Install into a running browser: `make install` builds `dist` and loads/reloads the suite over CDP at `http://127.0.0.1:9222` (`DL_CDP_URL` overrides); with no CDP browser it prints the manual Load unpacked steps
-- Run a CLI: `pnpm dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `pnpm dl x discover [args...]`
+- Install into a running browser: `bootstrap/buildlib-tasks scripts/tasks.xsh run install` builds `dist` and loads/reloads the suite over CDP at `http://127.0.0.1:9222` (`DL_CDP_URL` overrides); with no CDP browser it prints the manual Load unpacked steps
+- Run a CLI: `./dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `./dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, `pnpm run test:browser:right-click`, or `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu`
 
 ## Invariants
@@ -62,9 +62,9 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 
 ## Verification
 
-- `make test` typechecks and runs all Node Vitest tests; `make lint` independently typechecks and runs type-aware Oxlint `no-unsafe-argument` over TypeScript.
-- `make test TEST_ARGS=--maxWorkers=1` bounds Vitest workers; browser tests are separate (`pnpm run test:browser`).
-- `make coverage TEST_ARGS=--maxWorkers=1` reports first-party Node line and branch coverage in `.work/coverage/`. It includes unimported source and has no threshold.
+- `bootstrap/buildlib-tasks scripts/tasks.xsh run test` typechecks and runs all Node Vitest tests; `bootstrap/buildlib-tasks scripts/tasks.xsh run lint` independently typechecks and runs type-aware Oxlint `no-unsafe-argument` over TypeScript.
+- `bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1` bounds Vitest workers; browser tests are separate (`pnpm run test:browser`).
+- `bootstrap/buildlib-tasks scripts/tasks.xsh run coverage --maxWorkers=1` reports first-party Node line and branch coverage in `.work/coverage/`. It includes unimported source and has no threshold.
 - Suite composition (every extension package contributes a fragment), manifest and bundle shape: `extension-allow-right-click/test/extension-contract.test.ts`; suite messages: `extension-suite/test/message-contract.test.ts`.
 - Right-click page behavior: `extension-allow-right-click/test/user-select-restoration.browser.test.ts`. The installed Chromium CI job tests the real service worker and the right-click toggle in `extension-onefile/test/browser/extension-runtime.spec.ts`.
 - YouTube messages: `extension-youtube-transcript/test/message-contract.test.ts`; HTTP and transcript parsing: `http.test.ts`, `transcript.test.ts` in that test directory.
@@ -75,10 +75,10 @@ The ticket queue, [TODO.md](TODO.md), holds current and deferred work; `todo lis
 - X thread archive: conversation parsing, Markdown, page HTML and Onefile assembly in `x-archive-core/test/thread-archive.test.ts`; popup progress in `extension-x-archive/test/thread-progress.test.ts`. Reload capture, reply paging and opening the saved file from disk: `extension-onefile/test/browser/installed-x-thread.spec.ts` (needs `openssl`). Live X is not tested.
 - X profile page: conversation order, reposts, pictures and escaping in `x-archive-core/test/profile-html.test.ts`; the popup button and its stop control: `extension-onefile/test/browser/installed-x-profile.spec.ts` (needs `openssl`).
 - X CLI flags and exit codes: `x-archive-cli/test/args.test.ts`; backend selection: `x-archive-cli/test/backend.test.ts`; filesystem state: `fs-store.test.ts`; CDP extension hot-load and credential capture: `extension.test.ts`, `credential-capture.test.ts`; archive rendering: `x-archive-core/test/render.test.ts`.
-- X profile archiver: `cd x-profile && xsht test .` runs the command against a replayed browser (not in `make test` or CI, which have no XSH runtime). `x-archive-core/test/profile-feeds.test.ts` and `x-profile/tests/model.xsh` hold the TypeScript and XSH decoders to one set of responses in `x-archive-core/test/fixtures/profile-feeds`; change both when either changes. `x-archive-cli/test/profile.test.ts` covers the process boundary: arguments, exit status and Ctrl-C.
+- X profile archiver: `cd x-profile && xsht test .` runs the command against a replayed browser (also run in CI). `x-archive-core/test/profile-feeds.test.ts` and `x-profile/tests/model.xsh` hold the TypeScript and XSH decoders to one set of responses in `x-archive-core/test/fixtures/profile-feeds`; change both when either changes. `x-archive-cli/test/profile.test.ts` covers the process boundary: arguments, exit status and Ctrl-C.
 - X exported JSON/media/HTML agreement and offline determinism: `x-archive-core/test/export-contract.test.ts`. Live X and YouTube endpoints remain unqualified; other tests use fixtures or mocks.
 - Hacker News archive: public item decoding, ranked graph traversal, safe offline HTML and embedded JSON in `hackernews-archive-core/test/`; CLI flags in `hackernews-archive-cli/test/`.
 - Instagram archive: `cd instagram && xsht test .` runs the command against a replayed browser, and one scan through real Chromium when `SHADOWDRIVER_CHROMIUM_BINARY` is set (not in CI). `cd oedo-researcher && xsht test .` does the same for Oedo without Chromium; `instagram/browser.xsh` serves both, so run both after changing it.
 - ChatGPT archive: paging, early-stop paging, checkpoint state, timeframe, media pointers and record hashing in `chatgpt-archive-core/test/`; CLI flags, selection, append-only resume, cross-day checkpointing, legacy import, cooperative interrupt and media size cap in `chatgpt-archive-cli/test/` (`parity.test.ts` for the last four). Client session guard, re-authentication, retry policy and recipe drift in `chatgpt-client-core/test/`. Interrupt controller and media size helpers are covered in `lib/test/`. `chatgpt-archive-cli/test/cdp-live.test.ts` drives the CLI through a real CDP endpoint against routed fixtures.
-- Performance workloads, entrypoint and budgets: [extension-onefile/PERFORMANCE.md](extension-onefile/PERFORMANCE.md); `make bench-list`, `make bench BENCH_ARGS='--tier=edit'`, Change workloads and `--budget=BASE,CAND`; Full is manual only.
+- Performance workloads, entrypoint and budgets: [extension-onefile/PERFORMANCE.md](extension-onefile/PERFORMANCE.md); `bootstrap/buildlib-tasks scripts/tasks.xsh run bench-list`, `bootstrap/buildlib-tasks scripts/tasks.xsh run bench --tier=edit`, Change workloads and `--budget=BASE,CAND`; Full is manual only.
 - ChatGPT organizer: `extension-chatgpt/test/{api,queue,storage,messages,model,security,safety}.test.ts`; installed-suite Chromium tests driving the real dashboard at `features/chatgpt/dashboard.html`: `extension-chatgpt/test/browser/extension-runtime.spec.ts` (`pnpm run test:browser:chatgpt`, run in CI). Invariants, regressions and release blockers: [extension-chatgpt/QUALIFICATION.md](extension-chatgpt/QUALIFICATION.md).

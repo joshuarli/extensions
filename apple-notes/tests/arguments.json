@@ -1,0 +1,14 @@
+[
+  {"argv":[],"kind":"help","error":null},
+  {"argv":["--bad","--help"],"kind":"help","error":null},
+  {"argv":["--list"],"kind":"list","error":null},
+  {"argv":["-list"],"kind":"list","error":null},
+  {"argv":["--server=a=b","--token-file=x"],"kind":"import","error":null},
+  {"argv":["--server","https://notes.example.com"],"kind":null,"error":"An import needs --server and --token-file. Use --list to see the folders first."},
+  {"argv":["--list","--server","https://notes.example.com"],"kind":null,"error":"--list takes no --server or --token-file."},
+  {"argv":["--list","--list"],"kind":null,"error":"Repeated option: --list"},
+  {"argv":["--folder="],"kind":null,"error":"Missing value for --folder"},
+  {"argv":["--","--list"],"kind":null,"error":"Unexpected argument: --list"},
+  {"argv":["--list=x"],"kind":null,"error":"Option --list does not take a value"},
+  {"argv":["--wat"],"kind":null,"error":"Unknown option: --wat"}
+]

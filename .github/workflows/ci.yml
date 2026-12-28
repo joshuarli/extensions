@@ -34,8 +34,12 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check host language policy
+        run: xsh/run scripts/boundary.xsh
+      - name: Install pinned XSH and xsht and run native suites
+        run: bootstrap/buildlib-tasks scripts/tasks.xsh run native
       - name: typecheck and unit tests
-        run: make test
+        run: bootstrap/buildlib-tasks scripts/tasks.xsh run test
       - name: Type-aware lint
         run: pnpm run lint
 
@@ -64,7 +68,7 @@ jobs:
       - name: Prepare temporary directory
         run: mkdir -p .work/tmp
       - name: Build the production bundle
-        run: make dist
+        run: bootstrap/buildlib-tasks scripts/tasks.xsh run dist
       - name: Check embedded assets
         run: pnpm run assets:check
       - name: Exercise the installed extension
