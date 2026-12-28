@@ -53,6 +53,7 @@
   "chatgpt-client-core/src/failures.ts": "pending: chatgpt-client-core host implementation until native differential parity",
   "chatgpt-client-core/src/index.ts": "pending: chatgpt-client-core host implementation until native differential parity",
   "chatgpt-client-core/src/operations.ts": "pending: chatgpt-client-core host implementation until native differential parity",
+  "chatgpt/tests/checkpoints.test.mjs": "test: verify checkpoint fixtures against TypeScript",
   "chatgpt-client-core/test/client.test.ts": "test: chatgpt-client-core fixtures and compatibility checks against JS behavior",
   "chatgpt-client-core/test/recipes.test.ts": "test: chatgpt-client-core fixtures and compatibility checks against JS behavior",
   "cli/src/cli.ts": "pending: cli host implementation until native differential parity",
