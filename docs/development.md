@@ -7,14 +7,14 @@ The root package owns dependencies and scripts for the unified extension. Node.j
 - Run `npm install --global pnpm@12.21.0` to install the pinned pnpm CLI, then `pnpm install`.
 - `pnpm run check` runs TypeScript 7.1 typechecking with `tsrs` and the unit test project.
 - `pnpm run typecheck` runs `tsrs --noEmit` using the strict options in [tsconfig.json](../tsconfig.json).
-- `make lint` runs that independent typecheck and `pnpm run lint`, which checks TypeScript unsafe arguments through Oxlint and the matching tsrs-lint provider.
+- `bootstrap/buildlib-tasks scripts/tasks.xsh run lint` runs that independent typecheck and `pnpm run lint`, which checks TypeScript unsafe arguments through Oxlint and the matching tsrs-lint provider.
 - `pnpm run test` runs unit tests.
 - `pnpm run test:browser` runs the Onefile Playwright browser tests. `pnpm run test:browser:chatgpt` runs the ChatGPT organizer in the installed suite. `pnpm run test:browser:right-click` runs the Vitest browser test for user-select restoration. `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu` runs the installed suite against a real Tansu server.
 - `pnpm run build` builds development bundles; `pnpm run dist` builds production bundles. Both typecheck first.
 - `pnpm run assets:check` fails when the embedded runtime snapshot in `lib/generated/assets.ts` differs from a production build.
 - `pnpm run dev` watches extension source files and rebuilds the suite.
 - `pnpm run icons` rasterizes each `src/icons/icon.svg` into 16, 32, 48, and 128 pixel PNGs. Edit the SVG and rerun it after changing an icon.
-- `make install` builds production bundles, then loads (or reloads, if already loaded from `dist/extension-suite`) the suite into the browser answering on CDP at `http://127.0.0.1:9222` via `Extensions.loadUnpacked` — no manual extensions-page clicks. Override the endpoint with `DL_CDP_URL`. When no browser answers there, it prints the manual Load unpacked steps instead.
+- `bootstrap/buildlib-tasks scripts/tasks.xsh run install` builds production bundles, then loads (or reloads, if already loaded from `dist/extension-suite`) the suite into the browser answering on CDP at `http://127.0.0.1:9222` via `Extensions.loadUnpacked` — no manual extensions-page clicks. Override the endpoint with `DL_CDP_URL`. When no browser answers there, it prints the manual Load unpacked steps instead.
 
 Vite writes development and production bundles to separate generated trees. Load `build/extension-suite` or `dist/extension-suite` as an unpacked extension.
 
@@ -32,7 +32,7 @@ The toolchain pins live in [package.json](../package.json), including TypeScript
 
 ## Releases
 
-Push a `vX.Y.Z` tag to publish a release. [release.yml](../.github/workflows/release.yml) stamps the version and commit into `extension-suite/src/identity.ts` with `scripts/release-version.mjs`, runs `make dist`, and uploads `extension-suite-<tag>.zip` with its SHA-256 to GitHub Releases. The workflow does not run tests, so tag a commit whose `ci` run passed. Every release stays downloadable. To roll back, load the folder from an earlier zip; the pinned manifest key keeps the extension ID and its storage.
+Push a `vX.Y.Z` tag to publish a release. [release.yml](../.github/workflows/release.yml) stamps the version and commit into `extension-suite/src/identity.ts` with `scripts/release.xsh`, runs `bootstrap/buildlib-tasks scripts/tasks.xsh run dist`, and uploads `extension-suite-<tag>.zip` with its SHA-256 to GitHub Releases. The workflow does not run tests, so tag a commit whose `ci` run passed. Every release stays downloadable. To roll back, load the folder from an earlier zip; the pinned manifest key keeps the extension ID and its storage.
 
 ## Archive storage
 

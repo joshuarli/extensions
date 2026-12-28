@@ -18,16 +18,16 @@ in the browser page; no cookie or token is written to disk.
    `http://127.0.0.1:9222`, or pass `--cdp-url`. On the `bctl` backend
    (`--backend bctl`), the session defaults to `instagram-archive` or
    `--session NAME`.
-3. Run `pnpm dl oedo <command> [options]`, or
+3. Run `./dl oedo <command> [options]`, or
    `xsh/run oedo-researcher/main.xsh <command>` directly. The launcher uses the
-   runtime pinned in `xsh/runtime.lock`; set `DL_XSH` to an `xsh` binary on a
-   machine without that runner.
+   runtime pinned in `xsh/runtime.lock`; set `DL_XSH` to an `xsh` binary to
+   override it.
 
 ```
-DL_ROOT=/Volumes/Sync/dl-oedo-campaign pnpm dl oedo research [options]
-pnpm dl oedo repair [options]
-pnpm dl oedo stats --out DIR
-pnpm dl oedo build --out DIR
+DL_ROOT=/Volumes/Sync/dl-oedo-campaign ./dl oedo research [options]
+./dl oedo repair [options]
+./dl oedo stats --out DIR
+./dl oedo build --out DIR
 ```
 
 The default output root is `$DL_ROOT/oedo-researcher` (or
