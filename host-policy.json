@@ -262,6 +262,8 @@
   "onefile-core/src/polyglot.ts": "browser: imported by onefile-core/src/workflow.ts",
   "onefile-core/src/workflow.ts": "browser: imported by extension-onefile/src/background.ts",
   "onefile-core/src/zip.ts": "browser: imported by onefile-core/src/polyglot.ts",
+  "onefile/tests/read-built.mjs": "test: read native archives using the TypeScript reader",
+  "onefile/tests/reference.mjs": "test: verify Onefile fixtures against TypeScript",
   "scripts/bench-budget.mjs": "pending: benchmark harness and JS workload driver",
   "scripts/bench-process.mjs": "pending: benchmark harness and JS workload driver",
   "scripts/bench-workload.mjs": "pending: benchmark harness and JS workload driver",
