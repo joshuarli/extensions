@@ -55,11 +55,28 @@ test("installed suite toggles right-click on a local tab through its worker", as
     const send = (kind: string) => extensionPage.evaluate(
       ({ kind, tabId }) => chrome.runtime.sendMessage({ kind, tabId }), { kind, tabId },
     );
+    const popup = await context.newPage();
+    await popup.addInitScript((id) => {
+      const query = chrome.tabs.query.bind(chrome.tabs);
+      chrome.tabs.query = (async (filter: chrome.tabs.QueryInfo) => filter.active
+        ? (await query({})).filter((tab) => tab.id === id) : query(filter)) as typeof chrome.tabs.query;
+    }, tabId);
+    const checkPopup = async (status: "" | "on" | "off") => {
+      await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+      const active = status === "on";
+      await expect(popup.locator("[data-arc-state]")).toHaveText(
+        status === "" ? "Not active" : active ? "On for this tab" : "Off for this tab",
+      );
+      await expect(popup.locator("[data-arc-toggle]")).toHaveText(active ? "Disable right-click" : "Enable right-click");
+    };
     expect(await send("allow-right-click/status")).toEqual({ status: "" });
+    await checkPopup("");
     expect(await send("allow-right-click/toggle")).toEqual({ ok: true });
     await expect.poll(() => send("allow-right-click/status")).toEqual({ status: "on" });
+    await checkPopup("on");
     expect(await send("allow-right-click/toggle")).toEqual({ ok: true });
     await expect.poll(() => send("allow-right-click/status")).toEqual({ status: "off" });
+    await checkPopup("off");
   } finally {
     await context?.close();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));

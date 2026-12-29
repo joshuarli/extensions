@@ -44,6 +44,29 @@ The service worker is emitted as an ES module. Scripts injected with `chrome.scr
 
 The toolchain pins live in [package.json](../package.json), including TypeScript 7.1 through `tsrs`, Vite 8, Effect 4, and Vitest 5. `tsrs` uses the strict options in [tsconfig.json](../tsconfig.json). Its native macOS build supports Apple silicon only, so typechecking is unavailable on Intel Macs.
 
+## Popup model
+
+The suite imports a checked-in ES module so building the extension needs no
+Rust checkout. To reproduce it, build the [XSH compiler at 056ee7b86](https://github.com/laputa-systems/xsh/commit/056ee7b86c47ca36b97040cc1e15febae1dbd6a8)
+in its own checkout with
+`cargo build --locked --release --features checked-browser --example checked-browser`.
+Set `COMPILER` to the absolute path of `target/release/examples/checked-browser`.
+The compiler requires a fresh output path. From this checkout run
+
+```sh
+mkdir -p .work/tmp
+out=$(mktemp -d .work/tmp/popup.XXXXXXXX)
+"$COMPILER" --module extension-suite/src/popup_model.xsh "$out/popup.js" &&
+  cmp "$out/popup.js" extension-suite/src/popup-model.generated.js
+```
+
+When the model changes, review and copy the emitted module, update its
+declarations if the exports changed, and run `pnpm run dist` to refresh the
+embedded assets. The native suite compares the XSH functions, compiled
+module and original TypeScript rules on the same inputs. Run
+`pnpm run test:browser extension-runtime.spec.ts installed-x-profile.spec.ts`
+to check the installed popup and worker.
+
 ## Releases
 
 Push a `vX.Y.Z` tag to publish a release. [release.yml](../.github/workflows/release.yml) stamps the version and commit into `extension-suite/src/identity.ts` with `scripts/release.xsh`, runs `bootstrap/buildlib-tasks scripts/tasks.xsh run dist`, and uploads `extension-suite-<tag>.zip` with its SHA-256 to GitHub Releases. The workflow does not run tests, so tag a commit whose `ci` run passed. Every release stays downloadable. To roll back, load the folder from an earlier zip; the pinned manifest key keeps the extension ID and its storage.

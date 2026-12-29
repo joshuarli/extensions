@@ -114,10 +114,11 @@ or CI priority changes are implied by this campaign.
 
 ### Goal
 
-Everything that runs outside the browser is XSH: command dispatch, archivers, HTTP,
-storage, builds, installation, benchmarks and releases. Native commands run without
-Node, pnpm or TypeScript. The browser extension moves to XSH through
-[XWeb](https://github.com/laputa-systems/xweb) as its compiler gains support. Until a
+The nine terminal commands and their dispatcher run in XSH without Node,
+pnpm or TypeScript. Buildlib runs the build and verification tasks. Vite,
+Playwright and Node still support bundling, installation and tests. The
+browser extension moves to XSH through the
+[XWeb](https://github.com/laputa-systems/xweb) compiler experiment. Until a
 replacement qualifies, the TypeScript version is the reference.
 
 The campaign approved on 2026-12-26 ported Letterboxd, Instagram and Oedo and stopped
@@ -138,32 +139,22 @@ in-memory compression and URL parsing.
 | URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pinned [745589464](https://github.com/laputa-systems/xsh/releases/tag/release-7455894643bc47e87b0b9a108772652d0dbc5203) |
 | Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
 | Letterboxd operations | [#101](https://github.com/joshuarli/extensions/pull/101) shipped XSH supervision, watchdog and snapshot commands | Full crawl remains on hold. Drive tests use a loopback service |
-| ChatGPT archive | XSH dispatches commands, parses flags, converts calendar dates, zoned timestamps and safe decimal limits, selects archive roots, runs `dl chatgpt dedup`, discovers saved accounts, prepares the account directory, imports legacy records, decodes listing rows and computes page offsets, selects conversations, schedules record requests, encodes and appends versions, counts confirmed writes and refreshes, plans attachment jobs, schedules up to four transfers, publishes files and tallies outcomes, publishes the manifest and checkpoint and formats the final progress and terminal summaries | TypeScript handles local wall times and other dates or numbers outside native conversion (including timestamp forms only Date.parse accepts) and supplies the home directory fallback when HOME is missing or empty |
-| X bookmarks, likes, lists | XSH owns command dispatch, flag validation, mixed-target grouping and progress labels, mixed-batch execution and terminal summaries, a native Shadowdriver browser client for X GraphQL requests, dated export folders, legacy folder migration, SQLite initialization, flat-file import, page and folder transactions, scan state persistence, cumulative export assembly, bookmark, like, folder and social list page decoding, streaming JSON publication for collections and social lists, media planning, resume checks, worker assignments, transfer accounting, public media transfers, publication, deduplication, media manifests, HTML rendering, native media batch coordination and debug reports | Helium extension seeding is not yet available natively (fail-soft with a recorded failure, local store continues). Exports with null or non-ASCII sort keys order by the native collation instead of the former Node fallback |
-| X discovery | XSH dispatches all commands, parses flags, generates help, decodes home timelines and profile samples, reads and updates local follow status and owns the SQLite schema, legacy migrations, run leases, page and failure transactions and checkpoints. `bootstrap`, `derive`, `track` and `report` support existing ledgers and compressed pages | Collect, enrich, follow and observe run natively over a Shadowdriver tab. The SDK handles home pages, profile pages and follow-state records outside XSH JSON limits; observe reads GET variables from captured URLs, so POST-body variables would be missed |
+| ChatGPT archive | Native listing, time bounds, selection, downloads, checkpoints, legacy import and deduplication | ISO dates and local wall times are compared with Node in UTC and New York. XSH calendar range and non-ISO Date.parse extensions still differ. |
+| X bookmarks, likes, lists | Native collection, Helium IndexedDB import, SQLite resume, media, JSON and HTML | Null keys sort after printable keys. A non-ASCII key still leaves the snapshot in insertion order pending [XSH #1791](https://github.com/laputa-systems/xsh/issues/1791). |
+| X discovery | Native ledgers, collection, follow and observation | Shadowdriver supplies GET URLs and opt-in POST bodies. Replay covers nested variables, top-level fields and continuation cursors. |
 | Onefile | Native save, explode and repack | Both layouts covered by round-trip tests |
 | Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication | Public item 1 smoke-tested |
 | YouTube | Native public HTTP and all three output formats | Live endpoints remain unqualified |
 | Apple Notes | Native HTML conversion, WebP and Tansu resume | Live Notes access remains untested |
-| Browser track | Capability inventory below and installed-suite baseline | Popup once XWeb has a browser compiler |
+| Browser track | The popup uses checked XSH for right-click labels and Tansu URL eligibility | Keep Chrome APIs and DOM events in the TypeScript adapter until their replacements qualify. |
 
-The launcher dispatches each qualified subcommand independently. Count the
-remaining host exceptions with
-`jaq '[.[] | select(startswith("pending:"))] | length' host-policy.json`.
+### Host cutover
 
-### Resume here
-
-**Completed 2026-12-29.** The ChatGPT and X command cutover is finished: every
-command runs through `./dl` in XSH, the replaced TypeScript host packages
-(`x-archive-cli`, `chatgpt-archive-cli`, `chatgpt-client-core`, `x-client-core`,
-`x-discovery-cli`, `x-discovery-core`) and `lib/xsh-tool.ts` supervision are
-deleted, and `host-policy.json` has no `pending:` entries. Node-free operation
-was proven by running the public-entry suites with `node` shadowed by a failing
-shim (56 tests passed before deletion; the entry suites pass after it). The
-extension/browser track is unchanged TypeScript. Remaining known gaps: native
-Helium seeding for X self archives (fail-soft, recorded), ChatGPT timestamps
-only `Date.parse` accepts, null/non-ASCII export ordering, and POST-variable
-discovery observation.
+[#149](https://github.com/joshuarli/extensions/pull/149) removed the retired
+TypeScript hosts. The native CI task discovers the CLI tests through
+`cli/xsht-config.ini`. The public-entry test fails if its Node shim is called,
+even when the caller hides the exit status. The boundary check rejects every
+`pending:` exception. The fleet mirror follows the default branch's TODO.md.
 
 #### Verification
 
@@ -171,10 +162,10 @@ From the repository root with dependencies installed, run the relevant focused
 suite after each change. The browser-backed ChatGPT test is excluded here.
 
 ```sh
-cd x-archive && xsht test .
-cd chatgpt && xsht test .
-cd x-discovery && xsht test .
-pnpm run vitest run --maxWorkers=1 x-archive-core/test chatgpt-archive-core/test cli/test/x-routing-process.test.ts cli/test/main.test.ts
+(cd x-archive && xsht test .)
+(cd chatgpt && xsht test .)
+(cd x-discovery && xsht test .)
+(cd extension-suite && xsht test .)
 bootstrap/buildlib-tasks scripts/tasks.xsh run lint
 ```
 
@@ -232,20 +223,28 @@ test, `use NAME` finds `tests/NAME.xsh` before the source module, so give them d
 HTML is a data format, so it belongs to XSH and must not depend on XWeb, a browser or
 JavaScript. `stdlib/html.xsh` parses whole documents and fragments, reads text and
 attributes, serializes and escapes. Apple Notes is the first consumer of parsing; the X
-archive renderer is the first consumer of construction. Typed templates and selectors, for
-which [blood-html](https://github.com/jamesward/blood-html) (MIT) is the donor, are not
-written: add them when a consumer needs them. Agree the document representation with
-[XWeb](https://github.com/laputa-systems/xweb) before replacing its own escaping; that
-conversation has not started. The owner asked on #1789 whether the library belongs in XWeb;
-#1794 answers that command-line programs need it without a browser.
+archive renderer is the first consumer of construction. XWeb should use this same document and node model.
+
+[blood-html](https://github.com/jamesward/blood-html) checks template fields
+and selectors against their types, keeps cleaning policy explicit, and uses
+the same template to read back rendered values. Build selectors over XSH node
+indices in document order. A typed extractor must distinguish a missing
+required field from an absent optional one and preserve repeated matches.
+Keep escaped text and attributes separate from policy-approved markup.
+Parsing alone does not sanitize event handlers or unsafe URLs. Before adopting
+a reversible template, test extraction after serialization and reparsing,
+including entities, optional fields, repeated rows and rejected unsafe links.
+The first popup model needs only textContent and Boolean visibility.
 
 ### Browser track
 
-[XWeb at 8f64f3b](https://github.com/laputa-systems/xweb/tree/8f64f3bda20f65de62585fc297d265d1a20616fe)
-renders Stats with a handwritten JavaScript adapter. It has no compiler for
-browser modules yet. Keep the existing DOM, TypeScript and CSS until it can
-produce CSP-compatible bundles for the suite. Keep one Manifest V3 extension,
-its seven feature fragments, permissions and Chrome 120 minimum.
+The [checked XSH compiler](https://github.com/laputa-systems/xsh/commit/056ee7b86c47ca36b97040cc1e15febae1dbd6a8)
+emits named ES module exports for [the popup](../extension-suite/src/popup_model.xsh).
+[Stats Fleet](https://github.com/laputa-systems/xweb/tree/d987d0df) exercises
+the same compiler's predicate output, list membership, search and live refresh.
+The suite keeps its seven feature fragments, Chrome 120 minimum, permissions
+and Manifest V3 security policy. See [development](development.md#popup-model)
+for reproduction.
 
 | Order | Capabilities the replacement needs | Acceptance |
 | --- | --- | --- |
@@ -254,11 +253,11 @@ its seven feature fragments, permissions and Chrome 120 minimum.
 | Worker | Emit ES modules, register Chrome listeners synchronously in the suite alone, decode messages, preserve storage and permissions across suspension | Suite message contracts, worker restart, installed profile and thread tests |
 | Dashboard | Handle large lists, focus, clipboard, durable queues and interrupted operations | ChatGPT browser suite with routed fixtures |
 
-For the first popup comparison, build with `pnpm run dist`, then run
+For the installed popup comparison, build with `pnpm run dist`, then run
 `pnpm run test:browser extension-runtime.spec.ts installed-x-profile.spec.ts`
 and `pnpm run test:browser:chatgpt -g 'the popup copies'`. These tests use fresh
-profiles and local fixtures. They exercise the current implementation and can
-be reused for the compiled candidate.
+profiles and local fixtures. They exercise the compiled labels, worker restart, synthetic IndexedDB seeding,
+profile completion and stop, and transcript copy.
 
 ### Rules
 
@@ -269,7 +268,7 @@ be reused for the compiled candidate.
 - Code needed by both the browser and a CLI may exist twice when both copies pass the
   same fixtures.
 - `host-policy.json` names every remaining script outside XSH and its reason. CI rejects
-  an unlisted one. `pending` entries must reach zero.
+  an unlisted file or a new `pending:` entry.
 - Generic browser operations go to Shadowdriver, generic parsing to XSH; site logic stays here.
 - File missing XSH features upstream with a small reproduction and continue other slices.
 - No signed-in scraping or change to a production archive without the owner's approval.
@@ -315,9 +314,7 @@ matching embedded data. The others cannot be recovered from that file alone.
 
 Live runs have shown incremental updates, threads, media, search, and Ctrl-C with
 export. Expired cursors, rate limits, account changes, malformed answers and concurrent
-runs are tested only against replayed answers. `dl x download` starts through the
-TypeScript `dl` command; `xsh/run x-profile/main.xsh` runs the same program without
-Node.js.
+runs are tested only against replayed answers. Both `dl x download HANDLE` and `xsh/run x-profile/main.xsh HANDLE` run natively.
 
 The [fleet scripting port](https://github.com/laputa-systems/stuff/blob/main/docs/roadmap.md#campaign-typescript-scripting-to-xsh)
 keeps browser programs with their hosts. [x-profile](../x-profile/README.md) is the
@@ -325,8 +322,8 @@ port of the X profile archiver and the first one: `dl x download HANDLE` runs it
 and the TypeScript collector, thread backfill, database and page writers for the
 CLI are gone. Extensions owns X requests, validation, storage, media and rendering.
 [Shadowdriver](https://github.com/joshuarli/shadowdriver/blob/master/docs/roadmap.md#xsh-browser-callers)
-owns generic browser operations. Bookmarks, likes and lists stay in TypeScript, as
-does the extension's own profile page.
+owns generic browser operations. The terminal tools for bookmarks, likes and lists run in XSH.
+The extension still renders its own profile page in TypeScript.
 
 Evidence for the cutover, December 26, 2026:
 
