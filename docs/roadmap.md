@@ -126,32 +126,93 @@ justify keeping host code in TypeScript.
 
 ### Status
 
+**December 28, 2026.** The native host foundation and handoff are on `main` (#94 and
+#95). The foundation passed standards review against `29c48c4`. The runtime update
+depends on [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795).
+
 | Slice | State | Next |
 | --- | --- | --- |
-| Native `dl`, Buildlib tasks, pinned runtime, native suites and language policy in CI | On `feat/native-host` | Merge on green CI |
+| Native `dl`, Buildlib tasks, pinned runtime, native suites and language policy in CI | On `main` | None |
 | Letterboxd, Instagram, Oedo, X profile | Native | First live run of the first three is the owner's |
-| Hacker News | Partial: arguments, decoding, graph (`port/native-hn`) | Needs URL parsing, then HTTP, page, publication |
-| YouTube | Partial: transcript domain (`port/native-youtube`) | Needs URL parsing, then HTTP and command |
-| ChatGPT archive | Partial: state, records, browser client (`port/native-chatgpt`) | Archive loop, media, command |
-| X bookmarks, likes, lists | Partial: decoding, stored snapshots (`port/native-x-archive`) | Browser flow, export, command |
-| X discovery | Partial: report and topic classifier (`port/native-x-discovery`) | Store, browser operations, command |
-| Onefile | Partial: explode and repack (`port/native-onefile`) | Compression, save, command |
-| Apple Notes | Partial: arguments | Needs the HTML library |
-| HTML library | Owned here, delivered in XSH ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | Parser, entities, traversal |
-| URL parsing | Filed in XSH ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | Blocks Hacker News and YouTube |
-| Remaining scripts: benchmarks, extension install, icons | TypeScript or JavaScript | Port; keep only Vite and Playwright adapters |
+| HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) merged at `511c8aadd` | Pin a release containing both XSH changes |
+| URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) on `feat/net-url-html` includes the regenerated Lean exports | Resolve the xld check and merge |
+| ChatGPT archive | Partial: state, records, browser client (`port/native-chatgpt`) | Arguments, archive loop, media, command |
+| X bookmarks, likes, lists | Partial: decoding, stored snapshots (`port/native-x-archive`) | Arguments, browser flow, export, command |
+| X discovery | Partial report, topic classifier and printable ASCII comparison (`port/native-x-discovery`) | Store, browser operations, command |
+| Onefile | Explode and repack with raw DEFLATE and the generated loader (`port/native-onefile`) | Save and command integration |
+| Hacker News | Partial: arguments, decoding, graph (`port/native-hn`) | After the runtime update: HTTP, page, publication |
+| YouTube | Partial: transcript domain (`port/native-youtube`) | After the runtime update: HTTP and command |
+| Apple Notes | Partial: arguments, on `main` | After the runtime update: conversion, pictures, command |
+| Benchmarks, extension install, icons | TypeScript or JavaScript | Port; keep only Vite and Playwright adapters |
 | Browser track | Not started | Capability inventory, then the suite popup |
 
 A partial port is not reachable from `dl`. `dl` starts the TypeScript command until the
 native one passes the same recorded inputs.
 
+### Resume here
+
+1. **Finish XSH #1795.** Use `feat/net-url-html` in the XSH worktree `.work/wt/url-html`.
+   The xld workflow rejects every Cargo.lock change, including the direct dependency
+   from xsh-net to the already locked url crate. Inspect `gh pr checks 1795` in XSH.
+   The PR records local gate limits and the URL conformance gaps. Keep origin and
+   credential policy in each caller.
+2. **Update the runtime.** XSH publishes a `release-<sha>` pre-release after a green
+   `master`; it takes over an hour. Move `xsh/runtime.lock` and `bootstrap/*.lock` together:
+   `scripts/boundary.xsh` requires `bootstrap/buildlib-tasks.lock` to start with
+   `xsh/runtime.lock`, so this may need a Buildlib release first. Run
+   `bootstrap/buildlib-tasks scripts/tasks.xsh run native` and `xsh/run scripts/boundary.xsh`.
+3. **Continue the four independent ports.** The worktrees under `.work/wt/` for ChatGPT,
+   X bookmarks, X discovery and Onefile include `main` through `ba787dc`. Each passes
+   the host policy check. Keep using its pinned checker for replay tests.
+4. **Then Apple Notes, Hacker News and YouTube**, the remaining scripts, and the browser track.
+5. **Before calling the campaign done**, replace the duplicate escaping helpers (such as
+   `x-profile/html.xsh`) with the HTML library, check each shared TypeScript core module by
+   module, and bring the 110 `pending` lines in `host-policy.json` to zero.
+
+### Port requirements
+
+Each port ends as `xsh/run TOOL/main.xsh ARGS` doing everything the TypeScript command
+does: flags, defaults, environment variables, output, exit codes, files, resume and Ctrl-C.
+Its tests run `main.xsh` against a replayed browser and compare with the TypeScript
+output. `x-profile/` and `instagram/` are finished examples. Then the same change wires
+`cli/main.xsh`, updates `host-policy.json` and deletes the TypeScript it replaces.
+
+- **ChatGPT** (reference `chatgpt-archive-cli`, `chatgpt-archive-core`, `chatgpt-client-core`):
+  selection and timeframe, paging with early stop, append-only archive with cross-day
+  checkpoints and legacy import, media with the size cap. Refuse a changed account before
+  any write. Tokens never reach disk, logs or errors.
+- **X bookmarks, likes, following, followers** (`x-archive-cli`, `x-archive-core`,
+  `x-client-core`): credential capture, paging, merge, media, HTML and JSON output, legacy
+  extension import. Match X status and media addresses strictly and reject any other host.
+- **X discovery** (`x-discovery-cli`, `x-discovery-core`, `docs/x-discover`): the store,
+  including deflated page blocks in old databases, every subcommand, ledger locks and resume.
+  Use `collation.compare` for printable ASCII ties. Its tests compare all 9,025 pairs
+  with English `localeCompare` and cover mixed-case prefixes. General Unicode collation
+  remains open in [XSH #1791](https://github.com/laputa-systems/xsh/issues/1791).
+- **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): implement
+  `save` with the embedded capture script from `lib/generated`. After the pin update,
+  replace file-based compression with `compression.compress` using raw DEFLATE.
+  Each reader must open the other's archives.
+- **Apple Notes** (`apple-notes-cli/src/html.ts` and its tests): the first user of the HTML
+  library.
+- **Scripts:** keep command names, flags and output. `scripts/bench.test.ts` is the reference
+  for benchmark selection and budgets. Use Shadowdriver to install the extension if it can
+  load an unpacked one.
+
+Test with the pinned `xsht` from `bootstrap/xsht-runtime.lock`, not the one on `PATH`. In a
+test, `use NAME` finds `tests/NAME.xsh` before the source module, so give them different names.
+
 ### HTML library
 
 HTML is a data format, so it belongs to XSH and must not depend on XWeb, a browser or
-JavaScript. Apple Notes is the first consumer of parsing; the X archive renderer is the
-first consumer of construction. [blood-html](https://github.com/jamesward/blood-html) (MIT)
-is the donor for tree building, entities, selectors and typed templates. Agree the
-document representation with XWeb before replacing its own escaping.
+JavaScript. `stdlib/html.xsh` parses whole documents and fragments, reads text and
+attributes, serializes and escapes. Apple Notes is the first consumer of parsing; the X
+archive renderer is the first consumer of construction. Typed templates and selectors, for
+which [blood-html](https://github.com/jamesward/blood-html) (MIT) is the donor, are not
+written: add them when a consumer needs them. Agree the document representation with
+[XWeb](https://github.com/laputa-systems/xweb) before replacing its own escaping; that
+conversation has not started. The owner asked on #1789 whether the library belongs in XWeb;
+#1794 answers that command-line programs need it without a browser.
 
 ### Browser track
 
