@@ -1,18 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
   collect,
   collectLikes,
 } from "../../x-archive-core/src/collector.ts";
-import {
-  bookmarksFolderName,
-  likesFolderName,
-} from "../../x-archive-core/src/export-paths.ts";
 import { buildDebugReport } from "../../x-archive-core/src/debug.ts";
 import { RequestFailure } from "../../x-archive-core/src/api.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
 import type { Credentials } from "../../x-archive-core/src/capture.ts";
-import { buildMediaManifest, FsBookmarksStore, FsLikesStore, type MediaPlan } from "./fs-store.ts";
+import { archiveFolder, migrateFlatSelfFolders, buildMediaManifest, FsBookmarksStore, FsLikesStore, type MediaPlan } from "./fs-store.ts";
 import type { Backend } from "./backend.ts";
 import {
   buildDeps,
@@ -107,7 +102,6 @@ interface FinishExportInput {
 
 async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   const { session, credentials, options, status, outDir, folder, jsonFile, archive, posts, jobsAll, debugTool, archiveMeta, collectionReason } = input;
-  mkdirSync(outDir, { recursive: true });
   const missingFromArchive = jobsAll.missing;
   const jobs = filterCompletedMedia(jobsAll.jobs, outDir);
   const limitText = formatSize(options.maxMediaBytes);
@@ -218,9 +212,8 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
   if (options.action === "export" && archive.bookmarks.length === 0) {
     throw new Error("The local bookmarks archive is empty. Run `x download self` without --export-only.");
   }
-  const folder = join(accountHandle, bookmarksFolderName());
+  const folder = archiveFolder(options.outRoot, accountHandle, "bookmarks");
   const outDir = join(options.outRoot, folder);
-  mkdirSync(outDir, { recursive: true });
   writeJsonFile(join(outDir, "bookmarks.json"), archive, 0o644);
   return finishExport({
     session, credentials, options, status, outDir, folder,
@@ -264,9 +257,8 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
   if (options.action === "export" && archive.likes.length === 0) {
     throw new Error("The local likes archive is empty. Run `x download self` without --export-only.");
   }
-  const folder = join(accountHandle, likesFolderName());
+  const folder = archiveFolder(options.outRoot, accountHandle, "likes");
   const outDir = join(options.outRoot, folder);
-  mkdirSync(outDir, { recursive: true });
   writeJsonFile(join(outDir, "likes.json"), archive, 0o644);
   return finishExport({
     session, credentials, options, status, outDir, folder,
@@ -278,32 +270,6 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
     archiveMeta: archive.export_metadata,
     collectionReason: archive.export_metadata.collection.reason,
   });
-}
-
-const SELF_FOLDER_PREFIXES = ["bookmarks-", "likes-", "social-"] as const;
-
-function migrateFlatSelfFolders(outRoot: string, screenName: string): number {
-  if (!existsSync(outRoot)) return 0;
-  const moves: Array<{ source: string; destination: string; name: string }> = [];
-  for (const entry of readdirSync(outRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const prefix = SELF_FOLDER_PREFIXES.find((candidate) => entry.name.startsWith(candidate));
-    if (!prefix || !/^\d{4}-\d{2}-\d{2}$/u.test(entry.name.slice(prefix.length))) continue;
-    moves.push({
-      source: join(outRoot, entry.name),
-      destination: join(outRoot, screenName, entry.name),
-      name: entry.name,
-    });
-  }
-  for (const move of moves) {
-    if (existsSync(move.destination)) {
-      throw new Error("Cannot move " + move.name + " under @" + screenName + ": " + move.destination + " already exists.");
-    }
-  }
-  if (moves.length === 0) return 0;
-  mkdirSync(join(outRoot, screenName), { recursive: true });
-  for (const move of moves) renameSync(move.source, move.destination);
-  return moves.length;
 }
 
 export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {

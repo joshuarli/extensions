@@ -48,7 +48,13 @@ bookmarks or likes.
 (`~/.local/share/dl/x` by default; `X_ARCHIVE_DOWNLOADS` or `--out=DIR`
 overrides it). A self export writes `<root>/<your-handle>/bookmarks-<date>/` and
 `<root>/<your-handle>/likes-<date>/`; existing flat self folders are moved
-under the handle on the first run. A profile export writes `<root>/<handle>/` and is
+under the handle on the first run. Dates use UTC. `x-archive/layout.xsh` checks
+every destination before moving the first folder. An existing destination,
+including a dangling symlink, stops the move. Use ordinary directories for
+the handle and dated exports. Individual renames can be retried if a run stops
+partway through.
+
+A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts
 newer than what is already archived and stops as soon as a timeline page is
 fully covered by the archive. Each export folder holds `<kind>.json`

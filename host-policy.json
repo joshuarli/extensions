@@ -308,7 +308,6 @@
   "x-archive-core/src/collector.ts": "browser: imported by extension-x-archive/src/profile-archive.ts",
   "x-archive-core/src/conversation.ts": "browser: imported by extension-x-archive/src/thread-conversation.ts",
   "x-archive-core/src/debug.ts": "pending: x-archive-core host implementation until native differential parity",
-  "x-archive-core/src/export-paths.ts": "pending: x-archive-core host implementation until native differential parity",
   "x-archive-core/src/export-types.ts": "pending: media export types used by the X CLI and debug report",
   "x-archive-core/test/reference-media.ts": "test: original media plan and manifest for XSH differential tests",
   "x-archive-core/test/reference-assembly.ts": "test: original cumulative export and raw payload derivation for differential tests",
