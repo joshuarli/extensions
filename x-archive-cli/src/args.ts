@@ -35,7 +35,8 @@ export type Command =
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "download"; args: ParsedArgs }
-  | { kind: "lists"; args: ParsedArgs };
+  | { kind: "lists"; args: ParsedArgs }
+  | { kind: "self"; args: ParsedArgs };
 
 export { DEFAULT_MAX_MEDIA_BYTES };
 
@@ -44,7 +45,7 @@ const decode = Schema.decodeUnknownSync(Schema.Union([
   Schema.Struct({ kind: Schema.Literal("help") }),
   Schema.Struct({ kind: Schema.Literal("version") }),
   Schema.Struct({
-    kind: Schema.Literals(["lists", "download"]),
+    kind: Schema.Literals(["lists", "download", "self"]),
     batches: Schema.Array(batch), profileOptions: Schema.Array(Schema.String),
     action: Schema.Literals(["download", "collect", "export"]), render: Schema.Boolean,
     maxMediaBytes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
