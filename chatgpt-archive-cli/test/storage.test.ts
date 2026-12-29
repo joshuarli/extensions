@@ -42,6 +42,22 @@ describe("native record writer", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it("reads adjacent records without consuming the next length prefix", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-adjacent-"));
+    const path = join(dir, "records.jsonl");
+    const root = join(import.meta.dirname, "../..");
+    const lines = [lineFor("one", "😀".repeat(17000)), lineFor("two", "雪"), lineFor("three", "last")];
+    try {
+      const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
+        input: lines.map(line => Buffer.byteLength(line) + "\n" + line).join(""),
+        encoding: "utf8", timeout: 10000,
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe("1\n2\n3\n");
+      expect(readFileSync(path, "utf8")).toBe(lines.join("\n") + "\n");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("rejects a truncated frame even when its prefix is a complete valid record", () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-truncated-"));
     const path = join(dir, "records.jsonl");
