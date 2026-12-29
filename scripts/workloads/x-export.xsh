@@ -78,7 +78,10 @@ tempdir dir {
     let data = json.encode({records: batch, exportedAt: AT})?
     path.write_new(data)?
     let restored = json.read(path)?.require(Restored)?.records
-    guard restored.len() == 500 and restored[499].tweet_id == "9000000000000499" else { eprint "Export changed record count or identity"; exit 1 }
+    guard restored.len() == 500 else { eprint "Export changed record count"; exit 1 }
+    for i in range(500) {
+      guard restored[i].tweet_id == f"{9000000000000000 + i}" else { eprint f"Export changed record {i}"; exit 1 }
+    }
     samples += [{bytes: data.byte_len(), records: 500, work: 500}]
   }
 }

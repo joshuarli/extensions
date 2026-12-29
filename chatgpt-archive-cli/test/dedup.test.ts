@@ -170,8 +170,9 @@ it("reconstructs native indexes using the reference node hashes and version read
     mkdirSync(expected);
     writeFileSync(join(expected, "records.jsonl"), source);
     await buildDedupIndex(createNodeArchiveFs(), expected, decode);
+    writeFileSync(join(root, "node"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
     const command = spawnSync(join(import.meta.dirname, "../../dl"), ["chatgpt", "dedup", "--out", root], {
-      encoding: "utf8", env: { ...process.env, PATH: "/usr/bin:/bin" },
+      encoding: "utf8", env: { ...process.env, PATH: root + ":" + process.env["PATH"] },
     });
     expect(command.status, command.stderr).toBe(0);
     expect(command.stdout).toContain("Deduped 1 account(s): 4 unique nodes across 2 versions.");
