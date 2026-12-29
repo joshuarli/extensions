@@ -22,7 +22,6 @@
   "chatgpt-archive-cli/src/download.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/src/main.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/src/media.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
-  "chatgpt-archive-cli/src/state.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/src/storage.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/test/args.test.ts": "test: chatgpt-archive-cli fixtures and compatibility checks against JS behavior",
   "chatgpt-archive-cli/test/cdp-live.test.ts": "test: chatgpt-archive-cli fixtures and compatibility checks against JS behavior",

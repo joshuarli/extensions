@@ -46,7 +46,7 @@ function recordAppender(fs: ArchiveFs, path: string, existing: string): (line: s
   };
 }
 
-function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
+function importLegacyRecords(fs: ArchiveFs & FakeFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
   const existing = fs.readText(recordsPath) ?? "";
   const saved = scanRecordLines(existing, archive).byId;
   const append = recordAppender(fs, recordsPath, existing);
@@ -62,7 +62,7 @@ function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string
 }
 
 function readArchiveState(
-  fs: ArchiveFs,
+  fs: ArchiveFs & FakeFs,
   outRoot: string,
   outputDir: string,
   accountId: string,
@@ -82,6 +82,7 @@ function readArchiveState(
 }
 
 export interface FakeFs {
+  listDirs(path: string): readonly string[];
   files: Map<string, string>;
   bytes: Map<string, Uint8Array>;
   renames: Array<readonly [string, string]>;
@@ -344,4 +345,26 @@ export function createReporter(): ProgressReporter & { reports: ProgressReport[]
     },
     finish() {},
   };
+}
+
+export function knownAccountIds(fs: ArchiveFs & FakeFs, outRoot: string): string[] {
+  const ids = new Set<string>();
+  for (const name of fs.listDirs(outRoot)) {
+    if (LEGACY_FOLDER.test(name) || !name.startsWith("chatgpt-")) continue;
+    const path = join(outRoot, name, "manifest.json");
+    const raw = fs.readText(path);
+    if (raw === null) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      throw new Error("The archive manifest at " + path + " is unreadable.");
+    }
+    if (value === null || typeof value !== "object") {
+      throw new Error("The archive manifest at " + path + " is unreadable.");
+    }
+    const accountId = (value as Record<string, unknown>)["accountId"];
+    if (typeof accountId === "string" && accountId !== "") ids.add(accountId);
+  }
+  return [...ids];
 }

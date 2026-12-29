@@ -156,7 +156,9 @@ derived from file ids and optional pointer file names only.
   before appending. The CLI waits for the
   record count before requesting the next chat. An unconfirmed write stops the
   run before manifest and checkpoint publication, even during interruption.
-- `src/state.ts` — local account discovery.
+- `chatgpt/accounts.xsh` reads account IDs from local manifests before download.
+  It skips daily archives and directory symlinks. A malformed manifest stops
+  the scan so a partial list cannot select the wrong account.
 - `src/main.ts` — importable command entry point; `src/cli.ts` is the process wrapper.
 - Interrupt control and media size parsing are shared with the X CLI through
   `lib/cli.ts` and `lib/media.ts`.
