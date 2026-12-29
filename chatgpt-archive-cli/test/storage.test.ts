@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createDiskFixture } from "./reference.ts";
 import { extractMediaJobs } from "../../chatgpt-archive-core/src/index.ts";
-import { createNodeArchiveFs } from "../src/storage.ts";
+import { writeAtomicFile } from "../../lib/storage.ts";
 import { chat, createMemoryFs, referenceLine } from "./fakes.ts";
 
 function pending(id: string, title: string, record: unknown = { id }) {
@@ -26,9 +27,9 @@ describe("native record writer", () => {
       pending("reserved", "literal", JSON.parse('{"__proto__":{"v":2},"a":3}')),
     ];
     try {
-      await createNodeArchiveFs().appendRecords(path, (async function* () { yield* values; })());
+      await createDiskFixture().appendRecords(path, (async function* () { yield* values; })());
       expect(readFileSync(path, "utf8")).toBe((await Promise.all(values.map(referenceLine))).join("\n") + "\n");
-      expect(createNodeArchiveFs().select(path, values.map(item => item.chat), {
+      expect(createDiskFixture().select(path, values.map(item => item.chat), {
         field: "updated", since: null, until: null,
       }, null)).toEqual({ todo: [], skipped: values.length });
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -47,7 +48,7 @@ describe("native record writer", () => {
       throw new Error("source stopped");
     }
     try {
-      await expect(createNodeArchiveFs().appendRecords(path, records())).rejects.toThrow("source stopped");
+      await expect(createDiskFixture().appendRecords(path, records())).rejects.toThrow("source stopped");
       expect(readFileSync(path, "utf8")).toBe(await referenceLine(first) + "\n" + await referenceLine(second) + "\n");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -62,7 +63,7 @@ describe("native record writer", () => {
     }
     try {
       writeFileSync(path, "torn");
-      await expect(createNodeArchiveFs().appendRecords(path, records())).rejects.toThrow(/not confirmed/);
+      await expect(createDiskFixture().appendRecords(path, records())).rejects.toThrow(/not confirmed/);
       expect(advanced).toBe(false);
       expect(readFileSync(path, "utf8")).toBe("torn");
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -106,7 +107,7 @@ describe("native archive metadata", () => {
   it("matches the reference for escaped failures, oversized files and a stopped scan", async () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-metadata-"));
     try {
-      const disk = createNodeArchiveFs();
+      const disk = createDiskFixture();
       const { state, outputDir } = disk.prepare(root, "account-1");
       const active = { chats: [], pages: 7, enumerated: true };
       const archived = { chats: [], pages: 2, enumerated: false };
@@ -119,9 +120,17 @@ describe("native archive metadata", () => {
           oversized: ["a.jpg", "b😀.png"],
         },
       };
-      const actual = await disk.summarize(outputDir, state, active, archived, true, details);
-      const expected = await createMemoryFs().summarize(outputDir, state, active, archived, true, details);
+      const memory = createMemoryFs();
+      const published = vi.fn();
+      const actual = await disk.publish(outputDir, state, active, archived, true, details, published);
+      const expected = await memory.publish(outputDir, state, active, archived, true, details, () => {});
       expect(actual).toEqual(expected);
+      expect(published).toHaveBeenCalledOnce();
+      for (const file of ["manifest.json", "state.json"]) {
+        const path = join(outputDir, file);
+        expect(disk.readText(path)).toBe(memory.readText(path));
+        expect(statSync(path).mode & 0o777).toBe(0o600 & ~process.umask());
+      }
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
@@ -130,7 +139,7 @@ describe("native attachment planning", () => {
   it("matches the reference across versions, damaged lines and Unicode filenames", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-plan-"));
     try {
-      const fs = createNodeArchiveFs();
+      const fs = createDiskFixture();
       const file = join(dir, "records.jsonl");
       expect(await fs.mediaJobs(file)).toEqual([]);
       const first = ["file-service://猫😀", { asset_pointer: { file_id: "猫😀", filename: "../Réel.png" } }];
@@ -153,7 +162,7 @@ describe("native attachment planning", () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-plan-stop-"));
     const controller = new AbortController();
     try {
-      const fs = createNodeArchiveFs();
+      const fs = createDiskFixture();
       const marker = join(dir, "started");
       const driver = join(dir, "driver");
       writeFileSync(driver, '#!/bin/sh\nsleep 20 &\nworker=$!\ntrap \'wait "$worker"; exit 0\' TERM\nprintf "%s %s" "$$" "$worker" > "$3"\nwait "$worker"\n', { mode: 0o700 });
@@ -177,14 +186,14 @@ describe("native attachment planning", () => {
   });
 });
 
-describe("ChatGPT archive text publication", () => {
+describe("reference text publication", () => {
   it("replaces exact private text while preserving a foreign staging file", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-text-publication-"));
     try {
-      const fs = createNodeArchiveFs(), target = join(root, "nested", "manifest.json"), foreign = target + ".part";
-      fs.writeAtomicText(target, "{\"first\":true}\n");
+      const target = join(root, "nested", "manifest.json"), foreign = target + ".part";
+      writeAtomicFile(target, "{\"first\":true}\n");
       writeFileSync(foreign, "foreign stage");
-      fs.writeAtomicText(target, "{\"next\":\"café\"}\n");
+      writeAtomicFile(target, "{\"next\":\"café\"}\n");
       expect(readFileSync(target, "utf8")).toBe("{\"next\":\"café\"}\n");
       expect(statSync(target).mode & 0o777).toBe(0o600 & ~process.umask());
       expect(readFileSync(foreign, "utf8")).toBe("foreign stage");
@@ -197,16 +206,64 @@ describe("ChatGPT archive text publication", () => {
   it("preserves a foreign stage and destination contents when publication fails", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-text-failure-"));
     try {
-      const fs = createNodeArchiveFs(), target = join(root, "state.json"), foreign = target + ".part";
+      const target = join(root, "state.json"), foreign = target + ".part";
       mkdirSync(target);
       writeFileSync(join(target, "keep"), "old contents");
       writeFileSync(foreign, "other write");
-      expect(() => fs.writeAtomicText(target, "replacement")).toThrow(expect.objectContaining({ code: "EISDIR" }));
+      expect(() => writeAtomicFile(target, "replacement")).toThrow(expect.objectContaining({ code: "EISDIR" }));
       expect(readFileSync(join(target, "keep"), "utf8")).toBe("old contents");
       expect(readFileSync(foreign, "utf8")).toBe("other write");
       expect(readdirSync(root).sort()).toEqual(["state.json", "state.json.part"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("native publication order", () => {
+  const listing = { chats: [], pages: 1, enumerated: true };
+  const details = {
+    since: null, until: null, timeField: "updated" as const, createdAt: "2026-12-29T00:00:00Z",
+    media: { downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [] },
+  };
+
+  it.each(["manifest.json", "state.json"])("preserves existing data when %s cannot be replaced", async (blocked) => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-publish-"));
+    try {
+      const disk = createDiskFixture();
+      const { state, outputDir } = disk.prepare(root, "account-1");
+      const target = join(outputDir, blocked);
+      const peer = blocked === "manifest.json" ? "state.json" : "manifest.json";
+      const other = join(outputDir, peer);
+      mkdirSync(target);
+      writeFileSync(join(target, "keep"), "existing");
+      writeFileSync(target + ".part", "foreign");
+      writeFileSync(other, "previous");
+      linkSync(other, other + ".saved");
+      const published = vi.fn();
+      await expect(disk.publish(outputDir, state, listing, listing, false, details, published)).rejects.toThrow();
+      expect(disk.readText(join(target, "keep"))).toBe("existing");
+      expect(disk.readText(target + ".part")).toBe("foreign");
+      expect(disk.readText(other + ".saved")).toBe("previous");
+      expect(readdirSync(outputDir).sort()).toEqual([blocked, blocked + ".part", peer, peer + ".saved"].sort());
+      if (blocked === "manifest.json") {
+        expect(published).not.toHaveBeenCalled();
+        expect(disk.readText(other)).toBe("previous");
+      } else {
+        expect(published).toHaveBeenCalledOnce();
+        expect(JSON.parse(disk.readText(other)!)).toMatchObject({ accountId: "account-1", total: 0 });
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("rejects invalid counts before publishing either file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-invalid-"));
+    try {
+      const disk = createDiskFixture();
+      const { state, outputDir } = disk.prepare(root, "account-1");
+      const bad = { ...details, media: { ...details.media, failed: -1 } };
+      await expect(disk.publish(outputDir, state, listing, listing, false, bad, () => {})).rejects.toThrow("Invalid archive media counts.");
+      expect(readdirSync(outputDir)).toEqual([]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

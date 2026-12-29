@@ -146,15 +146,11 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
   if (signal?.aborted) stopped = true;
 
-  const { total, archived: archivedCount, undecodable, manifest, checkpoint } =
-    await fs.summarize(outputDir, prepared.state, active, archived, stopped, {
+  const { total, archived: archivedCount, undecodable } =
+    await fs.publish(outputDir, prepared.state, active, archived, stopped, {
       createdAt: new Date(deps.now()).toISOString(),
       since: options.since, until: options.until, timeField: options.timeField, media,
-    });
-  fs.writeAtomicText(manifestPath, manifest);
-  reporter.update({ phase: "manifest", done: 1, total: 1 });
-
-  fs.writeAtomicText(join(outputDir, "state.json"), checkpoint);
+    }, () => reporter.update({ phase: "manifest", done: 1, total: 1 }));
 
   const summary: DownloadSummary = {
     written,

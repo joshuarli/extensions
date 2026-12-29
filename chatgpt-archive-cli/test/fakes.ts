@@ -11,7 +11,7 @@ import type {
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs, PendingRecord } from "../src/storage.ts";
-import { sha256Hex, splitLines } from "./reference.ts";
+import { sha256Hex, splitLines, type ReferenceFiles } from "./reference.ts";
 
 const reference = createChatgptArchive(makeDeps(new FakeTransport()).deps);
 
@@ -38,7 +38,7 @@ function scanRecordLines(content: string, archive: ChatgptArchive): { byId: Map<
 }
 
 /** Keep a torn final line verbatim, but never append a record onto it. */
-function recordAppender(fs: ArchiveFs, path: string, existing: string): (line: string) => void {
+function recordAppender(fs: ReferenceFiles, path: string, existing: string): (line: string) => void {
   let needsSeparator = existing !== "" && !existing.endsWith("\n");
   return (line) => {
     fs.appendText(path, (needsSeparator ? "\n" : "") + line + "\n");
@@ -81,7 +81,7 @@ function readArchiveState(
   return state;
 }
 
-export interface FakeFs {
+export interface FakeFs extends ReferenceFiles {
   listDirs(path: string): readonly string[];
   files: Map<string, string>;
   bytes: Map<string, Uint8Array>;
@@ -125,7 +125,7 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
         skipped: chats.filter(chat => saved.has(chat.id)).length,
       };
     },
-    async summarize(dir, prior, active, archived, stopped, details) {
+    async publish(dir, prior, active, archived, stopped, details, onManifest) {
       const archive = createFakeArchive();
       const text = this.readText(join(dir, "records.jsonl")) ?? "";
       const { byId, undecodable } = scanRecordLines(text, archive);
@@ -144,13 +144,13 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       }
       const total = byId.size;
       const archivedCount = [...byId.keys()].filter(id => archivedIds.has(id)).length;
-      return {
-        total, archived: archivedCount, undecodable,
-        manifest: reference.buildManifest({
-          ...details, accountId: prior.accountId, total, archived: archivedCount, sha256OfRecords: await sha256Hex(text),
-        }),
-        checkpoint: encodeArchiveState({ ...prior, scopes }),
-      };
+      const manifest = reference.buildManifest({
+        ...details, accountId: prior.accountId, total, archived: archivedCount, sha256OfRecords: await sha256Hex(text),
+      });
+      filesByName.set(join(dir, "manifest.json"), manifest);
+      onManifest();
+      filesByName.set(join(dir, "state.json"), encodeArchiveState({ ...prior, scopes }));
+      return { total, archived: archivedCount, undecodable };
     },
     async mediaJobs(path, signal) {
       const jobs = new Map<string, MediaJob>();
@@ -186,10 +186,6 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       filesByName.set(path, (filesByName.get(path) ?? "") + text);
     },
     writeText(path, text) {
-      filesByName.set(path, text);
-    },
-    writeAtomicText(path, text) {
-      filesByName.delete(path + ".part");
       filesByName.set(path, text);
     },
     listDirs(path) {
