@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
-import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob, type TimeField } from "../../chatgpt-archive-core/src/index.ts";
+import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob, type MediaManifest, type TimeField } from "../../chatgpt-archive-core/src/index.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
 const checkout = join(import.meta.dirname, "../..");
@@ -60,7 +60,12 @@ async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]
   }
 }
 
-async function appendRecords(path: string, records: AsyncIterable<string>): Promise<void> {
+export interface PendingRecord {
+  readonly chat: ChatRef;
+  readonly body: string;
+}
+
+async function appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void> {
   const child = spawn(join(checkout, "xsh/run"), [join(checkout, "chatgpt/append.xsh"), path], {
     stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32",
   });
@@ -69,7 +74,8 @@ async function appendRecords(path: string, records: AsyncIterable<string>): Prom
   const acknowledgments = replies[Symbol.asyncIterator]();
   async function* frames() {
     let count = 0;
-    for await (const line of records) {
+    for await (const { chat, body } of records) {
+      const line = JSON.stringify(chat) + "\n" + body;
       yield Buffer.byteLength(line) + "\n" + line;
       const reply = await acknowledgments.next();
       count++;
@@ -99,12 +105,12 @@ export interface Listing {
   readonly enumerated: boolean;
 }
 
-interface ArchiveSummary {
-  total: number;
-  archived: number;
-  undecodable: number;
-  sha256OfRecords: string;
-  next: ArchiveState;
+interface RunDetails {
+  createdAt: string;
+  since: string | null;
+  until: string | null;
+  timeField: TimeField;
+  media: MediaManifest;
 }
 
 const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
@@ -112,8 +118,23 @@ const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
   total: count,
   archived: count,
   undecodable: count,
-  sha256OfRecords: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  manifest: Schema.String,
   checkpoint: Schema.String,
+}));
+
+const decodeManifest = Schema.decodeUnknownSync(Schema.Struct({
+  format: Schema.Literal("chatgpt-archive"),
+  version: Schema.Literal(1),
+  accountId: Schema.String, createdAt: Schema.String,
+  since: Schema.NullOr(Schema.String), until: Schema.NullOr(Schema.String),
+  timeField: Schema.Literals(["created", "updated"]),
+  total: count, archived: count,
+  sha256OfRecords: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  media: Schema.Struct({
+    downloaded: count, failed: count, skipped: count,
+    errors: Schema.Array(Schema.Struct({ id: Schema.String, error: Schema.String })),
+    oversized: Schema.Array(Schema.String),
+  }),
 }));
 
 const decodeSelection = Schema.decodeUnknownSync(Schema.Struct({
@@ -125,14 +146,14 @@ export interface ArchiveFs {
   select(path: string, chats: ChatRef[], window: {
     field: TimeField; since: number | null; until: number | null;
   }, limit: number | null): ReturnType<typeof decodeSelection>;
-  summarize(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean): Promise<ArchiveSummary>;
+  summarize(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean, details: RunDetails): Promise<ReturnType<typeof decodeSummary>>;
   prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
   readText(path: string): string | null;
   /** Stream lines without materializing the whole file. */
   readLines(path: string): AsyncIterable<string>;
-  appendRecords(path: string, records: AsyncIterable<string>): Promise<void>;
+  appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void>;
   appendText(path: string, text: string): void;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
@@ -173,17 +194,24 @@ export function createNodeArchiveFs(): ArchiveFs {
       }
       return selection;
     },
-    async summarize(dir, prior, active, archived, stopped) {
+    async summarize(dir, prior, active, archived, stopped, details) {
+      const input = JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped, details });
       const result = execFileSync(join(checkout, "xsh/run"), [
         join(checkout, "chatgpt/summarize.xsh"), dir, prior.accountId,
       ], {
         encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
-        input: JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped }),
+        input,
+        // Both files travel as JSON strings. Allow for escaping and per-entry indentation.
+        maxBuffer: 4096 + Buffer.byteLength(input) * 2 + 128 * (details.media.errors.length + details.media.oversized.length),
       });
-      const { checkpoint, ...summary } = decodeSummary(JSON.parse(result));
-      const next = decodeArchiveState(checkpoint);
+      const summary = decodeSummary(JSON.parse(result));
+      const manifest = decodeManifest(JSON.parse(summary.manifest));
+      if (manifest.accountId !== prior.accountId || manifest.total !== summary.total || manifest.archived !== summary.archived) {
+        throw new Error("Invalid archive manifest.");
+      }
+      const next = decodeArchiveState(summary.checkpoint);
       if (!next || next.accountId !== prior.accountId) throw new Error("Invalid archive checkpoint.");
-      return { ...summary, next };
+      return summary;
     },
     mediaJobs,
     mkdir(path) {

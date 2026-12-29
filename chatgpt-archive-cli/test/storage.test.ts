@@ -5,24 +5,50 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { extractMediaJobs } from "../../chatgpt-archive-core/src/index.ts";
 import { createNodeArchiveFs } from "../src/storage.ts";
-import { lineFor } from "./fakes.ts";
+import { chat, createMemoryFs, referenceLine } from "./fakes.ts";
+
+function pending(id: string, title: string, record: unknown = { id }) {
+  return { chat: chat(id, title, 1), body: JSON.stringify(record) };
+}
+
+function payload(item: ReturnType<typeof pending>): string {
+  return JSON.stringify(item.chat) + "\n" + item.body;
+}
 
 describe("native record writer", () => {
+  it("matches the reference envelope and digest without reordering the original body", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-encoding-"));
+    const path = join(dir, "records.jsonl");
+    const values = [
+      pending("a/'😀?#", "Title\n雪", { z: "first", a: { y: 2, x: [null, true, "line\n"] } }),
+      pending("numeric", "format", ['雪 "100000000000000000000"', 1e-7, 1e-6, 1e20, -1e20, 1e21, 0.000004321, -3.125]),
+      pending("keys", "order", { "\ue000": "after", "😀": "before", "10": 1, "2": 2 }),
+      pending("reserved", "literal", JSON.parse('{"__proto__":{"v":2},"a":3}')),
+    ];
+    try {
+      await createNodeArchiveFs().appendRecords(path, (async function* () { yield* values; })());
+      expect(readFileSync(path, "utf8")).toBe((await Promise.all(values.map(referenceLine))).join("\n") + "\n");
+      expect(createNodeArchiveFs().select(path, values.map(item => item.chat), {
+        field: "updated", since: null, until: null,
+      }, null)).toEqual({ todo: [], skipped: values.length });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it("confirms each record before advancing, including a multi-chunk Unicode record", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-writer-"));
     const path = join(dir, "records.jsonl");
-    const first = lineFor("a", "猫😀".repeat(24000));
-    const second = lineFor("b", "Second");
+    const first = pending("a", "猫😀".repeat(24000));
+    const second = pending("b", "Second");
     async function* records() {
       yield first;
-      expect(readFileSync(path, "utf8")).toBe(first + "\n");
+      expect(readFileSync(path, "utf8")).toBe(await referenceLine(first) + "\n");
       expect(statSync(path).mode & 0o777).toBe(0o600 & ~process.umask());
       yield second;
       throw new Error("source stopped");
     }
     try {
       await expect(createNodeArchiveFs().appendRecords(path, records())).rejects.toThrow("source stopped");
-      expect(readFileSync(path, "utf8")).toBe(first + "\n" + second + "\n");
+      expect(readFileSync(path, "utf8")).toBe(await referenceLine(first) + "\n" + await referenceLine(second) + "\n");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -31,7 +57,7 @@ describe("native record writer", () => {
     const path = join(dir, "records.jsonl");
     let advanced = false;
     async function* records() {
-      yield "{";
+      yield { chat: chat("a", "invalid", 1), body: "{" };
       advanced = true;
     }
     try {
@@ -42,19 +68,19 @@ describe("native record writer", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it("reads adjacent records without consuming the next length prefix", () => {
+  it("reads adjacent records without consuming the next length prefix", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-adjacent-"));
     const path = join(dir, "records.jsonl");
     const root = join(import.meta.dirname, "../..");
-    const lines = [lineFor("one", "😀".repeat(17000)), lineFor("two", "雪"), lineFor("three", "last")];
+    const lines = [pending("one", "😀".repeat(17000)), pending("two", "雪"), pending("three", "last")];
     try {
       const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
-        input: lines.map(line => Buffer.byteLength(line) + "\n" + line).join(""),
+        input: lines.map(payload).map(line => Buffer.byteLength(line) + "\n" + line).join(""),
         encoding: "utf8", timeout: 10000,
       });
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toBe("1\n2\n3\n");
-      expect(readFileSync(path, "utf8")).toBe(lines.join("\n") + "\n");
+      expect(readFileSync(path, "utf8")).toBe((await Promise.all(lines.map(referenceLine))).join("\n") + "\n");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -62,7 +88,7 @@ describe("native record writer", () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-truncated-"));
     const path = join(dir, "records.jsonl");
     const root = join(import.meta.dirname, "../..");
-    const line = lineFor("a", "title");
+    const line = payload(pending("a", "title"));
     try {
       writeFileSync(path, "torn");
       const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
@@ -73,6 +99,30 @@ describe("native record writer", () => {
       expect(result.stdout).toBe("");
       expect(readFileSync(path, "utf8")).toBe("torn");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("native archive metadata", () => {
+  it("matches the reference for escaped failures, oversized files and a stopped scan", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-metadata-"));
+    try {
+      const disk = createNodeArchiveFs();
+      const { state, outputDir } = disk.prepare(root, "account-1");
+      const active = { chats: [], pages: 7, enumerated: true };
+      const archived = { chats: [], pages: 2, enumerated: false };
+      const details = {
+        since: "2026-01-01", until: "2026-12-31", timeField: "created" as const,
+        createdAt: "2026-12-29T00:00:00.000Z",
+        media: {
+          downloaded: 3, failed: 2, skipped: 5,
+          errors: [{ id: "a", error: "line\n雪" }, { id: "b", error: 'a "quote" and a \\path' }],
+          oversized: ["a.jpg", "b😀.png"],
+        },
+      };
+      const actual = await disk.summarize(outputDir, state, active, archived, true, details);
+      const expected = await createMemoryFs().summarize(outputDir, state, active, archived, true, details);
+      expect(actual).toEqual(expected);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 

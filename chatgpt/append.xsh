@@ -1,6 +1,6 @@
 ##! Append one complete JSONL record before acknowledging the next fetch.
 
-use record
+use history
 use store
 
 proc write_records(path: Path) -> Result[Unit, Error] {
@@ -17,9 +17,10 @@ proc write_records(path: Path) -> Result[Unit, Error] {
       chunks += [chunk]
       remaining -= chunk.len()
     }
-    let line = bytes.concat(chunks).utf8()?
-    if "\n" in line or "\r" in line or record.decode(line) == null { fail "Invalid conversation record." }
-    store.append(path, line)
+    let parts = bytes.concat(chunks).utf8()?.split("\n")
+    if parts.len() != 2 { fail "Expected listing metadata and one conversation body." }
+    let chat = json.decode(parts[0])?.require(history.Chat)?
+    store.append(path, history.encode_record(chat, parts[1])?)
     count += 1
     print $count
     io.flush_stdout()

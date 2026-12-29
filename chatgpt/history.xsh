@@ -118,13 +118,20 @@ export pure select_chats(saved: Map[record.Version], chats: List[Chat], window: 
   Selection(todo:, skipped:)
 }
 
+## Keep the body in its original key order while hashing a canonical copy.
+export pure encode_record(chat: Chat, source: Str) -> Result[Str, Error] {
+  if "\n" in source or "\r" in source { fail "Expected a single conversation body." }
+  let digest = bytes.from_text(canonical.encode(record.decode_json(source)?)?).sha256().hex()
+  let url = "https://chatgpt.com/c/" + fsutil.encode_uri_component(chat.id)
+  let header = {format: "chatgpt-archive-record", version: 1, id: chat.id, title: chat.title, createdMs: chat.createdMs, updatedMs: chat.updatedMs, url, recordSha256: digest}
+  let prefix = json.encode(header, field_order: ["format", "version", "id", "title", "createdMs", "updatedMs", "url", "recordSha256"])?
+  prefix[..prefix.count_chars() - 1] + ",\"record\":" + source + "}"
+}
+
 ## Write one complete version. Earlier lines, including a torn tail, stay unchanged.
 export proc append(history: History, current: Str, chat: Chat, body: Any) {
   if history.checkpoint.account_id != current { fail "The archive account changed." }
-  let digest = bytes.from_text(canonical.encode(body)?).sha256().hex()
-  let url = "https://chatgpt.com/c/" + fsutil.encode_uri_component(chat.id)
-  let envelope = {format: "chatgpt-archive-record", version: 1, id: chat.id, title: chat.title, createdMs: chat.createdMs, updatedMs: chat.updatedMs, url, recordSha256: digest, record: body}
-  store.append(history.dir / "records.jsonl", json.encode(envelope)?)
+  store.append(history.dir / "records.jsonl", encode_record(chat, json.encode(body)?)?)
 }
 
 pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Version], stopped: Bool) -> state.Checkpoint {
@@ -160,14 +167,43 @@ export proc summarize(dir: Path, prior: state.State, active: Listing, archived: 
   Summary(index:, archived: ids.len(), digest:, next:)
 }
 
+## Run metadata preserved alongside the summary of the saved records.
+export type Details = {createdAt: Str, since: Str?, until: Str?, timeField: Field, media: Media}
+
+pure indent(text: Str, spaces: Str) -> Str {
+  text.replace("\n", with: "\n" + spaces)
+}
+
+## Preserve the reference key order at each nesting level and the final newline.
+export pure manifest(summary: Summary, details: Details) -> Result[Str, Error] {
+  let header = {format: "chatgpt-archive", version: 1, accountId: summary.next.account_id, createdAt: details.createdAt, since: details.since, until: details.until, timeField: details.timeField, total: summary.index.by_id.len(), archived: summary.archived, sha256OfRecords: summary.digest}
+  let prefix = json.encode(header, pretty: true, field_order: ["format", "version", "accountId", "createdAt", "since", "until", "timeField", "total", "archived", "sha256OfRecords"])?
+  let media = details.media
+  let failures = [indent(json.encode(item, pretty: true, field_order: ["id", "error"])?, "      ") for item in media.errors]
+  let errors = if failures.is_empty() { "[]" } else { "[\n      " + failures.join(",\n      ") + "\n    ]" }
+  let oversized = indent(json.encode(media.oversized, pretty: true)?, "    ")
+  let lines = [
+    prefix[..prefix.count_chars() - 2] + ",",
+    "  \"media\": {",
+    f"    \"downloaded\": {media.downloaded},",
+    f"    \"failed\": {media.failed},",
+    f"    \"skipped\": {media.skipped},",
+    f"    \"errors\": {errors},",
+    f"    \"oversized\": {oversized}",
+    "  }",
+    "}",
+  ]
+  lines.join("\n") + "\n"
+}
+
 ## Finalize from stored versions, never the number of attempted downloads.
 export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
   if history.checkpoint.account_id != current { fail "The archive account changed." }
   let summary = summarize(history.dir, history.checkpoint, active, archived, stopped)?
-  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: summary.index.by_id.len(), archived: summary.archived, sha256OfRecords: summary.digest, media}
+  let text = manifest(summary, Details(createdAt: created, since:, until: end_at, timeField: field, media:))?
   let root = fs.open_root(history.dir)?
   let name: RelPath = p"manifest.json".require()?
-  root.write_atomic(name, json.encode(manifest, pretty: true)? + "\n", mode: 0o600.clear_bits(fs.umask()?))
+  root.write_atomic(name, text, mode: 0o600.clear_bits(fs.umask()?))
   state.write(history.dir / "state.json", summary.next)
   summary.index
 }

@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { decodeArchiveState, emptyArchiveState, type ArchiveState, extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
+import { FakeTransport, makeDeps } from "../../chatgpt-archive-core/test/fakes.ts";
+import { createChatgptArchive, decodeArchiveState, encodeArchiveState, emptyArchiveState, type ArchiveState, extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import type {
   ArchivedRecord,
   ArchiveManifest,
@@ -9,8 +10,14 @@ import type {
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
-import type { ArchiveFs } from "../src/storage.ts";
+import type { ArchiveFs, PendingRecord } from "../src/storage.ts";
 import { sha256Hex, splitLines } from "./reference.ts";
+
+const reference = createChatgptArchive(makeDeps(new FakeTransport()).deps);
+
+export async function referenceLine({ chat, body }: PendingRecord): Promise<string> {
+  return reference.encodeRecordLine(await reference.toArchivedRecord(chat, JSON.parse(body)));
+}
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
 
@@ -117,7 +124,7 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
         skipped: chats.filter(chat => saved.has(chat.id)).length,
       };
     },
-    async summarize(dir, prior, active, archived, stopped) {
+    async summarize(dir, prior, active, archived, stopped, details) {
       const archive = createFakeArchive();
       const text = this.readText(join(dir, "records.jsonl")) ?? "";
       const { byId, undecodable } = scanRecordLines(text, archive);
@@ -134,10 +141,14 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
           scanned: prior.scopes[scope].scanned + result.pages,
         };
       }
+      const total = byId.size;
+      const archivedCount = [...byId.keys()].filter(id => archivedIds.has(id)).length;
       return {
-        total: byId.size,
-        archived: [...byId.keys()].filter(id => archivedIds.has(id)).length,
-        undecodable, sha256OfRecords: await sha256Hex(text), next: { ...prior, scopes },
+        total, archived: archivedCount, undecodable,
+        manifest: reference.buildManifest({
+          ...details, accountId: prior.accountId, total, archived: archivedCount, sha256OfRecords: await sha256Hex(text),
+        }),
+        checkpoint: encodeArchiveState({ ...prior, scopes }),
       };
     },
     async mediaJobs(path, signal) {
@@ -168,7 +179,7 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     },
     async appendRecords(path, records) {
       const append = recordAppender(this, path, this.readText(path) ?? "");
-      for await (const line of records) append(line);
+      for await (const item of records) append(await referenceLine(item));
     },
     appendText(path, text) {
       filesByName.set(path, (filesByName.get(path) ?? "") + text);

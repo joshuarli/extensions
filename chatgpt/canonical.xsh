@@ -41,7 +41,8 @@ pure decimal(n: Float) -> Result[Str, Error] {
 ## Encode the exact input bytes used for node and record digests.
 export pure encode(value: Any) -> Result[Str, Error] {
   if let Ok(fields) = value.require(Map[Any]) {
-    let keys = [Key(name:, rank: order(name)?) for name in fields.keys()]
+    # The reference canonicalizer assigns to a plain JS object. __proto__ is not an own property there.
+    let keys = [Key(name:, rank: order(name)?) for name in fields.keys() if name != "__proto__"]
     let sorted = keys |> sort-by { .rank } |> collect
     let pairs = [json.encode(key.name)? + ":" + encode(fields[key.name])? for key in sorted]
     return "{" + pairs.join(",") + "}"

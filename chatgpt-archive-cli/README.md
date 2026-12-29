@@ -134,8 +134,9 @@ derived from file ids and optional pointer file names only.
   per line. The disk-backed store stops the planner on cancellation.
 - `src/media.ts` — bounded-concurrency downloads, atomic `.part` rename and
   failure collection.
-- `chatgpt/summarize.xsh` counts the latest valid records, computes coverage for
-  both scopes and hashes every byte in the history. This includes an interrupted
+- `chatgpt/summarize.xsh` encodes the manifest and checkpoint from the latest
+  valid records, coverage for both scopes and a hash of every byte in the history.
+  This includes an interrupted
   UTF-8 sequence, which previously hashed as a replacement character in Node.
   If the file length changes during the scan, the command stops before publishing.
   Run only one writer per account.
@@ -148,12 +149,14 @@ derived from file ids and optional pointer file names only.
 - `chatgpt/select.xsh` indexes the latest saved metadata per ID and returns
   positions in the active and archived listings and refresh flags. Only in-range
   entries participate in deduplication.
-- `chatgpt/append.xsh` receives each encoded record preceded by its byte length
-  and a newline. It validates the complete record, checks the previous line ending
-  under the file lock, and appends the original bytes. The CLI waits for the
+- `chatgpt/append.xsh` receives a length-prefixed pair of JSON values for
+  each conversation, its listing metadata and original body. It builds the
+  record envelope and URL, hashes a canonical copy and preserves the body’s
+  original key order. It checks the previous line ending under the file lock
+  before appending. The CLI waits for the
   record count before requesting the next chat. An unconfirmed write stops the
   run before manifest and checkpoint publication, even during interruption.
-- `src/state.ts` — account discovery and checkpoint publication.
+- `src/state.ts` — local account discovery.
 - `src/main.ts` — importable command entry point; `src/cli.ts` is the process wrapper.
 - Interrupt control and media size parsing are shared with the X CLI through
   `lib/cli.ts` and `lib/media.ts`.

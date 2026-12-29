@@ -1,8 +1,4 @@
 import { join } from "node:path";
-import {
-  encodeArchiveState,
-  type ArchiveState,
-} from "../../chatgpt-archive-core/src/index.ts";
 import type { ArchiveFs } from "./storage.ts";
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
@@ -27,8 +23,4 @@ export function knownAccountIds(fs: ArchiveFs, outRoot: string): string[] {
     if (typeof accountId === "string" && accountId !== "") ids.add(accountId);
   }
   return [...ids];
-}
-
-export function writeArchiveState(fs: ArchiveFs, outputDir: string, state: ArchiveState): void {
-  fs.writeAtomicText(join(outputDir, "state.json"), encodeArchiveState(state));
 }
