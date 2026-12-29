@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explainOutput } from "../src/macos/notes-app.ts";
+import { explainOutput } from "../reference/macos/notes-app.ts";
 
 describe("what osascript reports", () => {
   it("explains a missing permission and shows any other message", () => {

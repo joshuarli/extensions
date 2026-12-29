@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dataUrlToWebp } from "../src/macos/webp.ts";
+import { dataUrlToWebp } from "../reference/macos/webp.ts";
 
 const canConvert = process.platform === "darwin" && spawnSync("cwebp", ["-version"]).status === 0,
   /** Four pixels wide and two high, stored on its side the way a phone stores a portrait photo. */

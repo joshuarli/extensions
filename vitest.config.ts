@@ -16,7 +16,7 @@ export default defineConfig({
         "cli/src/**/*.ts",
         "extension-*/src/**/*.{ts,mjs}",
         "lib/**/*.ts",
-        "apple-notes-cli/src/**/*.ts",
+        "apple-notes-cli/reference/**/*.ts",
         "hackernews-archive-{core,cli}/src/**/*.ts",
         "chatgpt-archive-{core,cli}/src/**/*.ts",
         "chatgpt-client-core/src/**/*.ts",

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
+import { help as notesHelp } from "../../apple-notes-cli/reference/args.ts";
 import { help as hnHelp } from "../../hackernews-archive-cli/test/reference.ts";
 import { help as youtubeHelp } from "../../youtube-transcript-cli/test/reference.ts";
 import { describe, expect, it, vi } from "vitest";
@@ -45,4 +46,9 @@ describe.each([
   it("rejects a foreign URL before any request", () => {
     expect(run("https://example.org/item?id=7")).toMatchObject({ status: 2, stdout: "", stderr: expect.stringMatching(/^Expected /u) });
   });
+});
+
+it("preserves the Apple Notes help and examples through the launcher", () => {
+  const result = spawnSync(join(import.meta.dirname, "../../dl"), ["apple-notes", "--help"], { encoding: "utf8" });
+  expect(result).toMatchObject({ status: 0, stdout: notesHelp, stderr: "" });
 });

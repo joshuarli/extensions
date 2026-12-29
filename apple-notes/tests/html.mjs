@@ -1,4 +1,4 @@
-import { imageSources, noteMarkdown, parseNote } from "../../apple-notes-cli/src/html.ts";
+import { imageSources, noteMarkdown, parseNote } from "../../apple-notes-cli/reference/html.ts";
 
 const samples = [
   "<h2># plain</h2><ol><li>---</li><li>===</li></ol>",

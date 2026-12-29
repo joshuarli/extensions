@@ -142,7 +142,7 @@ in-memory compression. The next pin adds URL parsing.
 | Onefile | Explode and repack with raw DEFLATE and the generated loader (`port/native-onefile`) | Save and command integration |
 | Hacker News | Native on `port/native-public` with ranked HTTP batches, safe HTML, JSON and exclusive publication | Verify with released products and merge |
 | YouTube | Native on `port/native-public` with public HTTP and all three output formats | Verify with released products and merge |
-| Apple Notes | Partial: arguments, on `main` | Convert HTML, handle pictures and wire the command |
+| Apple Notes | Native on `port/native-public` with HTML conversion, WebP and Tansu resume | Verify the released runtime with fixtures. Live Notes access remains untested |
 | Benchmarks, extension install, icons | TypeScript or JavaScript | Port; keep only Vite and Playwright adapters |
 | Browser track | Not started | Capability inventory, then the suite popup |
 
@@ -152,7 +152,7 @@ native one passes the same recorded inputs.
 ### Resume here
 
 1. **Pin URL support on `port/native-public`.** This branch combines `port/native-hn`
-   and `port/native-youtube` and routes both through `dl`. Use a published XSH descendant
+   with `port/native-youtube` and `port/native-apple-notes` and routes all three through `dl`. Use a published XSH descendant
    of `e1017cb0fb0a5de22b277884d3f37835256b8e20`. The release for that merge was
    superseded by [the next packaging run](https://github.com/laputa-systems/xsh/actions/runs/52428674466).
    With the integration branch up to date with main, run these commands from the root.
@@ -170,12 +170,11 @@ native one passes the same recorded inputs.
    module archive stays pinned. Remove any local `DL_XSH` override for release checks.
    Keep origin and credential policy in each caller. XSH's URL conformance gaps and
    local gate limits are recorded in [#1795](https://github.com/laputa-systems/xsh/pull/1795).
-2. **Continue the independent commands.** ChatGPT, X bookmarks, X discovery, Onefile
-   and Apple Notes can progress with the published HTML library. See the port requirements
+2. **Continue the independent commands.** ChatGPT, X bookmarks, X discovery and Onefile can progress with the published HTML library. See the port requirements
    below. Keep using the pinned checker for replay tests.
 3. **Finish the remaining host scripts and browser work.** Review shared TypeScript
    cores module by module. The public command integration reduces the number of
-   `pending` entries in `host-policy.json` from 110 to 104. The target is zero.
+   `pending` entries in `host-policy.json` from 110 to 98. The target is zero.
 
 ### Port requirements
 
@@ -200,7 +199,7 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
 - **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): implement
   `save` with the embedded capture script from `lib/generated`. The ZIP writer uses in-memory raw DEFLATE.
   Each reader must open the other's archives.
-- **Apple Notes** (`apple-notes-cli/src/html.ts` and its tests): the first user of the HTML
+- **Apple Notes** (`apple-notes-cli/reference/html.ts` and its tests): the first user of the HTML
   library.
 - **Scripts:** keep command names, flags and output. `scripts/bench.test.ts` is the reference
   for benchmark selection and budgets. Use Shadowdriver to install the extension if it can

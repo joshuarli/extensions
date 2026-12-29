@@ -1,4 +1,3 @@
-import { main as appleNotesMain } from "../../apple-notes-cli/src/main.ts";
 import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
 import { main as instagramMain } from "./instagram.ts";
 import { main as letterboxdMain } from "./letterboxd.ts";
@@ -18,7 +17,7 @@ const COMMANDS: Record<string, { description: string; run: (argv: readonly strin
   letterboxd: { description: "archive public Letterboxd film metadata", run: letterboxdMain },
   oedo: { description: "research Oedo Antique Market photos and vendors", run: oedoMain },
   hn: { description: "archive a Hacker News discussion", run: native("hn/main.xsh") },
-  "apple-notes": { description: "copy Apple Notes into Tansu once", run: appleNotesMain },
+  "apple-notes": { description: "copy Apple Notes into Tansu once", run: native("apple-notes/main.xsh") },
 };
 
 const USAGE = `dl — download and archive web content

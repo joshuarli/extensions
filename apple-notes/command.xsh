@@ -3,23 +3,31 @@ use app
 use importer
 use tansu
 
-const HELP = """apple-notes — copy Apple Notes into Tansu once
+type Option = {name: Str, label: Str, description: Str}
+const OPTIONS = [
+  Option(name: "list", label: "--list", description: "count the notes in each folder and import nothing"),
+  Option(name: "server", label: "--server URL", description: "the address of Tansu, such as https://notes.example.com"),
+  Option(name: "token-file", label: "--token-file FILE", description: "a file with a token from: tansu client add NAME --scopes save,import"),
+  Option(name: "folder", label: "--folder NAME", description: "only the notes in this folder"),
+  Option(name: "help", label: "--help, -h", description: "show help"),
+]
+
+pure help() -> Result[Str, Error] {
+  let options = ["  " + option.label + " ".repeat(19 - option.label.count_chars())? + option.description for option in OPTIONS]
+  f"""apple-notes — copy Apple Notes into Tansu once
 
 Usage:
   dl apple-notes --list [--folder NAME]
   dl apple-notes --server URL --token-file FILE [--folder NAME]
 
 Options:
-  --list             count the notes in each folder and import nothing
-  --server URL       the address of Tansu, such as https://notes.example.com
-  --token-file FILE  a file with a token from: tansu client add NAME --scopes save,import
-  --folder NAME      only the notes in this folder
-  --help, -h         show help
+{options.join("\n")}
 
 Ctrl-C stops the import and ends the command with SIGINT (130 in a shell). A
 second Ctrl-C stops at once. Run the same command again to continue. Notes that
 were imported before are skipped. Apple Notes is only read, never changed.
 """
+}
 
 ## Command selected by the arguments.
 export enum Kind { Help, List, Import }
@@ -49,7 +57,7 @@ export pure parse(argv: List[Str]) -> Result[Options, Error] {
       if parts.len() > 1 { fail "Option --list does not take a value" }
       if listing { fail "Repeated option: --list" }
       listing = true
-    } else if name in ["server", "token-file", "folder"] {
+    } else if name in [option.name for option in OPTIONS if option.name != "help"] {
       if name in values { fail f"Repeated option: --{name}" }
       var value = ""
       if parts.len() > 1 {
@@ -114,7 +122,7 @@ proc usage(message: Str) -> Int {
 ## Dispatch an Apple Notes command and keep usage errors separate from import failures.
 export proc start(argv: List[Str]) -> Result[Int, Error] {
   let options = parse(argv) ?? { return usage(.message) }
-  if options.kind == .Help { io.write_stdout(HELP); return 0 }
+  if options.kind == .Help { io.write_stdout(help()?); return 0 }
   match execute(options) {
     Ok(code) => code
     Err(error) => {
