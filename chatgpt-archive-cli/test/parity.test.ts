@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { ChatgptArchive } from "../../chatgpt-archive-core/src/index.ts";
 import type { DownloadOptions } from "../src/args.ts";
 import { runDownload } from "../src/download.ts";
-import { archiveDir } from "../src/state.ts";
 import { splitLines } from "../src/storage.ts";
-import { chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
+import { archiveDir, chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
 const DAY_ONE = Date.parse("2026-11-22T10:30:00Z");
 const DAY_TWO = Date.parse("2026-11-23T08:00:00Z");

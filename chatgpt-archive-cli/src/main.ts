@@ -12,11 +12,12 @@ const INTERRUPT_MESSAGE = "Stopping after the current record or media file. Save
 async function download(options: DownloadOptions, signal: AbortSignal): Promise<number> {
   const fs = createNodeArchiveFs();
   const known = knownAccountIds(fs, options.outRoot);
+  const expected = known.length === 1 && known[0] !== undefined ? { expectedAccountId: known[0] } : {};
   const client = await connectChatgpt({
     backend: options.backend,
     session: options.session,
     cdpUrl: options.cdpUrl,
-    ...(known.length === 1 ? { expectedAccountId: known[0] } : {}),
+    ...expected,
     signal,
     onStatus: (message) => process.stderr.write(message + "\n"),
   });
@@ -29,7 +30,7 @@ async function download(options: DownloadOptions, signal: AbortSignal): Promise<
       signal,
     });
     const summary = await runDownload(
-      { options },
+      { options, ...expected },
       {
         archive,
         fs,

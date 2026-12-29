@@ -10,11 +10,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
-import type { MediaJob } from "../../chatgpt-archive-core/src/types.ts";
+import { decodeArchiveState, type ArchiveState, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
 const checkout = join(import.meta.dirname, "../..");
@@ -58,7 +58,13 @@ async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]
   }
 }
 
+const decodePrepared = Schema.decodeUnknownSync(Schema.Struct({
+  outputDir: Schema.String,
+  checkpoint: Schema.String,
+}));
+
 export interface ArchiveFs {
+  prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
   readText(path: string): string | null;
@@ -78,6 +84,15 @@ export interface ArchiveFs {
 
 export function createNodeArchiveFs(): ArchiveFs {
   return {
+    prepare(root, accountId, expected = accountId) {
+      const result = execFileSync(join(checkout, "xsh/run"), [
+        join(checkout, "chatgpt/prepare.xsh"), root, expected, accountId,
+      ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      const { outputDir, checkpoint } = decodePrepared(JSON.parse(result));
+      const state = decodeArchiveState(checkpoint);
+      if (!state || state.accountId !== accountId) throw new Error("Invalid archive checkpoint.");
+      return { outputDir, state };
+    },
     mediaJobs,
     mkdir(path) {
       mkdirSync(path, { recursive: true });
