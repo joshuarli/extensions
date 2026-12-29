@@ -1,3 +1,4 @@
+import type { MediaDownloadDeps } from "../src/media.ts";
 import { mediaErrorBody } from "../../lib/media.ts";
 import { join } from "node:path";
 import { FakeTransport, makeDeps } from "../../chatgpt-archive-core/test/fakes.ts";
@@ -8,6 +9,7 @@ import type {
   ChatgptArchive,
   ChatRef,
   MediaManifest,
+  MediaFailure,
   Session,
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
@@ -164,6 +166,7 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
         + (summary.stopped ? ", stopped" : "");
       return { total, archived: archivedCount, undecodable, timeframe, progress, message: formatSummary(summary) };
     },
+    runMediaBatch: referenceMediaBatch,
     async mediaJobs(path, signal) {
       const jobs = new Map<string, MediaJob>();
       for await (const line of this.readLines(path)) {
@@ -408,4 +411,58 @@ function formatSummary(summary: {
   return `Archived ${summary.written} conversation(s), refreshed ${summary.refreshed}, skipped ${summary.skipped} already saved. `
     + `Media: ${downloaded} downloaded, ${failed} failed, ${skipped} skipped.${failures}${capped}`
     + ` Timeframe: ${summary.timeframe}. Output: ${summary.outputDir}${undecodable}${stopped}`;
+}
+
+async function referenceMediaBatch(mediaDir: string, deps: MediaDownloadDeps): Promise<MediaManifest> {
+  const { fs, archive, reporter, jobs, maxMediaBytes, signal } = deps;
+  const MAX_CONCURRENCY = 4;
+  const describeError = (error: unknown) => error instanceof Error ? error.message : String(error);
+  let cursor = 0;
+  let done = 0;
+  let downloaded = 0;
+  let skipped = 0;
+  let failed = 0;
+  const errors: MediaFailure[] = [];
+  const oversized: string[] = [];
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (signal?.aborted) return;
+      const index = cursor++;
+      if (index >= jobs.length) return;
+      const job = jobs[index]!;
+      const target = join(mediaDir, job.filename);
+      if (fs.exists(target)) {
+        skipped++;
+      } else {
+        try {
+          const bytes = await archive.getMediaBytes(job.path);
+          if (signal?.aborted) return;
+          const outcome = fs.saveAttachment(mediaDir, job.filename, bytes, maxMediaBytes);
+          if (outcome === "saved") downloaded++;
+          else {
+            if (outcome === "oversized") oversized.push(job.id);
+            skipped++;
+          }
+        } catch (error) {
+          if (signal?.aborted) return;
+          if (fs.exists(target)) {
+            skipped++;
+          } else {
+            failed++;
+            errors.push({ id: job.id, error: describeError(error) });
+          }
+        }
+      }
+      done++;
+      reporter.update({ phase: "media", done, total: jobs.length, note: job.filename });
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, jobs.length) }, () => worker());
+  await Promise.all(workers);
+  const byId = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
+  errors.sort((left, right) => byId(left.id, right.id));
+  oversized.sort(byId);
+  return { downloaded, failed, skipped, errors, oversized };
 }

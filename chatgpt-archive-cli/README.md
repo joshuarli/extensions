@@ -147,10 +147,13 @@ derived from file ids and optional pointer file names only.
 - `chatgpt/plan-media.xsh` reads the saved records line by line, keeps the
   first filename for each attachment across versions, and emits one JSON job
   per line. The disk-backed store stops the planner on cancellation.
-- `src/media.ts` coordinates up to four downloads and records outcomes.
-  `chatgpt/save-media.xsh` checks response lengths, rejects empty bodies and
-  JSON errors, and publishes files without overwriting an existing attachment.
-  Oversized responses pass only the first 2 KiB for error detection.
+- `chatgpt/batch-media.xsh` assigns up to four attachments at once, checks
+  for existing files, publishes each complete body and sorts failures and
+  oversized IDs for the manifest. The host passes each response to the
+  same process with a length header, limiting oversized bodies to the first
+  2,048 bytes. Each slot waits for a receipt before taking another job.
+  `lib/xsh-tool.ts` manages the process and receipt ordering for both X and
+  ChatGPT. The in-memory tests retain the previous scheduler as a reference.
 - `chatgpt/summarize.xsh` builds the manifest and checkpoint from the latest
   valid records, coverage for both scopes and a hash of every byte in the history.
   This includes an interrupted

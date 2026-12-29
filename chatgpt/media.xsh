@@ -90,14 +90,22 @@ export error Attachment = Response
 ## Result of a single local publication.
 export enum Outcome: Str { Saved = "saved", Existing = "existing", Oversized = "oversized" }
 
+## Attachment targets must be single filenames produced by the archive planner.
+export pure valid_name(name: Str) -> Bool { rx"^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$".matches(name) }
+
+## Oversized responses carry only enough bytes to identify a server error.
+export pure body_size(size: Int, limit: Int) -> Int {
+  if limit > 0 and size > limit and size > 2048 { 2048 } else { size }
+}
+
 ## Treat zero as unlimited and never overwrite an existing attachment.
 export proc publish(dir: Path, name: Str, data: Bytes, limit: Int, length: Int? = null) -> Result[Outcome, Error] {
-  guard rx"^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$".matches(name) else { fail "Invalid attachment name" }
+  guard valid_name(name) else { fail "Invalid attachment name" }
   let target = dir / name
   if target.exists(follow_symlinks: false)? { return Existing }
   let size = length ?? data.len()
   let oversized = limit > 0 and size > limit
-  let expected = if oversized and size > 2048 { 2048 } else { size }
+  let expected = body_size(size, limit)
   if data.len() != size and data.len() != expected { fail "Incomplete attachment body" }
   if data.len() == 0 { fail "empty media response" }
   let raw = data[..2048].decode_lossy()

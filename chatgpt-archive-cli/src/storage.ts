@@ -1,3 +1,4 @@
+import { runMediaBatch } from "./media.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -128,6 +129,7 @@ export interface ArchiveFs {
   }, limit: number | null): ReturnType<typeof decodeSelection>;
   publish(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean, details: RunDetails, onManifest: () => void): Promise<ReturnType<typeof decodeSummary>>;
   prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
+  runMediaBatch: typeof runMediaBatch;
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
   appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void>;
@@ -187,6 +189,7 @@ export function createNodeArchiveFs(): ArchiveFs {
       return summary;
     },
     mediaJobs,
+    runMediaBatch,
     mkdir(path) {
       mkdirSync(path, { recursive: true });
     },
