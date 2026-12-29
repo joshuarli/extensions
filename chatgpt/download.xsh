@@ -1,0 +1,314 @@
+##! Download ChatGPT conversations and media through one browser tab.
+
+use backend
+use browser
+use canonical
+use client
+use fsutil
+use history
+use interruption
+use listing
+use media
+use progress
+use record
+use session
+use state
+use store
+
+## Parsed download options from the command validator.
+export type Options = {kind: Str, since: Str?, until: Str?, sinceMs: Int?, untilMs: Int?, timeField: Str, out: Str?, limit: Int?, maxMediaBytes: Int, includeArchived: Bool, noMedia: Bool, backend: Str?, session: Str?, cdpUrl: Str?}
+## The printed outcome of one download run.
+export type Outcome = {message: Str, stopped: Bool}
+
+type Counts = {written: Int, refreshed: Int, skipped: Int}
+type Listed = {listing: history.Listing, session: session.Session, reporter: progress.Reporter}
+type MediaOutcome = {media: history.Media, session: session.Session, stopped: Bool}
+type ReportText = {progress: Str, message: Str}
+
+const LIMIT = 100
+
+proc now_iso() -> Result[Str, Error] {
+  time.format_ms(time.now(), "%Y-%m-%dT%H:%M:%S.000Z", utc: true)
+}
+
+proc stopped_now(signals: SqliteDb) -> Result[Bool, Error] {
+  match interruption.stopped(signals)? {
+    null => false
+    else => true
+  }
+}
+
+proc known_accounts(root: Path) -> Result[List[Str], Error] {
+  if !root.exists()? { return [] }
+  var ids: List[Str] = []
+  for entry in fs.children(root, ordered: true)? {
+    continue when entry.kind != "dir" or !entry.name.starts_with("chatgpt-")
+    continue when rx"^chatgpt-[0-9]{4}-[0-9]{2}-[0-9]{2}$".matches(entry.name)
+    let path = entry.path / "manifest.json"
+    guard let raw = fsutil.read_text_or_null(path)? else { continue }
+    let value = record.decode_json(raw) ?? null
+    if value.require(List[Any]) is Ok(_) { continue }
+    guard let fields = value.require(Map[Any]) else { fail f"The archive manifest at {path} is unreadable." }
+    let id = json.get(fields, ["accountId"], null).require(Str) ?? ""
+    if id != "" and id not in ids { ids += [id] }
+  }
+  ids
+}
+
+proc total_of(body: Any) -> Int {
+  match json.get(body, ["total"], null).require(Int) {
+    Ok(found) => found ?? 0
+    Err(_) => 0
+  }
+}
+
+proc list_scope(tab: browser.Tab, current: session.Session, scope: Str, signals: SqliteDb, reporter_in: progress.Reporter) -> Result[Listed, Error] {
+  var active = current
+  var reporter = reporter_in
+  var chats: List[history.Chat] = []
+  var offset = 0
+  var pages = 0
+  var enumerated = true
+  var done = false
+  while !done {
+    if stopped_now(signals)? {
+      enumerated = false
+      break
+    }
+    var path = f"/backend-api/conversations?offset={offset}&limit={LIMIT}&order=updated"
+    if scope == "archived" { path += "&is_archived=true" }
+    let reply = client.get(tab, active, path)?
+    active = reply.session
+    let body = json.decode(reply.response.body)?
+    let page = listing.decode(body, offset)?
+    pages += 1
+    for item in page.items { chats += [item.chat] }
+    var note: Str? = null
+    if !page.items.is_empty() { note = page.items[page.items.len() - 1].chat.title }
+    reporter = progress.update(reporter, "list " + scope, chats.len(), total_of(body), note)
+    if stopped_now(signals)? {
+      enumerated = false
+      done = true
+    } else if page.nextOffset == null {
+      done = true
+    } else {
+      offset = page.nextOffset?
+    }
+  }
+  Listed(listing: history.Listing(chats:, pages:, enumerated:), session: active, reporter:)
+}
+
+proc timeframe(details: history.Details) -> Str {
+  let field = if details.timeField == history.Created { "created" } else { "updated" }
+  if details.since == null and details.until == null { return f"{field}: any time" }
+  let start = details.since ?? "beginning"
+  let end = details.until ?? "now"
+  f"{field}: {start} .. {end}"
+}
+
+proc media_note(media: history.Media) -> Str {
+  var text = f"Media: {media.downloaded} downloaded, {media.failed} failed, {media.skipped} skipped."
+  if !media.errors.is_empty() {
+    let shown = if media.errors.len() > 2 { media.errors[..2] } else { media.errors }
+    let examples = [f"{item.id} ({item.error})" for item in shown]
+    text += " Failed media: " + examples.join("; ")
+    if media.errors.len() > 2 { text += f" and {media.errors.len() - 2} more" }
+    text += ". See manifest.json for all failures."
+  }
+  if !media.oversized.is_empty() { text += " Oversized media: " + media.oversized.join(", ") + "." }
+  text
+}
+
+proc report_text(counts: Counts, media: history.Media, details: history.Details, saved: history.Summary, stopped: Bool, output: Str) -> Result[Str, Error] {
+  let window = timeframe(details)
+  let undecodable = saved.index.undecodable
+  var progress_text = f"archived {counts.written}, refreshed {counts.refreshed}, skipped {counts.skipped}, media {media.downloaded}/{media.failed}/{media.skipped}, output {output}"
+  var message = f"Archived {counts.written} conversation(s), refreshed {counts.refreshed}, skipped {counts.skipped} already saved. "
+  message += media_note(media) + f" Timeframe: {window}. Output: {output}"
+  if undecodable > 0 {
+    progress_text += f", {undecodable} undecodable record line(s) kept"
+    message += f" {undecodable} undecodable record line(s) kept in records.jsonl."
+  }
+  if stopped {
+    progress_text += ", stopped"
+    message += " Stopped early; rerun to resume."
+  }
+  json.encode({progress: progress_text, message})
+}
+
+proc download_media(tab: browser.Tab, current: session.Session, dir: Path, jobs: List[media.Job], limit: Int, signals: SqliteDb, reporter_in: progress.Reporter) -> Result[MediaOutcome, Error] {
+  var active = current
+  var reporter = progress.update(reporter_in, "media", 0, jobs.len(), null)
+  var downloaded = 0
+  var skipped = 0
+  var errors: List[history.Failure] = []
+  var oversized: List[Str] = []
+  var stopped = false
+  let media_dir = dir / "media"
+  media_dir.mkdir(parents: true)?
+  for job in jobs {
+    if stopped_now(signals)? {
+      stopped = true
+      break
+    }
+    let target = media_dir / job.filename
+    if !media.valid_name(job.filename) {
+      errors += [history.Failure(id: job.id, error: "Invalid attachment name")]
+    } else if target.exists()? {
+      skipped += 1
+    } else {
+      match client.get_bytes(tab, active, job.path) {
+        Ok(reply) => {
+          active = reply.session
+          match media.publish(media_dir, job.filename, reply.bytes, limit, length: reply.bytes.len()) {
+            Ok(media.Saved) => downloaded += 1
+            Ok(media.Existing) => skipped += 1
+            Ok(media.Oversized) => {
+              skipped += 1
+              oversized += [job.id]
+            }
+            Err(e) => {
+              if target.exists()? {
+                skipped += 1
+              } else {
+                errors += [history.Failure(id: job.id, error: e.message)]
+              }
+            }
+          }
+        }
+        Err(e) => {
+          if target.exists()? {
+            skipped += 1
+          } else {
+            errors += [history.Failure(id: job.id, error: e.message)]
+          }
+        }
+      }
+    }
+    let done = downloaded + skipped + errors.len()
+    reporter = progress.update(reporter, "media", done, jobs.len(), null)
+  }
+  let sorted_errors = errors |> sort-by canonical.utf16_order(.id)
+  let sorted_oversized = oversized |> sort-by canonical.utf16_order(.)
+  MediaOutcome(media: history.Media(downloaded:, failed: errors.len(), skipped:, errors: sorted_errors, oversized: sorted_oversized), session: active, stopped:)
+}
+
+## Run one download and return its printed message and stopped flag.
+export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
+  if stopped_now(signals)? { fail "Stopped by user." }
+  let out_root = backend.downloads_root(options.out)?
+  let known = known_accounts(out_root)?
+  let expected: Str? = if known.len() == 1 { known[0] } else { null }
+  let current = match client.connect(tab, expected) {
+    Ok(found) => found
+    Err(e) => { fail f"Not signed in to ChatGPT in the attached browser. Sign in at https://chatgpt.com/ in that browser, then rerun. ({e.message})" }
+  }
+  var active_session = current
+  var reporter = progress.create()
+  reporter = progress.update(reporter, "session", 1, 1, "account " + current.account_id)
+  let prepared = history.prepare(out_root, expected ?? current.account_id, current.account_id)?
+  let dir = prepared.dir
+  let records_path = dir / "records.jsonl"
+  var stopped = false
+  var active_listing = history.Listing(chats: [], pages: 0, enumerated: false)
+  var archived_listing = history.Listing(chats: [], pages: 0, enumerated: false)
+  match list_scope(tab, active_session, "active", signals, reporter) {
+    Ok(found) => {
+      active_listing = found.listing
+      active_session = found.session
+      reporter = found.reporter
+    }
+    Err(e) => {
+      if stopped_now(signals)? {
+        stopped = true
+      } else {
+        return Err(e)
+      }
+    }
+  }
+  if options.includeArchived {
+    match list_scope(tab, active_session, "archived", signals, reporter) {
+      Ok(found) => {
+        archived_listing = found.listing
+        active_session = found.session
+        reporter = found.reporter
+      }
+      Err(e) => {
+        if stopped_now(signals)? {
+          stopped = true
+        } else {
+          return Err(e)
+        }
+      }
+    }
+  } else {
+    reporter = progress.update(reporter, "list archived", 0, 0, "disabled")
+  }
+  var chats: List[history.Chat] = []
+  chats += active_listing.chats
+  chats += archived_listing.chats
+  let field = if options.timeField == "created" { history.Created } else { history.Updated }
+  let window = history.Window(field:, since: options.sinceMs, until: options.untilMs)
+  let index = history.scan(records_path)?
+  let selection = history.select_chats(index.by_id, chats, window, options.limit)?
+  var written = 0
+  var refreshed = 0
+  reporter = progress.update(reporter, "records", 0, selection.todo.len(), null)
+  var sent = 0
+  for pick in selection.todo {
+    if stopped_now(signals)? {
+      stopped = true
+      break
+    }
+    let chat = chats[pick.index]
+    reporter = progress.update(reporter, "records", sent, selection.todo.len(), chat.title)
+    var path = "/backend-api/conversation/" + fsutil.encode_uri_component(chat.id)
+    match client.get(tab, active_session, path) {
+      Ok(reply) => {
+        active_session = reply.session
+        let body = reply.response.body
+        if "\n" in body or "\r" in body {
+          fail "Expected a single conversation body."
+        }
+        let decoded = json.decode(body)?
+        if decoded.require(Map[Any]) is Err(_) {
+          fail f"Conversation {chat.id} did not return a record object."
+        }
+        let line = history.encode_record(chat, body)?
+        store.append(records_path, line)
+        sent += 1
+        if pick.refresh { refreshed += 1 } else { written += 1 }
+      }
+      Err(e) => {
+        if stopped_now(signals)? {
+          stopped = true
+          break
+        }
+        return Err(e)
+      }
+    }
+  }
+  reporter = progress.update(reporter, "records", written, selection.todo.len(), null)
+  var media_value = history.Media(downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [])
+  if options.noMedia {
+    reporter = progress.update(reporter, "media", 0, 0, "disabled")
+  } else if stopped {
+    reporter = progress.update(reporter, "media", 0, 0, "stopped")
+  } else {
+    let jobs = media.jobs(records_path)?
+    let outcome = download_media(tab, active_session, dir, jobs, options.maxMediaBytes, signals, reporter)?
+    media_value = outcome.media
+    active_session = outcome.session
+    if outcome.stopped { stopped = true }
+  }
+  if stopped_now(signals)? { stopped = true }
+  let counts = Counts(written:, refreshed:, skipped: selection.skipped)
+  let details = history.Details(createdAt: now_iso()?, since: options.since, until: options.until, timeField: field, media: media_value)
+  let saved = history.summarize(dir, prepared.checkpoint, active_listing, archived_listing, stopped)?
+  let report = json.decode(report_text(counts, media_value, details, saved, stopped, dir.display())?)?.require(ReportText)?
+  reporter = progress.update(reporter, "manifest", 1, 1, null)
+  history.publish_manifest(dir, saved, details)?
+  state.write(dir / "state.json", saved.next)?
+  progress.finish(reporter, report.progress)
+  Outcome(message: report.message, stopped:)
+}
