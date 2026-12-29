@@ -1,8 +1,59 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { extractMediaJobs } from "../../chatgpt-archive-core/src/index.ts";
 import { createNodeArchiveFs } from "../src/storage.ts";
+
+describe("native attachment planning", () => {
+  it("matches the reference across versions, damaged lines and Unicode filenames", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-plan-"));
+    try {
+      const fs = createNodeArchiveFs();
+      const file = join(dir, "records.jsonl");
+      expect(await fs.mediaJobs(file)).toEqual([]);
+      const first = ["file-service://猫😀", { asset_pointer: { file_id: "猫😀", filename: "../Réel.png" } }];
+      const extra = { library_file_id: "second" };
+      const later = [{ asset_pointer: { file_id: "猫😀", filename: "changed" } }, extra];
+      const line = (record: unknown) => JSON.stringify({
+        format: "chatgpt-archive-record", version: 1, id: "a", title: "test", createdMs: 0,
+        updatedMs: 1, url: "local", recordSha256: "digest", record,
+      });
+      const input = [line(first), "{broken", line(later)].join("\n");
+      writeFileSync(file, input);
+      expect(await fs.mediaJobs(file)).toEqual(extractMediaJobs([...first, extra]));
+      expect(readFileSync(file, "utf8")).toBe(input);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("skips an aborted plan and reaps a running planner on cancellation", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-plan-stop-"));
+    const controller = new AbortController();
+    try {
+      const fs = createNodeArchiveFs();
+      const marker = join(dir, "started");
+      const driver = join(dir, "driver");
+      writeFileSync(driver, '#!/bin/sh\nprintf "%s" "$$" > "$3"\nexec sleep 20\n', { mode: 0o700 });
+      vi.stubEnv("DL_XSH", driver);
+      expect(await fs.mediaJobs(marker, AbortSignal.abort())).toEqual([]);
+      expect(readdirSync(dir)).toEqual(["driver"]);
+      const result = fs.mediaJobs(marker, controller.signal);
+      try {
+        await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toMatch(/^\d+$/u));
+      } finally {
+        controller.abort();
+        expect(await result).toEqual([]);
+      }
+      const pid = Number(readFileSync(marker, "utf8"));
+      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("ChatGPT archive text publication", () => {
   it("replaces exact private text while preserving a foreign staging file", () => {

@@ -129,8 +129,11 @@ derived from file ids and optional pointer file names only.
 - `src/download.ts` — selection, resume, append-only writes, progress phases
   (`session`, `list active`, `list archived`, `records`, `media`, `manifest`)
   and the final summary.
-- `src/media.ts` — media job collection from saved records, bounded-concurrency
-  downloads, atomic `.part` rename and failure collection.
+- `chatgpt/plan-media.xsh` reads the saved records line by line, keeps the
+  first filename for each attachment across versions, and emits one JSON job
+  per line. The disk-backed store stops the planner on cancellation.
+- `src/media.ts` — bounded-concurrency downloads, atomic `.part` rename and
+  failure collection.
 - `src/storage.ts` — small filesystem seam plus Web Crypto SHA-256.
 - `src/state.ts` — stable account folder, checkpoint I/O and legacy record import.
 - `src/main.ts` — importable command entry point; `src/cli.ts` is the process wrapper.

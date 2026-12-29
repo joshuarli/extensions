@@ -8,7 +8,7 @@ import type {
 import { archiveDir, readArchiveState, recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
-import { collectMediaJobs, downloadMediaJobs } from "./media.ts";
+import { downloadMediaJobs } from "./media.ts";
 import { sha256Hex, type ArchiveFs } from "./storage.ts";
 
 export interface RunInput {
@@ -171,7 +171,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
       archive,
       reporter,
       outputDir,
-      jobs: collectMediaJobs(fs, recordsPath, archive),
+      jobs: await fs.mediaJobs(recordsPath, signal),
       maxMediaBytes: options.maxMediaBytes,
       ...(signal === undefined ? {} : { signal }),
     });

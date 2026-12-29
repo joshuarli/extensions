@@ -10,9 +10,50 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { Schema } from "effect";
+import type { MediaJob } from "../../chatgpt-archive-core/src/types.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
+const checkout = join(import.meta.dirname, "../..");
+const decodeJob = Schema.decodeUnknownSync(Schema.Struct({
+  id: Schema.String,
+  filename: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$/u)),
+  path: Schema.String,
+}));
+
+async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]> {
+  if (signal?.aborted) return [];
+  const child = spawn(join(checkout, "xsh/run"), [join(checkout, "chatgpt/plan-media.xsh"), path], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const closed = new Promise<number | null | Error>(resolve => {
+    child.once("error", resolve);
+    child.once("close", resolve);
+  });
+  const stop = () => { child.kill(); };
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    const jobs: MediaJob[] = [];
+    for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      if (!signal?.aborted) jobs.push(decodeJob(JSON.parse(line)));
+    }
+    const status = await closed;
+    if (signal?.aborted) return [];
+    if (status instanceof Error) throw status;
+    if (status !== 0) throw new Error("Could not plan attachments from the local conversation archive.");
+    return jobs;
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    if (child.exitCode === null && child.signalCode === null) stop();
+    await closed;
+  }
+}
+
 export interface ArchiveFs {
+  mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
   readText(path: string): string | null;
   /** Stream lines without materializing the whole file. */
@@ -31,6 +72,7 @@ export interface ArchiveFs {
 
 export function createNodeArchiveFs(): ArchiveFs {
   return {
+    mediaJobs,
     mkdir(path) {
       mkdirSync(path, { recursive: true });
     },

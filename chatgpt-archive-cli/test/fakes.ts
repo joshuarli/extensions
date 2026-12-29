@@ -1,3 +1,4 @@
+import { extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import type {
   ArchivedRecord,
   ArchiveManifest,
@@ -26,6 +27,19 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     bytes: bytesByName,
     renames,
     dirs,
+    async mediaJobs(path, signal) {
+      const jobs = new Map<string, MediaJob>();
+      for await (const line of this.readLines(path)) {
+        if (signal?.aborted) return [];
+        let value: unknown;
+        try { value = JSON.parse(line); } catch { continue; }
+        if (!value || typeof value !== "object" || !("record" in value)) continue;
+        for (const job of extractMediaJobs(value.record)) {
+          if (!jobs.has(job.id)) jobs.set(job.id, job);
+        }
+      }
+      return [...jobs.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    },
     mkdir(path) {
       dirs.add(path);
     },
