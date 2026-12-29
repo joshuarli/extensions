@@ -26,7 +26,7 @@ assert.deepEqual(archive, fixture.expected);
 console.log("1 bookmark assembly reference case passed");
 
 const { assembleLikesArchive } = await import(new URL("storage.ts", reference).href);
-const { mergeBookmark } = await import(new URL("merge.ts", reference).href);
+const { mergeBookmark } = await import(new URL(process.env.X_ARCHIVE_REFERENCE_MODULE ? "merge.ts" : "../test/reference-merge.ts", reference).href);
 const post = {
   tweet_id: "27", sort_index: "a1", status: "available", folder_ids: ["f"], observed_at: "yesterday",
   first_seen_at: "initial", full_text: "saved", metrics: { likes: 1, replies: 2 },

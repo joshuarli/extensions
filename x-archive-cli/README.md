@@ -106,7 +106,11 @@ either way.
   `~/.local/state/x-archive/stores/<account-id>/`. `X_ARCHIVE_STATE`
   replaces the `~/.local/state` part. Older `bookmarks.json`, `likes.json`,
   and `folders.json` files are imported on first open and renamed with a
-  `.migrated` suffix. A malformed one stops the run and changes nothing.
+  `.migrated` suffix after commit. XSH refuses symbolic links for these files
+  and the database. An import failure rolls back rows and the schema marker.
+  Empty tables can remain. Each subsequent page or folder update runs in
+  one SQLite transaction. The Node store adapter reads one JSON record per
+  line from `x-archive/collection.xsh`.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy
   extension IndexedDB archive still in the browser, by count, so earlier
   extension archives carry over without re-collection. The extension no

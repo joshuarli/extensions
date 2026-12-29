@@ -1,206 +1,120 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import type { RawBookmark } from "../../x-archive-core/src/parser.ts";
-import { normalizedFields, restoreRawTweet, serializeRawTweet } from "../../x-archive-core/src/raw.ts";
-import { mergeBookmark } from "../../x-archive-core/src/merge.ts";
+import { decodeBookmark } from "../../x-archive-core/src/raw.ts";
 import {
   ScanStateSchema,
   LikesScanStateSchema,
   type ScanState,
   type LikesScanState,
 } from "../../x-archive-core/src/storage.ts";
-import type {
-  BookmarksStore,
-  LikesStore,
-} from "../../x-archive-core/src/collector.ts";
+import type { BookmarksStore, LikesStore } from "../../x-archive-core/src/collector.ts";
 import { storeDir, withStoreLock } from "./state.ts";
 
 const checkout = join(import.meta.dirname, "../..");
+const decodeFolder = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String, name: Schema.String }));
+type Kind = "bookmarks" | "likes";
+type Action = "init" | "state" | "save-page" | "save-folders" | "save-state";
 
-export function collectionDbPath(userId: string, kind: "bookmarks" | "likes"): string {
+export function collectionDbPath(userId: string, kind: Kind): string {
   return join(storeDir(userId), kind + ".db");
 }
 
-interface PreparedStatements {
-  readonly get: ReturnType<DatabaseSync["prepare"]>;
-  readonly upsert: ReturnType<DatabaseSync["prepare"]>;
-  readonly all: ReturnType<DatabaseSync["prepare"]>;
-  readonly folders: ReturnType<DatabaseSync["prepare"]>;
-  readonly foldersAll: ReturnType<DatabaseSync["prepare"]>;
-  readonly stateGet: ReturnType<DatabaseSync["prepare"]>;
-  readonly stateSet: ReturnType<DatabaseSync["prepare"]>;
-}
+class Collection<State> {
+  private readonly dbPath: string;
+  private readonly kind: Kind;
+  private readonly decode: (value: unknown) => State;
+  private closed = false;
 
-class SqliteCollectionStore {
-  readonly db: DatabaseSync;
-  readonly dbPath: string;
-  readonly statements: PreparedStatements;
-
-  constructor(userId: string, kind: "bookmarks" | "likes") {
+  constructor(userId: string, kind: Kind, decode: (value: unknown) => State) {
     this.dbPath = collectionDbPath(userId, kind);
-    const init = spawnSync(join(checkout, "xsh/run"), [
-      join(checkout, "x-archive/initialize.xsh"), dirname(this.dbPath), kind,
-    ], { encoding: "utf8" });
-    if (init.error) throw init.error;
-    if (init.status !== 0) throw new Error(init.stderr.trim() || "Could not initialize " + kind + " archive.");
-    this.db = new DatabaseSync(this.dbPath);
-    this.db.exec("PRAGMA synchronous = NORMAL");
-    this.db.exec("PRAGMA foreign_keys = ON");
-    this.statements = {
-      get: this.db.prepare("SELECT json, raw_tweet FROM posts WHERE tweet_id = ?"),
-      upsert: this.db.prepare(
-        "INSERT INTO posts (tweet_id, json, raw_tweet, inserted) VALUES (?, ?, ?, ?)"
-        + " ON CONFLICT(tweet_id) DO UPDATE SET json = excluded.json, raw_tweet = excluded.raw_tweet, inserted = posts.inserted",
-      ),
-      all: this.db.prepare("SELECT json, raw_tweet FROM posts ORDER BY inserted"),
-      folders: this.db.prepare(
-        "INSERT INTO folders (id, name, inserted) VALUES (?, ?, ?)"
-        + " ON CONFLICT(id) DO UPDATE SET name = excluded.name, inserted = folders.inserted",
-      ),
-      foldersAll: this.db.prepare("SELECT id, name FROM folders ORDER BY inserted"),
-      stateGet: this.db.prepare("SELECT json FROM scan_state WHERE key = 'scan'"),
-      stateSet: this.db.prepare(
-        "INSERT INTO scan_state (key, json) VALUES ('scan', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json",
-      ),
-    };
+    this.kind = kind;
+    this.decode = decode;
+    this.run("init");
   }
 
-  savePage(items: RawBookmark[], folderId?: string): void {
-    if (items.length === 0) return;
-    const nextInsert = this.db.prepare("SELECT COALESCE(MAX(inserted), -1) + 1 AS next FROM posts").get() as { next: number };
-    let cursor = nextInsert.next;
-    this.db.exec("BEGIN IMMEDIATE");
+  private args(action: Action | "posts" | "folders"): string[] {
+    if (this.closed) throw new Error("Archive store is closed.");
+    return [join(checkout, "x-archive/collection.xsh"), dirname(this.dbPath), this.kind, action];
+  }
+
+  private run(action: Action, input?: unknown): string {
+    const result = spawnSync(join(checkout, "xsh/run"), this.args(action), {
+      encoding: "utf8", input: JSON.stringify(input), maxBuffer: 16 * 1024 * 1024,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(result.stderr.trim() || "Archive store failed: " + action);
+    return result.stdout;
+  }
+
+  protected async rows(action: "posts" | "folders", decode: (row: unknown) => unknown): Promise<unknown[]> {
+    const child = spawn(join(checkout, "xsh/run"), this.args(action), { stdio: ["ignore", "pipe", "inherit"] });
+    const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
+    const rows: unknown[] = [];
     try {
-      for (const item of items) {
-        const existingRow = this.statements.get.get(item.tweet_id) as { json: string; raw_tweet: string | null } | undefined;
-        const existing = existingRow ? restoreRawTweet(JSON.parse(existingRow.json), existingRow.raw_tweet) : undefined;
-        const merged = mergeBookmark(existing, item, folderId);
-        this.statements.upsert.run(merged.tweet_id, JSON.stringify(normalizedFields(merged)), serializeRawTweet(merged), existingRow === undefined ? cursor++ : -1);
+      for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+        rows.push(decode(JSON.parse(line)));
       }
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
-      throw error;
+      const status: unknown = await closed;
+      if (status instanceof Error) throw status;
+      if (status !== 0) throw new Error("Could not read archive " + action);
+      return rows;
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await closed;
     }
   }
 
-  saveFolders(folders: ReadonlyArray<{ id: string; name: string }>): void {
-    if (folders.length === 0) return;
-    const nextInsert = this.db.prepare("SELECT COALESCE(MAX(inserted), -1) + 1 AS next FROM folders").get() as { next: number };
-    let cursor = nextInsert.next;
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      for (const folder of folders) {
-        const existing = this.db.prepare("SELECT 1 AS present FROM folders WHERE id = ?").get(folder.id);
-        this.statements.folders.run(folder.id, folder.name, existing === undefined ? cursor++ : -1);
-      }
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
-      throw error;
-    }
-  }
-
-  allRecords(): unknown[] {
-    const rows = this.statements.all.all() as Array<{ json: string; raw_tweet: string | null }>;
-    return rows.map((row) => restoreRawTweet(JSON.parse(row.json), row.raw_tweet));
-  }
-
-  allFolders(): Array<{ id: string; name: string }> {
-    const rows = this.statements.foldersAll.all() as Array<{ id: string; name: string }>;
-    return rows.map((row) => ({ id: row.id, name: row.name }));
-  }
-
-  close(): void {
-    this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    this.db.close();
-  }
-}
-
-export class FsBookmarksStore implements BookmarksStore {
-  private readonly inner: SqliteCollectionStore;
-  private readonly lockPath: string;
-
-  constructor(userId: string) {
-    this.inner = new SqliteCollectionStore(userId, "bookmarks");
-    this.lockPath = join(dirname(this.inner.dbPath), "bookmarks.db.lock");
+  protected async write(action: "save-page" | "save-folders" | "save-state", input: unknown): Promise<void> {
+    await withStoreLock(this.dbPath + ".lock", async () => { this.run(action, input); });
   }
 
   async savePage(items: RawBookmark[], folderId?: string): Promise<void> {
-    if (items.length === 0) return;
-    await withStoreLock(this.lockPath, async () => { this.inner.savePage(items, folderId); });
+    if (items.length > 0) await this.write("save-page", { items, folder: folderId ?? null });
   }
 
-  async saveFolders(folders: ReadonlyArray<{ id: string; name: string }>): Promise<void> {
-    await withStoreLock(this.lockPath, async () => { this.inner.saveFolders(folders); });
+  async allRecords(): Promise<unknown[]> {
+    return this.rows("posts", decodeBookmark);
   }
 
-  async loadState(): Promise<ScanState | null> {
-    const row = this.inner.statements.stateGet.get() as { json: string } | undefined;
-    if (!row) return null;
+  async loadState(): Promise<State | null> {
+    const raw = this.run("state");
+    if (!raw) return null;
     try {
-      return Schema.decodeUnknownSync(ScanStateSchema)(JSON.parse(row.json));
+      return this.decode(JSON.parse(raw));
     } catch {
       return null;
     }
   }
 
-  async saveState(state: ScanState): Promise<void> {
-    await withStoreLock(this.lockPath, async () => {
-      this.inner.statements.stateSet.run(JSON.stringify(Schema.decodeUnknownSync(ScanStateSchema)(state)));
-    });
-  }
-
-  async allRecords(): Promise<unknown[]> {
-    return this.inner.allRecords();
-  }
-
-  async allFolders(): Promise<unknown[]> {
-    return this.inner.allFolders();
+  async saveState(state: State): Promise<void> {
+    await this.write("save-state", this.decode(state));
   }
 
   close(): void {
-    this.inner.close();
+    this.closed = true;
   }
 }
 
-export class FsLikesStore implements LikesStore {
-  private readonly inner: SqliteCollectionStore;
-  private readonly lockPath: string;
-
+export class FsBookmarksStore extends Collection<ScanState> implements BookmarksStore {
   constructor(userId: string) {
-    this.inner = new SqliteCollectionStore(userId, "likes");
-    this.lockPath = join(dirname(this.inner.dbPath), "likes.db.lock");
+    super(userId, "bookmarks", Schema.decodeUnknownSync(ScanStateSchema));
   }
 
-  async savePage(items: RawBookmark[]): Promise<void> {
-    if (items.length === 0) return;
-    await withStoreLock(this.lockPath, async () => { this.inner.savePage(items); });
+  async saveFolders(folders: ReadonlyArray<{ id: string; name: string }>): Promise<void> {
+    if (folders.length > 0) await this.write("save-folders", folders);
   }
 
-  async loadState(): Promise<LikesScanState | null> {
-    const row = this.inner.statements.stateGet.get() as { json: string } | undefined;
-    if (!row) return null;
-    try {
-      return Schema.decodeUnknownSync(LikesScanStateSchema)(JSON.parse(row.json));
-    } catch {
-      return null;
-    }
+  async allFolders(): Promise<unknown[]> {
+    return this.rows("folders", decodeFolder);
   }
+}
 
-  async saveState(state: LikesScanState): Promise<void> {
-    await withStoreLock(this.lockPath, async () => {
-      this.inner.statements.stateSet.run(JSON.stringify(Schema.decodeUnknownSync(LikesScanStateSchema)(state)));
-    });
-  }
-
-  async allRecords(): Promise<unknown[]> {
-    return this.inner.allRecords();
-  }
-
-  close(): void {
-    this.inner.close();
+export class FsLikesStore extends Collection<LikesScanState> implements LikesStore {
+  constructor(userId: string) {
+    super(userId, "likes", Schema.decodeUnknownSync(LikesScanStateSchema));
   }
 }

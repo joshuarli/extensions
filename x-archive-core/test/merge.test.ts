@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeBookmark } from "../src/merge.ts";
+import { mergeBookmark } from "./reference-merge.ts";
 import { parseTimeline } from "../src/parser.ts";
 
 function record(result: unknown) {
