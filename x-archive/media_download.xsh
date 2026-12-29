@@ -12,7 +12,7 @@ export type Failed = {filename: Str, error: Str, publication: Bool}
 ## One skipped file outcome.
 export type Skipped = {filename: Str, bytes: Int}
 ## The outcome of one media batch.
-export type Summary = {total: Int, downloaded: Int, failed: List[Failed], skipped: List[Skipped], downloadedDetails: List[Downloaded], stopped: Bool, progress: List[Progress]}
+export type Summary = {total: Int, downloaded: Int, failed: List[Failed], skipped: List[Skipped], downloadedDetails: List[Downloaded], stopped: Bool, progress: List[Progress], planned: Int}
 
 type Plan = {slots: List[Int], total: Int}
 type RawSummary = {total: Int, downloaded: Int, failed: List[Failed], skipped: List[Skipped], downloadedDetails: List[Downloaded]}
@@ -152,5 +152,5 @@ export proc download(root: Path, folder: Path, jobs: List[media.Job], max_bytes:
     fail "Inconsistent media publication counts."
   }
   let _ = staging.remove_dir()
-  Summary(total: raw.total, downloaded: raw.downloaded, failed: raw.failed, skipped: raw.skipped, downloadedDetails: raw.downloadedDetails, stopped:, progress:)
+  Summary(total: raw.total, downloaded: raw.downloaded, failed: raw.failed, skipped: raw.skipped, downloadedDetails: raw.downloadedDetails, stopped:, progress:, planned: plan.total)
 }
