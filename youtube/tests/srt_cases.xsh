@@ -8,7 +8,7 @@ test formats_shared_cues { |ctx|
     let segments: List[srt.Segment] = collect {
       for entry in entries {
         let segment = entry.require(Map[Any])?
-        yield srt.Segment(start: segment["start"].require(Float)?, text: segment["text"].require(Str)?)
+        yield srt.Segment(segment["start"].require()?, segment["text"].require()?)
       }
     }
     assert srt.build(segments)? == row["expected"].require(Str)?

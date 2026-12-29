@@ -11,7 +11,7 @@ pure pad(value: Int) -> Str {
 pure timestamp(seconds: Float) -> Str {
   let whole = seconds.floor() ?? 0
   let hours = whole / 3600
-  let minutes = (whole % 3600) / 60
+  let minutes = whole % 3600 / 60
   let remaining = whole % 60
   if hours > 0 { f"{hours}:{pad(minutes)}:{pad(remaining)}" } else { f"{minutes}:{pad(remaining)}" }
 }
@@ -20,7 +20,7 @@ pure timestamp(seconds: Float) -> Str {
 export pure text(groups: List[paragraphs.Group], markers: List[chapters.Chapter]) -> Str {
   let sorted = markers |> sort-by { .start } |> collect
   var index = 0
-  var lines: List[Str] = []
+  var lines = []
   for group in groups {
     while index < sorted.len() and sorted[index].start <= group.start {
       if !lines.is_empty() { lines += [""] }

@@ -1,6 +1,6 @@
+use captions
 use paragraphs
 use srt
-use captions
 
 test groups_shared_captions { |ctx|
   let cases = json.read(path.absolute(ctx.file)?.parent().parent() / "fixtures/groups.json")?.require(List[Any])?
@@ -12,7 +12,7 @@ test groups_shared_captions { |ctx|
         let value = input.require(Map[Any])?
         let start = json.get(value, ["start"], 0.0)
         let time = if let Ok(n) = start.require(Float) { n } else { (start.require(Int)?).float() }
-        yield srt.Segment(start: time, text: value["text"].require(Str)?)
+        yield srt.Segment(time, value["text"].require()?)
       }
     }
     let actual = paragraphs.by_transcript(segments)

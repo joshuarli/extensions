@@ -5,7 +5,7 @@ use srt
 const HEX = "0123456789abcdef"
 
 pure hex4(value: Int) -> Str {
-  let digits = [(value / 4096) % 16, (value / 256) % 16, (value / 16) % 16, value % 16]
+  let digits = [value / 4096 % 16, value / 256 % 16, value / 16 % 16, value % 16]
   [HEX[digit..digit + 1] for digit in digits].join("")
 }
 
@@ -15,7 +15,7 @@ pure scalar(value: Int) -> Result[Str, Error] {
     let shifted = value - 65536
     f"\\u{hex4(55296 + shifted / 1024)}\\u{hex4(56320 + shifted % 1024)}"
   }
-  json.decode(f"\"{escaped}\"")?.require(Str)
+  json.decode(f"\"{escaped}\"")?.require()
 }
 
 pure number(text: Str, base: Int) -> Int {
@@ -50,13 +50,13 @@ export pure parse(xml: Str) -> Result[List[srt.Segment], Error] {
     let nested = rx"<s[^>]*>([^<]*)</s>".find(parts[2])
     let body = if nested.is_empty() { rx"<[^>]+>".replace(parts[2], with: "") } else { [rx"<s[^>]*>([^<]*)</s>".captures(piece.text)[1] for piece in nested].join("") }
     let text = clean(body)?
-    if text != "" { result += [srt.Segment(start: (parts[1].parse_int()?).float() / 1000.0, text:)] }
+    if text != "" { result += [srt.Segment(start: (parts[1] as Int).float() / 1000.0, text:)] }
   }
-  if !result.is_empty() { return result }
+  return result unless result.is_empty()
   for item in rx"""(?s)<text\s+start="([^"]*)"[^>]*>(.*?)</text>""".find(xml) {
     let parts = rx"""(?s)<text\s+start="([^"]*)"[^>]*>(.*?)</text>""".captures(item.text)
     let text = clean(rx"<[^>]+>".replace(parts[2], with: ""))?
-    if text != "" { result += [srt.Segment(start: parts[1].parse_float()?, text:)] }
+    if text != "" { result += [srt.Segment(start: parts[1] as Float, text:)] }
   }
   result
 }

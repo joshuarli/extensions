@@ -9,18 +9,18 @@ pure text(value: Any, path_: List[Any]) -> Str? {
 
 pure timestamp(value: Str) -> Float? {
   let parts = value.trim().split(":")
-  if parts.len() != 2 and parts.len() != 3 { return null }
+  return null when parts.len() != 2 and parts.len() != 3
   var seconds = 0.0
   for part in parts {
     let parsed = if part.trim() == "" { 0.0 } else { part.parse_float() ?? null }
-    if parsed == null { return null }
+    return null when parsed == null
     seconds = seconds * 60.0 + parsed
   }
   seconds
 }
 
 pure add(chapters: List[Chapter], title: Str?, start: Float?) -> List[Chapter] {
-  if title == null or title == "" or start == null { return chapters }
+  return chapters when title == null or title == "" or start == null
   let second = start.floor() ?? 0
   var output = chapters
   for index, old in output {
@@ -48,7 +48,7 @@ pure visit(value: Any, found: List[Chapter]) -> List[Chapter] {
     let title = text(object, ["macroMarkersListItemRenderer", "title", "simpleText"])
     let label = text(object, ["macroMarkersListItemRenderer", "timeDescription", "simpleText"]) ?? ""
     result = add(result, title, timestamp(label))
-    for value in object.values() { result = visit(value, result) }
+    for child in object.values() { result = visit(child, result) }
   }
   result
 }

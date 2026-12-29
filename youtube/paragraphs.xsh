@@ -21,13 +21,13 @@ pure words(text: Str) -> Int {
 }
 
 pure flush(groups: List[Group], pending: List[srt.Segment]) -> List[Group] {
-  if pending.is_empty() { return groups }
+  return groups when pending.is_empty()
   let text = [segment.text for segment in pending].join(" ").trim()
   if text == "" { groups } else { groups + [Group(start: pending[0].start, text:, speaker_change: false, speaker: null)] }
 }
 
 pure natural_break(pending: List[srt.Segment]) -> Break {
-  if pending.len() <= 1 { return Break(segments: pending, index: -1) }
+  return Break(segments: pending, index: -1) when pending.len() <= 1
   let min_start = pending[0].start + 15.0
   var i = pending.len()
   while i > 0 {
@@ -56,7 +56,7 @@ pure sentences(segments: List[srt.Segment]) -> List[Group] {
   var groups: List[Group] = []
   var pending: List[srt.Segment] = []
   for segment in segments {
-    if !pending.is_empty() and segment.start - pending[pending.len() - 1].start > 20.0 {
+    if !pending.is_empty() and segment.start - pending[-1].start > 20.0 {
       groups = flush(groups, pending)
       pending = []
     }
@@ -81,7 +81,7 @@ pure sentences(segments: List[srt.Segment]) -> List[Group] {
 pure short(text: Str) -> Bool { words(text) > 0 and words(text) <= 3 and END.matches(text) }
 
 pure merge(groups: List[Group]) -> List[Group] {
-  if groups.is_empty() { return [] }
+  return [] when groups.is_empty()
   var output = [groups[0]]
   var first = true
   for index, next in groups {
@@ -99,48 +99,69 @@ pure merge(groups: List[Group]) -> List[Group] {
 }
 
 pure split_affirmative(turn: Turn) -> List[Turn] {
-  if turn.speaker == null or turn.segments.is_empty() { return [turn] }
+  return [turn] when turn.speaker == null or turn.segments.is_empty()
   let first = turn.segments[0]
   let found = AFFIRMATIVE.find(first.text)
-  if found.is_empty() or rx",\s*$".matches(found[0].text) { return [turn] }
+  return [turn] when found.is_empty() or rx",\s*$".matches(found[0].text)
   let remainder = first.text.byte_slice(found[0].end).trim()
   var rest = turn.segments[1..]
   if remainder != "" { rest = [srt.Segment(start: first.start, text: remainder)] + rest }
   var count = 0
   for segment in rest { count += words(segment.text) }
-  if count < 30 or rest.is_empty() { return [turn] }
+  return [turn] when count < 30 or rest.is_empty()
   let other = if turn.speaker == 0 { 1 } else { 0 }
   [Turn(start: turn.start, segments: [srt.Segment(start: first.start, text: found[0].text.trim_end())], speaker_change: turn.speaker_change, speaker: turn.speaker), Turn(start: rest[0].start, segments: rest, speaker_change: true, speaker: other)]
 }
 
 ## Group raw captions using sentence and speaker boundaries.
 export pure by_transcript(segments: List[srt.Segment]) -> List[Group] {
-  if ![segment for segment in segments if MARKER.matches(segment.text)].is_empty() {
-    var turns: List[Turn] = []
+  guard [segment for segment in segments if MARKER.matches(segment.text)].is_empty() else {
     var current: Turn? = null
     var speaker = -1
     var previous = ""
-    for segment in segments {
-      let clean = STRIP.replace(segment.text, with: "")
-      let changed = MARKER.matches(segment.text) and (END.matches(previous) or previous == "") and !rx",\s*$".matches(previous)
-      if changed {
-        if let turn = current { turns += [turn] }
-        speaker = (speaker + 1) % 2
-        current = Turn(start: segment.start, segments: [srt.Segment(start: segment.start, text: clean)], speaker_change: true, speaker:)
-      } else {
-        let turn = current ?? Turn(start: segment.start, segments: [], speaker_change: false, speaker: null)
-        current = Turn(start: turn.start, segments: turn.segments + [srt.Segment(start: segment.start, text: clean)], speaker_change: turn.speaker_change, speaker: turn.speaker)
+    let turns: List[Turn] = collect {
+      for segment in segments {
+        let clean = STRIP.replace(segment.text, with: "")
+        let changed = MARKER.matches(segment.text) and (END.matches(previous) or previous == "") and ! rx",\s*$".matches(
+          previous,
+        )
+        if changed {
+          if let turn = current { yield turn }
+          speaker = (speaker + 1) % 2
+          current = Turn(
+            start: segment.start,
+            segments: [srt.Segment(start: segment.start, text: clean)],
+            speaker_change: true,
+            speaker:,
+          )
+        } else {
+          let turn = current ?? Turn(start: segment.start, segments: [], speaker_change: false, speaker: null)
+          current = Turn(
+            start: turn.start,
+            segments: turn.segments + [srt.Segment(start: segment.start, text: clean)],
+            speaker_change: turn.speaker_change,
+            speaker: turn.speaker,
+          )
+        }
+
+        previous = clean
       }
-      previous = clean
+
+      if let turn = current { yield turn }
     }
-    if let turn = current { turns += [turn] }
-    var output: List[Group] = []
-    for turn in turns {
-      for part in split_affirmative(turn) {
-        let groups = sentences(part.segments)
-        let split = if part.speaker == null { groups } else { merge(groups) }
-        for index, group in split {
-          output += [Group(start: group.start, text: group.text, speaker_change: index == 0 and part.speaker_change, speaker: part.speaker)]
+    let output: List[Group] = collect {
+      for turn in turns {
+        for part in split_affirmative(turn) {
+          let groups = sentences(part.segments)
+          let split = if part.speaker == null { groups } else { merge(groups) }
+          for index, group in split {
+            yield Group(
+              group.start,
+              group.text,
+              index == 0 and part.speaker_change,
+              part.speaker,
+            )
+          }
         }
       }
     }

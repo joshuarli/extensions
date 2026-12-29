@@ -16,7 +16,7 @@ pure base(code: Str) -> Str { norm(code).split("-")[0] }
 
 pure valid(value: Any?, length: Int) -> Int? {
   if let Ok(index) = value.require(Int) {
-    if index >= 0 and index < length { return index }
+    return index when index >= 0 and index < length
   }
   null
 }
@@ -24,14 +24,15 @@ pure valid(value: Any?, length: Int) -> Int? {
 pure preferred(tracks: List[Track], language: Str) -> Track? {
   let wanted = norm(language)
   let root = base(language)
-  for mode in [Exact, Base, Regional] {
-    let candidates = [track for track in tracks if (match mode {
+  let modes: List[LanguageMatch] = [Exact, Base, Regional]
+  for mode in modes {
+    let candidates = [track for track in tracks if match mode {
       Exact => norm(track.languageCode) == wanted
       Base => norm(track.languageCode) == root
       Regional => base(track.languageCode) == root
-    })]
+    }]
     if !candidates.is_empty() {
-      for track in candidates { if track.kind != "asr" { return track } }
+      for track in candidates { return track when track.kind != "asr" }
       return candidates[0]
     }
   }
@@ -41,11 +42,11 @@ pure preferred(tracks: List[Track], language: Str) -> Track? {
 ## Decode player captions and select the requested or default track.
 export pure pick(raw: Any, language: Str?) -> Track? {
   let player = raw.require(Player) ?? null
-  if player == null { return null }
+  return null when player == null
   let renderer = player.captions?.playerCaptionsTracklistRenderer
-  if renderer == null { return null }
+  return null when renderer == null
   let tracks = renderer.captionTracks ?? []
-  if tracks.is_empty() { return null }
+  return null when tracks.is_empty()
   if language != null and language != "" {
     if let found = preferred(tracks, language) { return found }
   }
@@ -55,7 +56,7 @@ export pure pick(raw: Any, language: Str?) -> Track? {
   let explicit = if default_audio != null { default_audio } else if !audio.is_empty() { audio[0] } else { null }
   var caption_index = valid(explicit?.defaultCaptionTrackIndex, tracks.len())
   if caption_index == null { caption_index = valid(renderer.defaultCaptionTrackIndex, tracks.len()) }
-  if caption_index != null { return tracks[caption_index] }
+  return tracks[caption_index] when caption_index != null
   let manual = [track for track in tracks if track.kind != "asr"]
   let audio_id = default_audio?.audioTrackId ?? ""
   let audio_language = audio_id.split(".")[0]
@@ -63,10 +64,11 @@ export pure pick(raw: Any, language: Str?) -> Track? {
     if let found = preferred(manual, audio_language) { return found }
     if let found = preferred(tracks, audio_language) { return found }
   }
-  var associated: List[Track] = []
-  for value in default_audio?.captionTrackIndices ?? [] {
-    if let Ok(index) = value.require(Int) {
-      if index >= 0 and index < tracks.len() { associated += [tracks[index]] }
+  let associated: List[Track] = collect {
+    for value in default_audio?.captionTrackIndices ?? [] {
+      if let Ok(index) = value.require(Int) {
+        yield tracks[index] when index >= 0 and index < tracks.len()
+      }
     }
   }
   var asr: Track? = null
@@ -74,10 +76,10 @@ export pure pick(raw: Any, language: Str?) -> Track? {
     if track.kind == "asr" { asr = track; break }
   }
   if asr != null {
-    for track in manual { if base(track.languageCode) == base(asr.languageCode) { return track } }
+    for track in manual { return track when base(track.languageCode) == base(asr.languageCode) }
     return asr
   }
   let pool = if manual.is_empty() { tracks } else { manual }
-  for track in pool { if base(track.languageCode) == "en" { return track } }
+  for track in pool { return track when base(track.languageCode) == "en" }
   pool[0]
 }
