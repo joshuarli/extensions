@@ -37,6 +37,23 @@ export pure usage(template: Str) -> Result[Str, Error] {
 ## Only collection commands require the host.
 export enum Parsed { Help, Version, Run(Str) }
 
+pure batches(targets: List[Str]) -> List[Any] {
+  var result: List[Any] = []
+  var profiles: List[Str] = []
+  var position = 0
+  for target in targets {
+    position += 1
+    if target == "self" {
+      if !profiles.is_empty() { result += [profiles]; profiles = [] }
+      result += [{self: f"[{position}/{targets.len()}] self"}]
+    } else {
+      profiles += [target]
+    }
+  }
+  if !profiles.is_empty() { result += [profiles] }
+  result
+}
+
 ## Preserve the original order of targets and the order of forwarded profile options.
 export pure parse(words: List[Str], usage: Str) -> Result[Parsed, Error] {
   let name = if words.is_empty() { "" } else { words[0] }
@@ -63,7 +80,7 @@ export pure parse(words: List[Str], usage: Str) -> Result[Parsed, Error] {
   let action = if "export-only" in flags { "export" } else if "collect-only" in flags { "collect" } else { "download" }
   let forwarded = if lists { [] } else { [f"--{flag}" for flag in flags] + [f"--{key}={v[key]}" for key in parsed.value_names] }
   Run(json.encode({
-    kind: name, targets, profileOptions: forwarded, action, render: !lists and "no-render" not in flags,
+    kind: name, batches: batches(targets), profileOptions: forwarded, action, render: !lists and "no-render" not in flags,
     maxMediaBytes: size?, out: v.get("out") ?? null, backend: v.get("backend") ?? null,
     session: v.get("session") ?? null, cdpUrl: v.get("cdp-url") ?? null,
   })?)

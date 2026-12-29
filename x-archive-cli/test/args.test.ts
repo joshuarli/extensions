@@ -23,7 +23,7 @@ describe("x arguments", () => {
     const joined = parseArgs(["download", "self", "--out=./saved", "--backend=bctl", "--no-render", "--no-context"]);
     expect(split).toEqual(joined);
     expect(split).toMatchObject({ kind: "download", args: {
-      targets: ["self"],
+      batches: [{ self: "[1/1] self" }],
       options: { action: "download", outRoot: "./saved", backend: "bctl", render: false },
       profileOptions: ["--no-render", "--no-context", "--out=./saved", "--backend=bctl"],
     } });
@@ -32,7 +32,7 @@ describe("x arguments", () => {
   it("accepts multiple targets in order", () => {
     expect(parseArgs(["download", "inve1ns", "cleanjpg", "@third"])).toMatchObject({
       kind: "download",
-      args: { targets: ["inve1ns", "cleanjpg", "@third"] },
+      args: { batches: [["inve1ns", "cleanjpg", "@third"]] },
     });
   });
 
@@ -41,7 +41,7 @@ describe("x arguments", () => {
     expect(parsed).toMatchObject({
       kind: "download",
       args: {
-        targets: ["self", "inve1ns", "cleanjpg"],
+        batches: [{ self: "[1/3] self" }, ["inve1ns", "cleanjpg"]],
         options: { outRoot: "./saved", render: false },
       },
     });
@@ -133,6 +133,23 @@ const schema: ArgSchema = {
   maxPositionals: Number.POSITIVE_INFINITY,
 };
 
+function referenceBatches(targets: readonly string[]): ParsedArgs["batches"] {
+  const batches: Array<ParsedArgs["batches"][number]> = [];
+  for (let next = 0; next < targets.length;) {
+    const first = targets[next]!;
+    if (first === "self") {
+      next++;
+      batches.push({ self: `[${next}/${targets.length}] self` });
+      continue;
+    }
+    const following = targets.indexOf("self", next);
+    const end = following < 0 ? targets.length : following;
+    batches.push([first, ...targets.slice(next + 1, end)]);
+    next = end;
+  }
+  return batches;
+}
+
 function reference(argv: readonly string[]): Command {
   const [command, ...rest] = argv;
   if (!command || command === "--help" || command === "-h") return { kind: "help" };
@@ -143,7 +160,7 @@ function reference(argv: readonly string[]): Command {
   if (command === "lists") {
     return { kind: "lists", args: {
       command,
-      targets: [],
+      batches: [],
       profileOptions: [],
       options: {
         action: "download",
@@ -172,7 +189,7 @@ function reference(argv: readonly string[]): Command {
     : "download";
   return { kind: "download", args: {
     command,
-    targets,
+    batches: referenceBatches(targets),
     profileOptions: [
       ...[...parsed.flags].map((name) => `--${name}`),
       ...[...parsed.values].map(([name, value]) => `--${name}=${value}`),
@@ -203,6 +220,7 @@ function outcome(parse: typeof reference, argv: string[]) {
 describe("native X command parity", () => {
   it("keeps the original targets, forwarded options, defaults and diagnostics", () => {
     const cases = [
+      ["download", "self", "self", "alice", "@bob", "self", "carol", "self"],
       ["--version"], ["lists", "--help"], ["oops", "--help"], ["lists", "--out=x=y", "--backend=helium"],
       ["lists", "--no-render"], ["lists", "--", "first", "second"], ["download", "--no-render"],
       ["download", "--session=s", "alice", "--no-render", "--out=日本語", "self", "--no-context", "--backend=bctl", "--", "-literal"],
