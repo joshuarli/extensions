@@ -8,6 +8,20 @@ import { parseArgs, usage, UsageError } from "../src/args.ts";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("chatgpt-archive arguments", () => {
+  it("matches both host commands for relative roots and missing environment defaults", () => {
+    vi.stubEnv("XDG_CACHE_HOME", process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache"));
+    for (const [root, home] of [["./data/../shared", undefined], ["", ""], [undefined, undefined]]) {
+      vi.stubEnv("DL_ROOT", root);
+      vi.stubEnv("HOME", home);
+      for (const override of ["./archive/../local", "", undefined]) {
+        vi.stubEnv("CHATGPT_ARCHIVE_DOWNLOADS", override);
+        for (const command of ["download", "dedup"]) {
+          expect(parseArgs([command])).toEqual(reference([command]));
+        }
+      }
+    }
+  });
+
   it("returns help and version commands", () => {
     expect(parseArgs([])).toEqual({ kind: "help" });
     expect(parseArgs(["--help"])).toEqual({ kind: "help" });

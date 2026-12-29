@@ -1,4 +1,3 @@
-use arguments
 use command as archive_command
 use dedup
 use interruption
@@ -7,14 +6,6 @@ let signals = interruption.open()?
 defer interruption.finish(signals)
 on SIGINT [fs, process, error] { interruption.stop(signals, "INT") }
 on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
-
-proc output_dir(words: List[Str]) -> Result[Path, Error] {
-  let parsed = arguments.parse(words, ["out"], [], max_positionals: 0)?
-  let override = parsed.values.get("out") ?? e"CHATGPT_ARCHIVE_DOWNLOADS" ?? ""
-  if override != "" { return fp"{override}" }
-  let root = e"DL_ROOT" ?? ""
-  if root != "" { fp"{root}/chatgpt" } else { fp"{e"HOME"?}/.local/share/dl/chatgpt" }
-}
 
 if !args.is_empty() and args[0] == "dedup" and ("--help" in args or "-h" in args) {
   let help = r"""dl chatgpt dedup — rebuild the local conversation indexes offline
@@ -53,9 +44,10 @@ if args[0] != "dedup" {
   eprint f"Unknown command \"{args[0]}\".\n\n{archive_command.usage(true)?}"
   exit 2
 }
-let root = output_dir(args[1..])
+let root = archive_command.dedup_root(args[1..], false)
 if let Err(e) = root { eprint (e.message); exit 2 }
-match dedup.run_offline(root?) {
+guard let dir = root? else { eprint "Set HOME, DL_ROOT, CHATGPT_ARCHIVE_DOWNLOADS or --out."; exit 2 }
+match dedup.run_offline(fp"{dir}") {
   Ok(code) => exit code
   Err(e) => { eprint f"chatgpt-archive dedup failed: {e.message}"; exit 1 }
 }
