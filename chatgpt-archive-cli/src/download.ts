@@ -4,7 +4,6 @@ import type {
   MediaManifest,
   Session,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
 import { downloadMediaJobs } from "./media.ts";
@@ -113,17 +112,15 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
       const pick = todo[index]!;
       const chat = chats[pick.index]!;
       reporter.update({ phase: "records", done: index, total: todo.length, note: chat.title });
-      let line: string;
+      let record: unknown;
       try {
-        const record = await archive.record(chat.id);
-        const archivedRecord = await archive.toArchivedRecord(chat, record);
-        line = archive.encodeRecordLine(archivedRecord);
+        record = await archive.record(chat.id);
       } catch (error) {
         if (!signal?.aborted) throw error;
         stopped = true;
         break;
       }
-      yield line;
+      yield { chat, body: JSON.stringify(record) };
       if (pick.refresh) refreshed++;
       written++;
     }
@@ -149,23 +146,15 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
   if (signal?.aborted) stopped = true;
 
-  const { total, archived: archivedCount, undecodable, sha256OfRecords, next } =
-    await fs.summarize(outputDir, prepared.state, active, archived, stopped);
-  const manifest = archive.buildManifest({
-    accountId: session.accountId,
-    createdAt: new Date(deps.now()).toISOString(),
-    since: options.since,
-    until: options.until,
-    timeField: options.timeField,
-    total,
-    archived: archivedCount,
-    sha256OfRecords,
-    media,
-  });
+  const { total, archived: archivedCount, undecodable, manifest, checkpoint } =
+    await fs.summarize(outputDir, prepared.state, active, archived, stopped, {
+      createdAt: new Date(deps.now()).toISOString(),
+      since: options.since, until: options.until, timeField: options.timeField, media,
+    });
   fs.writeAtomicText(manifestPath, manifest);
   reporter.update({ phase: "manifest", done: 1, total: 1 });
 
-  writeArchiveState(fs, outputDir, next);
+  fs.writeAtomicText(join(outputDir, "state.json"), checkpoint);
 
   const summary: DownloadSummary = {
     written,
