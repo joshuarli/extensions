@@ -10,7 +10,7 @@ let steps = [
   task_runner.command("build", ["env", "NODE_ENV=development", "node", "scripts/build-extensions.mjs"], needs: ["typecheck"]),
   task_runner.command("bundle", ["env", "NODE_ENV=production", "node", "scripts/build-extensions.mjs"], needs: ["typecheck"]),
   task_runner.command("dist", ["xsh/run", "scripts/assets.xsh"], needs: ["bundle"]),
-  task_runner.command("install", ["node", "scripts/install-extension.mjs"], needs: ["dist"], network: true),
+  task_runner.command("install", ["xsh/run", "scripts/install-extension.xsh"], needs: ["dist"], network: true),
   task_runner.command("bench", ["node", "scripts/bench.mjs", @args[2..]]),
   task_runner.command("bench-check", ["node", "scripts/bench.mjs", "--check", @args[2..]]),
   task_runner.command("bench-list", ["node", "scripts/bench.mjs", "--list"]),

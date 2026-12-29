@@ -271,7 +271,7 @@
   "scripts/bench.mjs": "pending: benchmark harness and JS workload driver",
   "scripts/bench.test.ts": "test: scripts fixtures and compatibility checks against JS behavior",
   "scripts/build-extensions.mjs": "adapter: Vite build and watch events",
-  "scripts/install-extension.mjs": "pending: CDP install via Playwright",
+  "scripts/install-extension.mjs": "adapter: Playwright session for Chromium Extensions CDP calls",
   "scripts/install-extension.test.ts": "test: scripts fixtures and compatibility checks against JS behavior",
   "scripts/rebuild-queue.test.ts": "test: scripts fixtures and compatibility checks against JS behavior",
   "scripts/rebuild-queue.ts": "adapter: Vite build and watch events",
