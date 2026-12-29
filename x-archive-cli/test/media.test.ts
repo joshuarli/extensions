@@ -14,13 +14,29 @@ const job = (filename: string, path: string): MediaJob => ({
 let server: Server;
 let baseUrl: string;
 let root: string;
+let attempts: Map<string, number>;
 let requestHeaders: IncomingHttpHeaders;
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "x-archive-media-test-"));
+  attempts = new Map();
   server = createServer((request, response) => {
     requestHeaders = request.headers;
-    if (request.url === "/small") {
+    const path = request.url!;
+    attempts.set(path, (attempts.get(path) ?? 0) + 1);
+    if (path === "/stall") {
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      response.write(Buffer.alloc(131072, 5));
+    } else if (path === "/page") {
+      response.writeHead(200, { "content-type": "Text/HTML; charset=utf-8" });
+      response.end("x".repeat(1024));
+    } else if (path === "/tiny") {
+      response.end(Buffer.alloc(511));
+    } else if (path === "/retry") {
+      if (attempts.get(path) === 3) response.writeHead(302, { location: "/small" });
+      else response.writeHead(503);
+      response.end();
+    } else if (request.url === "/small") {
       const body = Buffer.alloc(1024, 7);
       response.writeHead(200, { "content-type": "image/jpeg", "content-length": String(body.length) });
       response.end(body);
@@ -190,6 +206,46 @@ describe("media size limit", () => {
     expect(result.stopped).toBe(true);
     expect(result.downloaded).toBe(0);
     expect(result.failed).toEqual([]);
+    expect(mediaFiles()).toEqual([]);
+  });
+});
+
+describe("streaming media workers", () => {
+  it("reuses workers, retries failures three times and follows a redirect", async () => {
+    const progress: number[] = [];
+    const jobs = ["/retry", "/tiny", "/page", "/error", "/small", "/small", "/small", "/small"];
+    const result = await downloadPostsMedia(jobs.map((path, i) => job(i + ".jpg", baseUrl + path)), {
+      folder: root, maxBytes: 1024, signal: new AbortController().signal,
+      onProgress: p => progress.push(p.downloaded + p.failed + p.skipped),
+    });
+    expect(progress).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(Object.fromEntries(attempts)).toEqual({ "/retry": 3, "/page": 3, "/tiny": 3, "/error": 3, "/small": 5 });
+    expect(result.failed.sort((a, b) => a.filename.localeCompare(b.filename))).toEqual([
+      { filename: "1.jpg", error: "suspiciously small body (511 bytes)" },
+      { filename: "2.jpg", error: "error page served as Text/HTML; charset=utf-8" },
+      { filename: "3.jpg", error: "HTTP 500" },
+    ]);
+    expect(mediaFiles().sort()).toEqual(["0.jpg", "4.jpg", "5.jpg", "6.jpg", "7.jpg"]);
+    const sha256 = createHash("sha256").update(Buffer.alloc(1024, 7)).digest("hex");
+    expect(result.downloadedDetails).toContainEqual({ filename: "0.jpg", bytes: 1024, sha256 });
+  });
+
+  it("removes partial bytes when interrupted during a stalled body", async () => {
+    const controller = new AbortController();
+    const run = downloadPostsMedia([job("partial.jpg", baseUrl + "/stall")], {
+      folder: root, maxBytes: 0, signal: controller.signal,
+    });
+    try {
+      await expect.poll(() => {
+        const dir = mediaFiles().find(name => name.startsWith(".download-"));
+        if (!dir) return false;
+        const staging = join(root, "media", dir);
+        return readdirSync(staging).some(name => lstatSync(join(staging, name)).size > 0);
+      }).toBe(true);
+    } finally {
+      controller.abort();
+      expect(await run).toMatchObject({ stopped: true, downloaded: 0, failed: [] });
+    }
     expect(mediaFiles()).toEqual([]);
   });
 });

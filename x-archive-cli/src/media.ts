@@ -1,45 +1,34 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync,
-  copyFileSync,
+  chmodSync,
   createReadStream,
   existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
-  unlinkSync,
-  writeSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { pipeline } from "node:stream/promises";
+import { Schema } from "effect";
 import { join } from "node:path";
 import { type MediaJob } from "./fs-store.ts";
 import { type MediaExportResult, type MediaExportProgress } from "../../x-archive-core/src/export-types.ts";
-import { formatMediaSize, isErrorContentType } from "../../lib/media.ts";
+import { formatMediaSize } from "../../lib/media.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
 const CONCURRENCY = 4;
-const MIN_BYTES = 512;
-const MEDIA_HEADERS = {
-  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
-  Referer: "https://x.com/",
-};
-
-type FetchResult =
-  | { kind: "downloaded"; bytes: number; sha256: string }
-  | { kind: "skipped"; bytes: number }
-  | { kind: "failed"; error: string }
-  | { kind: "interrupted" };
-
-function fixPhotoUrl(url: string): string {
-  const match = /^(https:\/\/pbs\.twimg\.com\/media\/[^?]+)\.(png|webp|gif)\?format=jpg(&name=orig)?$/u.exec(url);
-  if (match) return match[1] + "." + match[2] + "?format=" + match[2] + "&name=orig";
-  return url;
-}
+const checkout = join(import.meta.dirname, "../..");
+const bytes = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const decodeTransfer = Schema.decodeUnknownSync(Schema.Union([
+  Schema.Struct({ status: Schema.Literal("downloaded"), bytes, sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)) }),
+  Schema.Struct({ status: Schema.Literal("skipped"), bytes }),
+  Schema.Struct({ status: Schema.Literal("failed"), error: Schema.String }),
+]));
 
 export function filterCompletedMedia(jobs: readonly MediaJob[], folder: string): MediaJob[] {
   return jobs.filter((job) => !existsSync(join(folder, "media", job.filename)));
@@ -141,126 +130,56 @@ async function recordDownload(folder: string, mediaDir: string, target: string, 
 
 export const formatSize = formatMediaSize;
 
-function writeAll(handle: number, buffer: Buffer): void {
-  let written = 0;
-  while (written < buffer.length) {
-    const count = writeSync(handle, buffer, written, buffer.length - written);
-    if (count === 0) throw new Error("short write to media temporary file");
-    written += count;
-  }
-}
-
-function placeFile(temporary: string, target: string): void {
-  try {
-    renameSync(temporary, target);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    const staging = target + ".part";
-    copyFileSync(temporary, staging);
-    renameSync(staging, target);
-  }
-}
-
-async function fetchOne(
-  tempDir: string,
-  folder: string,
-  job: MediaJob,
-  attempts: number,
-  maxBytes: number,
-  signal: AbortSignal,
-  mediaIndex: MediaIndex,
-): Promise<FetchResult> {
-  const target = join(folder, "media", job.filename);
-  let lastError = "unknown";
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (signal.aborted) return { kind: "interrupted" };
-    let temporary: string | null = null;
-    let handle: number | null = null;
-    try {
-      const response = await fetch(fixPhotoUrl(job.url), {
-        headers: MEDIA_HEADERS,
-        signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
-        redirect: "follow",
-      });
-      const type = response.headers.get("content-type") ?? "";
-      if (response.status !== 200) {
-        void response.body?.cancel().catch(() => {});
-        lastError = "HTTP " + response.status;
-        continue;
-      }
-      if (isErrorContentType(type)) {
-        void response.body?.cancel().catch(() => {});
-        lastError = "error page served as " + (type || "unknown type");
-        continue;
-      }
-      const declared = Number(response.headers.get("content-length"));
-      if (maxBytes > 0 && Number.isFinite(declared) && declared > maxBytes) {
-        void response.body?.cancel().catch(() => {});
-        return { kind: "skipped", bytes: declared };
-      }
-
-      temporary = join(tempDir, job.filename + "." + attempt + ".tmp");
-      handle = openSync(temporary, "w", 0o644);
-      const reader = response.body?.getReader();
-      if (!reader) {
-        lastError = "empty response body";
-        continue;
-      }
-      let total = 0;
-      let tooLarge = false;
-      let readError: string | null = null;
-      const hash = createHash("sha256");
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = Buffer.from(value);
-          if (maxBytes > 0 && total + chunk.length > maxBytes) {
-            tooLarge = true;
-            break;
-          }
-          writeAll(handle, chunk);
-          hash.update(chunk);
-          total += chunk.length;
-        }
-      } catch (error) {
-        readError = String(error instanceof Error ? error.message : error).slice(0, 160);
-      } finally {
-        void reader.cancel().catch(() => {});
-      }
-      closeSync(handle);
-      handle = null;
-      if (readError) {
-        lastError = readError;
-        continue;
-      }
-      if (tooLarge) return { kind: "skipped", bytes: total };
-      if (total < MIN_BYTES) {
-        lastError = "suspiciously small body (" + total + " bytes)";
-        continue;
-      }
-      mkdirSync(join(folder, "media"), { recursive: true });
-      placeFile(temporary, target);
-      temporary = null;
-      const digest = hash.digest("hex");
-      await recordDownload(folder, join(folder, "media"), target, digest, mediaIndex);
-      return { kind: "downloaded", bytes: total, sha256: digest };
-    } catch (error) {
-      if (signal.aborted) return { kind: "interrupted" };
-      lastError = String(error instanceof Error ? error.message : error).slice(0, 160);
-    } finally {
-      if (handle !== null) {
-        closeSync(handle);
-        handle = null;
-      }
-      if (temporary !== null) {
-        try {
-          unlinkSync(temporary);
-        } catch { /* The temporary file is the thing we are removing. */ }
-      }
+async function transferWorker(
+  tempDir: string, slot: number, options: MediaDownloadOptions,
+  next: () => MediaJob | undefined,
+  publish: (job: MediaJob, result: ReturnType<typeof decodeTransfer>, staged: string) => Promise<void>,
+): Promise<void> {
+  const { signal, maxBytes } = options;
+  if (signal.aborted) return;
+  const child = spawn(join(checkout, "xsh/run"), [
+    join(checkout, "x-profile/download.xsh"), tempDir, String(slot), String(maxBytes),
+  ], { stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32" });
+  const closed = new Promise<number | null | Error>(resolve => {
+    child.once("error", resolve);
+    child.once("close", resolve);
+  });
+  const stop = () => {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    // Only the parent publishes files and cleans staging. Stop blocked reads immediately.
+    if (process.platform === "win32") { child.kill(); return; }
+    try { process.kill(-child.pid, "SIGKILL"); }
+    catch { child.kill("SIGKILL"); }
+  };
+  const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const results = replies[Symbol.asyncIterator]();
+  async function* requests() {
+    while (!signal.aborted) {
+      const job = next();
+      if (!job) return;
+      if (!isSafeFilename(job.filename)) throw new Error("Invalid media filename");
+      yield JSON.stringify(job.url) + "\n";
+      const reply = await results.next();
+      if (signal.aborted) return;
+      if (reply.done) throw new Error("Media download ended without a result.");
+      await publish(job, decodeTransfer(JSON.parse(reply.value)), join(tempDir, String(slot)));
     }
   }
-  return { kind: "failed", error: lastError };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    await pipeline(requests(), child.stdin).catch(error => {
+      if (!signal.aborted) throw error;
+    });
+    const status = await closed;
+    if (signal.aborted) return;
+    if (status instanceof Error) throw status;
+    if (status !== 0) throw new Error("Media download worker failed.");
+  } finally {
+    signal.removeEventListener("abort", stop);
+    replies.close();
+    stop();
+    await closed;
+  }
 }
 
 export interface MediaDownloadOptions {
@@ -274,39 +193,42 @@ export async function downloadPostsMedia(
   jobs: readonly MediaJob[],
   options: MediaDownloadOptions,
 ): Promise<MediaExportResult> {
-  const { folder, maxBytes, signal } = options;
-  mkdirSync(join(folder, "media"), { recursive: true });
+  const { folder, signal } = options;
+  const mediaDir = join(folder, "media");
+  mkdirSync(mediaDir, { recursive: true });
   const mediaIndex = loadMediaIndex(folder);
-  const tempDir = mkdtempSync(join(tmpdir(), "x-archive-media-"));
+  const tempDir = mkdtempSync(join(mediaDir, ".download-"));
   const failed: Array<{ filename: string; error: string }> = [];
   const skipped: Array<{ filename: string; bytes: number }> = [];
   const downloadedDetails: Array<{ filename: string; bytes: number; sha256: string }> = [];
   let downloaded = 0;
   let cursor = 0;
-  let stopped = false;
   const total = jobs.length;
-  try {
-    const workers = Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, async () => {
-      while (cursor < jobs.length && !signal.aborted) {
-        const index = cursor;
-        cursor += 1;
-        const job = jobs[index]!;
-        const result = await fetchOne(tempDir, folder, job, 3, maxBytes, signal, mediaIndex);
-        if (result.kind === "downloaded") {
-          downloaded += 1;
-          downloadedDetails.push({ filename: job.filename, bytes: result.bytes, sha256: result.sha256 });
-        }
-        else if (result.kind === "skipped") skipped.push({ filename: job.filename, bytes: result.bytes });
-        else if (result.kind === "interrupted") { stopped = true; break; }
-        else failed.push({ filename: job.filename, error: result.error });
-        options.onProgress?.({ downloaded, failed: failed.length, skipped: skipped.length, total });
+  async function publish(job: MediaJob, result: ReturnType<typeof decodeTransfer>, staged: string) {
+    const { filename } = job;
+    if (result.status === "downloaded") {
+      const target = join(mediaDir, filename);
+      try {
+        chmodSync(staged, 0o644 & ~process.umask());
+        renameSync(staged, target);
+        await recordDownload(folder, mediaDir, target, result.sha256, mediaIndex);
+        downloaded += 1;
+        downloadedDetails.push({ filename, bytes: result.bytes, sha256: result.sha256 });
+      } catch (error) {
+        failed.push({ filename, error: String(error instanceof Error ? error.message : error).slice(0, 160) });
       }
-    });
+    } else if (result.status === "skipped") skipped.push({ filename, bytes: result.bytes });
+    else failed.push({ filename, error: result.error });
+    options.onProgress?.({ downloaded, failed: failed.length, skipped: skipped.length, total });
+  }
+  try {
+    const workers = Array.from({ length: Math.min(CONCURRENCY, total) }, (_, slot) =>
+      transferWorker(tempDir, slot, options, () => jobs[cursor++], publish));
     const settled = await Promise.allSettled(workers);
     const failure = settled.find((result) => result.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
-  return { total, downloaded, failed, skipped, downloadedDetails, stopped: stopped || signal.aborted };
+  return { total, downloaded, failed, skipped, downloadedDetails, stopped: signal.aborted };
 }
