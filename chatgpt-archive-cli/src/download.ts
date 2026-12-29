@@ -1,11 +1,10 @@
 import { join } from "node:path";
 import type {
   ChatgptArchive,
-  ChatRef,
   MediaManifest,
   Session,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
+import { writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
 import { downloadMediaJobs } from "./media.ts";
@@ -54,12 +53,6 @@ async function readSession(archive: ChatgptArchive): Promise<Session> {
   }
 }
 
-function needsRefresh(chat: ChatRef, line: string | undefined, archive: ChatgptArchive): boolean {
-  if (line === undefined) return false;
-  const saved = archive.decodeRecordLine(line);
-  return saved === null || saved.updatedMs < chat.updatedMs || saved.title !== chat.title;
-}
-
 export async function runDownload(input: RunInput, deps: RunDeps): Promise<DownloadSummary> {
   const { options } = input;
   const { archive, fs, reporter, signal } = deps;
@@ -71,9 +64,6 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   const { outputDir } = prepared;
   const recordsPath = join(outputDir, "records.jsonl");
   const manifestPath = join(outputDir, "manifest.json");
-  const existing = fs.readText(recordsPath) ?? "";
-  const saved = scanRecordLines(existing, archive).byId;
-  const append = recordAppender(fs, recordsPath, existing);
   let stopped = false;
 
   async function listScope(scope: "active" | "archived"): Promise<Listing> {
@@ -106,18 +96,10 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     stopped = true;
   }
 
-  const seen = new Set<string>();
-  const candidates: ChatRef[] = [];
-  for (const chat of [...active.chats, ...archived.chats]) {
-    if (!archive.withinTimeframe(chat, options.sinceMs, options.untilMs, options.timeField)) continue;
-    if (seen.has(chat.id)) continue;
-    seen.add(chat.id);
-    const line = saved.get(chat.id);
-    if (line !== undefined && !needsRefresh(chat, line, archive)) continue;
-    candidates.push(chat);
-  }
-  const skipped = [...active.chats, ...archived.chats].filter((chat) => saved.has(chat.id)).length;
-  const todo = options.limit === null ? candidates : candidates.slice(0, options.limit);
+  const chats = [...active.chats, ...archived.chats];
+  const { todo, skipped, separator } = fs.select(recordsPath, chats, {
+    field: options.timeField, since: options.sinceMs, until: options.untilMs,
+  }, options.limit);
 
   let written = 0;
   let refreshed = 0;
@@ -128,14 +110,14 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
         stopped = true;
         break;
       }
-      const chat = todo[index]!;
+      const pick = todo[index]!;
+      const chat = chats[pick.index]!;
       reporter.update({ phase: "records", done: index, total: todo.length, note: chat.title });
-      const wasSaved = saved.has(chat.id);
       const record = await archive.record(chat.id);
       const archivedRecord = await archive.toArchivedRecord(chat, record);
       const line = archive.encodeRecordLine(archivedRecord);
-      append(line);
-      if (wasSaved) refreshed++;
+      fs.appendText(recordsPath, (separator && written === 0 ? "\n" : "") + line + "\n");
+      if (pick.refresh) refreshed++;
       written++;
     }
   } catch (error) {

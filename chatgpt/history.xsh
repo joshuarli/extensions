@@ -15,15 +15,17 @@ export type Window = {field: Field, since: Int?, until: Int?}
 ## Listing data for one scope, including incomplete or disabled scopes.
 export type Listing = {chats: List[Chat], pages: Int, enumerated: Bool}
 ## An account verified against the existing state and manifest.
-export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Saved], undecodable: Int}
+export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Version], undecodable: Int}
+## Position in listing order and whether the record replaces an earlier version.
+export type Pick = {index: Int, refresh: Bool}
 ## Distinct eligible records and the count of previously seen listing entries.
-export type Selection = {todo: List[Chat], skipped: Int}
+export type Selection = {todo: List[Pick], skipped: Int}
 
 proc regular(file: Path) {
   if file.exists(follow_symlinks: false)? and !file.is_file()? { fail f"Expected a regular file at {file}" }
 }
 
-proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
+proc import_legacy(root: Path, target: Path, existing: Map[record.Version]) {
   var seen: Map[Bool] = {}
   for dir in root.glob("chatgpt-*")? |> sort {
     continue when !rx"^chatgpt-\d{4}-\d{2}-\d{2}$".matches(dir.name()) or !dir.is_dir()?
@@ -46,15 +48,17 @@ proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
   }
 }
 
-proc scan(path: Path) -> Result[record.Scan, Error] {
-  var by_id: Map[record.Saved] = {}
+## Index the last valid version of each conversation, ignoring torn lines.
+export proc scan(path: Path) -> Result[record.Scan, Error] {
+  regular(path)
+  var by_id: Map[record.Version] = {}
   var undecodable = 0
   if path.exists()? {
     for raw in path.bytes_lines()? {
       let line = raw.decode_lossy()
       continue when line == ""
       let item = record.decode(line)
-      if item == null { undecodable += 1 } else { by_id[item.id] = item }
+      if item == null { undecodable += 1 } else { by_id[item.id] = record.version_of(item) }
     }
   }
   record.Scan(by_id:, undecodable:)
@@ -91,24 +95,25 @@ export proc resume(root: Path, expected: Str, current: Str) -> Result[History, E
   History(dir: account.dir, checkpoint: account.checkpoint, saved: index.by_id, undecodable: index.undecodable)
 }
 
-pure covered(chat: Chat, saved: Map[record.Saved]) -> Bool {
+pure covered(chat: Chat, saved: Map[record.Version]) -> Bool {
   chat.id in saved and !record.needs_fetch(saved[chat.id], chat.title, chat.updatedMs.float())
 }
 
 ## Examine all pages, including changes beyond fully covered pages.
-export pure select_chats(history: History, active: Listing, archived: Listing, window: Window, limit: Int?) -> Result[Selection, Error] {
+export pure select_chats(saved: Map[record.Version], chats: List[Chat], window: Window, limit: Int?) -> Result[Selection, Error] {
   var seen: Map[Bool] = {}
-  var todo: List[Chat] = []
+  var todo: List[Pick] = []
   var skipped = 0
-  for chat in active.chats + archived.chats {
-    if chat.id in history.saved { skipped += 1 }
+  for index in range(chats.len()) {
+    let chat = chats[index]
+    if chat.id in saved { skipped += 1 }
     let at = if window.field == Created { chat.createdMs } else { chat.updatedMs }
     continue when window.since != null and at < window.since
     continue when window.until != null and at > window.until
     continue when chat.id in seen
     seen[chat.id] = true
-    continue when covered(chat, history.saved)
-    if limit == null or todo.len() < limit { todo += [chat] }
+    continue when covered(chat, saved)
+    if limit == null or todo.len() < limit { todo += [Pick(index:, refresh: chat.id in saved)] }
   }
   Selection(todo:, skipped:)
 }
@@ -122,7 +127,7 @@ export proc append(history: History, current: Str, chat: Chat, body: Any) {
   store.append(history.dir / "records.jsonl", json.encode(envelope)?)
 }
 
-pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Saved], stopped: Bool) -> state.Checkpoint {
+pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Version], stopped: Bool) -> state.Checkpoint {
   var complete = listing.enumerated and !stopped
   for chat in listing.chats {
     if !covered(chat, saved) { complete = false; break }
@@ -145,7 +150,6 @@ export type Summary = {index: record.Scan, archived: Int, digest: Str, next: sta
 ## Include every record version and torn line in the digest, but only valid IDs in coverage.
 export proc summarize(dir: Path, prior: state.State, active: Listing, archived: Listing, stopped: Bool) -> Result[Summary, Error] {
   let path = dir / "records.jsonl"
-  regular(path)
   let before = length(path)?
   let index = scan(path)?
   var ids: Map[Bool] = {}

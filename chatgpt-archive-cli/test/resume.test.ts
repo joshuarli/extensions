@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
 import { formatSummary, runDownload } from "../src/download.ts";
-import { createNodeArchiveFs, sha256Hex, splitLines } from "../src/storage.ts";
+import { createNodeArchiveFs } from "../src/storage.ts";
+import { sha256Hex, splitLines } from "./reference.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
 const NOW = Date.parse("2026-11-22T10:30:00Z");
@@ -98,6 +99,31 @@ describe("append-only archive and resume", () => {
 });
 
 describe("real filesystem recovery", () => {
+  it("selects the first in-range occurrence and counts every previously saved listing entry", () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-window-"));
+    const path = join(root, "records.jsonl");
+    const disk = createNodeArchiveFs();
+    const reference = createMemoryFs();
+    const rows = [
+      chat("a", "Before", 1, 1), chat("b", "Known", 2, 2),
+      chat("a", "Changed", 1, 3, true), chat("a", "Duplicate", 2, 3, true),
+      chat("new", "New", 3, 4),
+    ];
+    try {
+      for (const fs of [disk, reference]) {
+        fs.writeText(path, [lineFor("a", "Before"), lineFor("b", "Known", 2, 2)].join("\n"));
+      }
+      const window = { field: "updated" as const, since: 2, until: 4 };
+      expect(disk.select(path, rows, window, 1)).toEqual({
+        todo: [{ index: 2, refresh: true }], skipped: 4, separator: true,
+      });
+      for (const field of ["created", "updated"] as const) {
+        const bounds = { ...window, field };
+        expect(disk.select(path, rows, bounds, null)).toEqual(reference.select(path, rows, bounds, null));
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("matches manifest and checkpoint bytes across a limit, a refresh, and a completed scan", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-finalize-"));
     const dir = join(outRoot, "chatgpt-account-1");

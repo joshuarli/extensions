@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { recordAppender, scanRecordLines } from "../src/state.ts";
 import { decodeArchiveState, emptyArchiveState, type ArchiveState, extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import type {
   ArchivedRecord,
@@ -10,13 +9,34 @@ import type {
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
-import { sha256Hex, type ArchiveFs } from "../src/storage.ts";
+import type { ArchiveFs } from "../src/storage.ts";
+import { sha256Hex, splitLines } from "./reference.ts";
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
 
 export function archiveDir(outRoot: string, accountId: string): string {
   const safeId = accountId.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80);
   return join(outRoot, "chatgpt-" + safeId);
+}
+
+function scanRecordLines(content: string, archive: ChatgptArchive): { byId: Map<string, string>; undecodable: number } {
+  const byId = new Map<string, string>();
+  let undecodable = 0;
+  for (const line of splitLines(content)) {
+    const record = archive.decodeRecordLine(line);
+    if (record === null) undecodable++;
+    else byId.set(record.id, line);
+  }
+  return { byId, undecodable };
+}
+
+/** Keep a torn final line verbatim, but never append a record onto it. */
+function recordAppender(fs: ArchiveFs, path: string, existing: string): (line: string) => void {
+  let needsSeparator = existing !== "" && !existing.endsWith("\n");
+  return (line) => {
+    fs.appendText(path, (needsSeparator ? "\n" : "") + line + "\n");
+    needsSeparator = false;
+  };
 }
 
 function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
@@ -76,6 +96,27 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       const outputDir = archiveDir(root, accountId);
       this.mkdir(outputDir);
       return { outputDir, state: readArchiveState(this, root, outputDir, accountId, createFakeArchive()) };
+    },
+    select(path, chats, window, limit) {
+      const existing = this.readText(path) ?? "";
+      const archive = createFakeArchive();
+      const saved = scanRecordLines(existing, archive).byId;
+      const seen = new Set<string>();
+      const todo = [];
+      for (const [index, chat] of chats.entries()) {
+        if (!archive.withinTimeframe(chat, window.since, window.until, window.field)) continue;
+        if (seen.has(chat.id)) continue;
+        seen.add(chat.id);
+        const line = saved.get(chat.id);
+        const record = line === undefined ? null : archive.decodeRecordLine(line);
+        if (record && record.updatedMs >= chat.updatedMs && record.title === chat.title) continue;
+        todo.push({ index, refresh: line !== undefined });
+      }
+      return {
+        todo: limit === null ? todo : todo.slice(0, limit),
+        skipped: chats.filter(chat => saved.has(chat.id)).length,
+        separator: existing !== "" && !existing.endsWith("\n"),
+      };
     },
     async summarize(dir, prior, active, archived, stopped) {
       const archive = createFakeArchive();

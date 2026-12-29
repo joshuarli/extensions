@@ -2,8 +2,16 @@
 
 ## The fields used to decide whether a conversation needs another fetch.
 export type Saved = {id: Str, title: Str, created_ms: Float, updated_ms: Float, url: Str, digest: Str, record: Any}
+## Retain only metadata after decoding each record body.
+export type Version = {title: Str, updated_ms: Float, digest: Str}
+
+## Project a saved envelope into the resume index.
+export pure version_of(item: Saved) -> Version {
+  Version(title: item.title, updated_ms: item.updated_ms, digest: item.digest)
+}
+
 ## Latest records and the number of invalid lines.
-export type Scan = {by_id: Map[Saved], undecodable: Int}
+export type Scan = {by_id: Map[Version], undecodable: Int}
 
 pure numeric(value: Any) -> Float? {
   if let Ok(n) = value.require(Int) { return n.float() }
@@ -30,17 +38,17 @@ export pure decode(line: Str) -> Saved? {
 
 ## Keep the last valid version of each id and count invalid lines.
 export pure scan(content: Str) -> Scan {
-  var by_id: Map[Saved] = {}
+  var by_id: Map[Version] = {}
   var undecodable = 0
   for line in content.split("\n") {
     continue if line == ""
     let saved = decode(line)
-    if saved == null { undecodable += 1 } else { by_id[saved.id] = saved }
+    if saved == null { undecodable += 1 } else { by_id[saved.id] = version_of(saved) }
   }
   Scan(by_id:, undecodable:)
 }
 
 ## A listing entry needs a new version if it is missing, newer, or renamed.
-export pure needs_fetch(saved: Saved?, title: Str, updated_ms: Float) -> Bool {
+export pure needs_fetch(saved: Version?, title: Str, updated_ms: Float) -> Bool {
   if saved == null { true } else { saved.updated_ms < updated_ms or saved.title != title }
 }

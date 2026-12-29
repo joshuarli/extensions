@@ -1,5 +1,11 @@
 use history
 
+pure selected(account: history.History, active: history.Listing, archived: history.Listing, window: history.Window, limit: Int?) -> Result[List[history.Chat], Error] {
+  let chats = active.chats + archived.chats
+  let selection = history.select_chats(account.saved, chats, window, limit)?
+  [chats[pick.index] for pick in selection.todo]
+}
+
 pure empty_media() -> history.Media {
   history.Media(downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [])
 }
@@ -24,8 +30,8 @@ test resume_and_refresh { |ctx|
   let active = history.Listing(chats: [a, b], pages: 2, enumerated: true)
   let archived = history.Listing(chats: [b], pages: 1, enumerated: true)
   let window = history.Window(field: history.Updated, since: 20, until: 30)
-  assert history.select_chats(first, active, archived, window, 1)?.todo == [a]
-  assert history.select_chats(first, active, archived, history.Window(field: history.Created, since: 20, until: 20), null)?.todo == [b]
+  assert selected(first, active, archived, window, 1)? == [a]
+  assert selected(first, active, archived, history.Window(field: history.Created, since: 20, until: 20), null)? == [b]
   assert history.append(first, "other", a, {}) is Err(_)
   history.append(first, "acct", a, {id: "a", text: "hello"})
   let prior = file.read_text()?
@@ -36,7 +42,7 @@ test resume_and_refresh { |ctx|
   let second = history.resume(root, "acct", "acct")?
   assert !second.checkpoint.active.complete
   assert second.checkpoint.active.scanned == 2.0
-  assert history.select_chats(second, active, archived, window, null)?.todo == [b]
+  assert selected(second, active, archived, window, null)? == [b]
   history.append(second, "acct", b, {id: "b"})
   let _ = history.finish(second, "acct", active, archived, window.field, null, null, "2026-11-24T00:00:00Z", empty_media(), false)?
   let third = history.resume(root, "acct", "acct")?
@@ -45,7 +51,7 @@ test resume_and_refresh { |ctx|
   assert third.checkpoint.active.scanned == 4.0
   let changed = history.Chat(id: "b", title: "renamed", createdMs: 20, updatedMs: 30)
   let later = history.Listing(chats: [a, changed], pages: 2, enumerated: true)
-  assert history.select_chats(third, later, archived, window, null)?.todo == [changed]
+  assert selected(third, later, archived, window, null)? == [changed]
   history.append(third, "acct", changed, {id: "b", text: "new"})
   let final = history.finish(third, "acct", later, archived, window.field, null, null, "2026-11-25T00:00:00Z", empty_media(), true)?
   assert final.by_id["b"].title == "renamed"
