@@ -1,6 +1,9 @@
-##! Serialize completed collection transfers and update their shared digest index.
+##! Assign pending collection transfers and publish each completed file before reusing its slot.
 
 use dedup
+use transfer
+
+const WORKERS = 4
 
 type File = {slot: Int, filename: Str, sha256: Str}
 
@@ -22,25 +25,76 @@ proc save(folder: Path, index: Map[Str]) -> Result[Unit, Error] {
   root.write_atomic(name, json.encode({bySha256: index})? + "\n", mode: 0o644.clear_bits(fs.umask()?))
 }
 
-if args.len() != 1 { eprint "Usage: publish.xsh STAGING"; exit 2 }
-let staging = fp"{args[0]}"
-let folder = staging.parent().parent()
-var index = dedup.read_index(folder / "media-index.json")?
-while true {
-  let line = io.stdin_line()?
-  if line == "" { break }
-  let file = json.decode(line)?.require(File)?
-  let linked = publish(staging, file, index.get(file.sha256) ?? "")
-  var problem: Str? = null
-  match linked {
-    Err(e) => problem = e.message
-    Ok(reused) => {
-      if !reused {
-        index[file.sha256] = file.filename
-        if let Err(e) = save(folder, index) { problem = e.message }
-      }
-    }
+type Download = {filename: Str, bytes: Int, sha256: Str}
+type Failure = {filename: Str, error: Str, publication: Bool}
+type Skip = {filename: Str, bytes: Int}
+
+proc coordinate(staging: Path, resume: Bool) -> Result[Unit, Error] {
+  let media = staging.parent()
+  let folder = media.parent()
+  let names = json.decode(io.stdin_line()?)?.require(List[Str])?
+  var wanted: List[Int] = []
+  for i, name in names {
+    guard dedup.safe(name) else { fail "Invalid media filename" }
+    if resume and fs.stat(media / name, follow_symlinks: true) is Ok(_) { continue }
+    wanted += [i]
   }
-  print (json.encode({slot: file.slot, error: problem})?)
+  let total = wanted.len()
+  var cursor = if total < WORKERS { total } else { WORKERS }
+  var slots = wanted[..cursor]
+  print (json.encode({slots, total})?)
   io.flush_stdout()
+  var index: Map[Str] = {}
+  var loaded = false
+  var downloadedDetails: List[Download] = []
+  var failed: List[Failure] = []
+  var skipped: List[Skip] = []
+  while true {
+    let line = io.stdin_line()?
+    if line == "" { break }
+    let got = json.decode(line)?.require(transfer.Got)?
+    let slot = got.name.parse_int()?
+    guard slot >= 0 and slot < slots.len() and slots[slot] >= 0 else { fail "Invalid media worker slot." }
+    let filename = names[slots[slot]]
+    if got.status == "downloaded" {
+      guard let sha256 = got.sha256 else { fail "Missing media digest." }
+      guard let bytes = got.bytes else { fail "Missing media size." }
+      if !loaded {
+        index = dedup.read_index(folder / "media-index.json")?
+        loaded = true
+      }
+      let file = File(slot:, filename:, sha256:)
+      var problem: Str? = null
+      match publish(staging, file, index.get(sha256) ?? "") {
+        Err(e) => problem = e.message
+        Ok(reused) => {
+          if !reused {
+            index[sha256] = filename
+            if let Err(e) = save(folder, index) { problem = e.message }
+          }
+        }
+      }
+      if let message = problem { failed += [Failure(filename:, error: message, publication: true)] } else { downloadedDetails += [Download(filename:, bytes:, sha256:)] }
+    } else if got.status == "skipped" {
+      guard let bytes = got.bytes else { fail "Missing skipped size." }
+      skipped += [Skip(filename:, bytes:)]
+    } else if got.status == "failed" {
+      guard let message = got.error else { fail "Missing media failure." }
+      failed += [Failure(filename:, error: message, publication: false)]
+    } else { fail "Unknown media transfer result." }
+    let next = if cursor < total { wanted[cursor] } else { null }
+    slots[slot] = next ?? -1
+    cursor += 1
+    let progress = {total, downloaded: downloadedDetails.len(), skipped: skipped.len(), failed: failed.len()}
+    print (json.encode({slot, next, progress})?)
+    io.flush_stdout()
+  }
+  print (json.encode({total, downloaded: downloadedDetails.len(), failed, skipped, downloadedDetails})?)
+  Ok(())
+}
+
+if args.len() != 2 or args[1] not in ["resume", "all"] { eprint "Usage: publish.xsh STAGING resume|all"; exit 2 }
+if let Err(e) = coordinate(fp"{args[0]}", args[1] == "resume") {
+  eprint (e.message)
+  exit 1
 }

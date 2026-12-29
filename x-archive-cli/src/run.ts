@@ -19,7 +19,7 @@ import {
   readBrowserSession,
   type XSession,
 } from "./deps.ts";
-import { downloadPostsMedia, filterCompletedMedia, formatSize } from "./media.ts";
+import { downloadPostsMedia, formatSize } from "./media.ts";
 import { downloadSocialLists, ownScreenName } from "./social.ts";
 import { writeJsonFile } from "./state.ts";
 import { seedFromHelium } from "./seed.ts";
@@ -103,12 +103,12 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   const outDir = join(options.outRoot, folder);
   await publishArchive(outDir, archive);
   const missingFromArchive = jobsAll.missing;
-  const jobs = filterCompletedMedia(jobsAll.jobs, outDir);
   const limitText = formatSize(options.maxMediaBytes);
-  status.say("media", "Media: " + jobsAll.jobs.length + " items (" + missingFromArchive + " missing or unavailable); fetching " + jobs.length
-    + (options.maxMediaBytes > 0 ? ". Skipping files over " + limitText + "." : ". No size limit."));
-  const media = await downloadPostsMedia(jobs, {
+  const media = await downloadPostsMedia(jobsAll.jobs, {
     folder: outDir,
+    resume: true,
+    onPlan: total => status.say("media", "Media: " + jobsAll.jobs.length + " items (" + missingFromArchive + " missing or unavailable); fetching " + total
+      + (options.maxMediaBytes > 0 ? ". Skipping files over " + limitText + "." : ". No size limit.")),
     maxBytes: options.maxMediaBytes,
     signal: options.signal,
     onProgress: ({ downloaded, failed, skipped, total }) => {
@@ -126,7 +126,7 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   if (media.stopped) {
     status.add("Media download stopped; saved media files are kept.");
   }
-  const mediaDownloaded = jobsAll.jobs.length - jobs.length + media.downloaded;
+  const mediaDownloaded = jobsAll.jobs.length - media.total + media.downloaded;
   const jsonFile = await publishArchive(outDir, archive, await buildMediaManifest(jobsAll.jobs, media));
   const failures: string[] = [];
   const report = buildDebugReport(
