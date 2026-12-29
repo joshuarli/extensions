@@ -14,7 +14,9 @@ export proc read(file: Path) -> Result[Snapshot, Error] {
     let version = db.query("SELECT value FROM meta WHERE key = 'schema_version'")?.rows
     if version.len() != 1 or version[0][0] != "1" { fail "Unsupported self archive schema version" }
     var posts: List[Post] = []
-    for row in db.query("SELECT json, raw_tweet FROM posts ORDER BY inserted")?.rows {
+    # A SQLite response is bounded to 16 MiB. Keep raw payloads out of the ordering query.
+    for ref in db.query("SELECT rowid FROM posts ORDER BY inserted, rowid")?.rows {
+      let row = db.query("SELECT json, raw_tweet FROM posts WHERE rowid=?", [ref[0].require(Int)?])?.rows[0]
       let post_json = row[0].require(Str)?
       let _ = json.decode(post_json)?.require(Map[Any])?
       let raw_text = row[1].require(Str?)?

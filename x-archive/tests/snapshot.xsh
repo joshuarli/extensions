@@ -47,3 +47,17 @@ test refuses_corrupt_post_json { |ctx|
   }
   assert store.read(file) is Err(_)
 }
+
+test reads_more_than_one_sqlite_response { |ctx|
+  let file = test.temp_dir(ctx)? / "bookmarks.db"
+  fixture(file)
+  with db = sqlite.open(file)? {
+    let text = json.encode({body: "x".repeat(1048576)?})?
+    for i in range(17) {
+      let _ = db.execute("INSERT INTO posts VALUES (?, '{}', ?, ?)", [f"row-{i}", text, 2 + i])?
+    }
+  }
+  let posts = store.read(file)?.posts
+  assert posts.len() == 19
+  assert posts[18].raw_tweet?.byte_len() == 1048587
+}
