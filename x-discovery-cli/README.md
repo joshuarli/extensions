@@ -24,7 +24,12 @@ Every command takes `--project=NAME` (default `movies`). Each project has its ow
 
 The CLI decodes home timelines in `x-discovery/home.xsh` with the profile
 archiver’s tweet normalizer. Unrecognized post-bearing entries stop collection
-before the cursor advances. If the pinned XSH JSON decoder cannot represent a
+before the cursor advances. For `enrich`, `x-discovery/profile.xsh` decodes
+user timelines with the archive parser. It filters conversation modules by
+the requested author and keeps standalone posts in page order. Profile
+samples retain expanded links and use zero engagement counts.
+
+If the pinned XSH JSON decoder cannot represent a
 document (for example a 17 MiB string or an integer outside the signed 64-bit
 range), the host uses the SDK parser for that page. Remove this fallback once
 the native decoder accepts those inputs. Other native failures propagate.

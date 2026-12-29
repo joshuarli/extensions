@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseUserList } from "../../x-archive-core/src/parser.ts";
-import { decodeHomePage } from "../../x-discovery-cli/src/home.ts";
-import { parseHomeTimeline as reference, type ParsedHomeTimeline } from "../src/parser.ts";
+import { decodeHomePage, decodeProfilePage } from "../../x-discovery-cli/src/home.ts";
+import { parseHomeTimeline as reference, parseProfileSample, type ParsedHomeTimeline } from "../src/parser.ts";
 
 const fixture: unknown = JSON.parse(
   readFileSync(new URL("./fixtures/home-timeline.json", import.meta.url), "utf8"),
@@ -207,5 +207,24 @@ describe("parseUserList", () => {
     const result = parseUserList({ data: { user: {} } }, now);
     expect(result.valid).toBe(false);
     expect(result.detail).toContain("TimelineAddEntries");
+  });
+});
+
+describe("profile samples", () => {
+  it("matches module errors, visibility wrappers, authors and codec fallback", () => {
+    const sample = (result: unknown, entryId?: string) => {
+      const item = { entryId, item: { itemContent: { tweet_results: { result } } } };
+      const entries = [{ entryId: "profile-conversation-1", content: { items: [item] } }];
+      const instructions = [{ type: "TimelineAddEntries", entries }];
+      return { data: { user: { result: { timeline: { timeline: { instructions } } } } } };
+    };
+    const tweet = { rest_id: "8", core: { user_results: { result: { rest_id: "1", core: { screen_name: "actual", name: "Name" } } } } };
+    const wrapped = sample({ __typename: "TweetWithVisibilityResults", tweet }, "part-tweet-8");
+    for (const data of [
+      {}, sample({}), sample({ __typename: "TweetTombstone" }), sample(tweet), sample(tweet, "part-tweet-"),
+      sample({ ...tweet, rest_id: "" }, "part-tweet-8"), wrapped, { ...wrapped, extra: 1e20 },
+    ]) {
+      expect(decodeProfilePage(data, now, "1", "fallback")).toStrictEqual(parseProfileSample(data, now, "1", "fallback"));
+    }
   });
 });

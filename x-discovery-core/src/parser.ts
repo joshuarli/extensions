@@ -1,6 +1,7 @@
 import {
   isTombstone,
   normalizeTweetResult,
+  parseProfileTimeline,
   unwrapTweet,
   type Bookmark,
 } from "../../x-archive-core/src/parser.ts";
@@ -42,6 +43,37 @@ function string(value: unknown): string | null {
 
 function emptyAccounting(): HomeEntryAccounting {
   return { total: 0, posts: 0, cursors: 0, nonPost: 0, unavailable: 0, unsupported: 0, postBearingUnsupported: 0, modulePosts: 0 };
+}
+
+export function parseProfileSample(data: unknown, observedAt: string, authorId: string, handle: string) {
+  const parsed = parseProfileTimeline(data, observedAt, authorId);
+  const accounting = emptyAccounting();
+  if (!parsed.valid) {
+    return { valid: false as const, detail: parsed.detail ?? "X returned an unreadable profile timeline", accounting };
+  }
+  const posts = parsed.posts.map((bookmark): DiscoveredPost => {
+    const links = get(bookmark.entities, "urls");
+    return {
+      tweet_id: bookmark.tweet_id,
+      author_id: string(get(bookmark.author, "user_id")) ?? authorId,
+      author_handle: string(get(bookmark.author, "screen_name")) ?? handle,
+      author_name: string(get(bookmark.author, "name")),
+      created_at: bookmark.created_at ?? "",
+      full_text: bookmark.full_text ?? "",
+      lang: bookmark.lang ?? "",
+      urls: (Array.isArray(links) ? links : []).flatMap((link) => {
+        const url = string(get(link, "expanded_url"));
+        return url ? [{ url, display_url: string(get(link, "display_url")) ?? url }] : [];
+      }),
+      favorite_count: 0,
+      retweet_count: 0,
+      relationship: { kind: "original", source_tweet_id: null, source_handle: null },
+      observed_at: observedAt,
+    };
+  });
+  accounting.posts = accounting.total = posts.length;
+  accounting.cursors = parsed.nextCursor ? 1 : 0;
+  return { valid: true as const, posts, nextCursor: parsed.nextCursor, accounting };
 }
 
 function toPost(bookmark: Bookmark, entryId?: string): DiscoveredPost | null {

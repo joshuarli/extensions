@@ -12,7 +12,7 @@ if args == ["folders"] {
 } else if args.len() == 2 and args[0] == "bookmarks" {
   print (json.encode(timeline.bookmarks(data?, args[1]))?)
 } else if args.len() == 2 and args[0] == "likes" {
-  print (json.encode(timeline.likes(data?, args[1]))?)
+  print (json.encode(timeline.user_page(data?, args[1]))?)
 } else {
   eprint "Usage: decode.xsh folders | (users|bookmarks|likes) OBSERVED_AT"
   exit 2

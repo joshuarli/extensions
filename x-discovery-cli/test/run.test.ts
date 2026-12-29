@@ -1,3 +1,4 @@
+import { decodeProfilePage } from "../src/home.ts";
 import { CollectionStore } from "../src/store.ts";
 import { spawnSync, execFile } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +12,7 @@ import {
   DiscoveryStore,
   loadProject,
   newRun,
+  parseProfileSample,
   readLedger,
   type DiscoveredPost,
 } from "../../x-discovery-core/src/index.ts";
@@ -245,6 +247,46 @@ describe("native discovery transactions", () => {
       accounting: { total: 2, posts: 2, cursors: 1, nonPost: 0, unavailable: 0, unsupported: 0, postBearingUnsupported: 0, modulePosts: 0 },
     };
   }
+
+  it("writes profile samples with the same posts, observations and checkpoint as the SDK", () => {
+    const moduleItem = (author: string, id: string) => ({
+      entryId: "conversation-tweet-" + id,
+      item: { itemContent: { tweet_results: { result: {
+        legacy: { user_id_str: author, full_text: "映画", favorite_count: 17,
+          entities: { urls: [{ url: "short" }, { expanded_url: "https://example.com" }] } },
+      } } } },
+    });
+    const entries = [
+      { entryId: "tweet-10", content: { itemContent: { tweet_results: { result: { __typename: "TweetTombstone" } } } } },
+      { entryId: "profile-conversation-1", content: { items: [moduleItem("2", "12"), moduleItem("1", "11")] } },
+      { entryId: "cursor-bottom-1", content: { value: "next" } },
+    ];
+    const instructions = [{ type: "TimelineAddEntries", entries }];
+    const data = { data: { user: { result: { timeline_v2: { timeline: { instructions } } } } } };
+    const target = join(directory, "profile-native");
+    const native = new CollectionStore(target);
+    const saved = new DiscoveryStore(join(target, "discovery.db"));
+    const sdk = new DiscoveryStore(join(directory, "profile-reference.db"));
+    const run = newRun(account, "profile", 1, stamp);
+    try {
+      for (const [writer, parse] of [[native, decodeProfilePage], [sdk, parseProfileSample]] as const) {
+        const page = parse(data, stamp, "1", "candidate");
+        if (!page.valid) throw new Error(page.detail);
+        expect(page.posts.map(post => post.tweet_id)).toEqual(["10", "11"]);
+        expect(page.posts[1]).toMatchObject({
+          author_id: "1", author_handle: "candidate", favorite_count: 0,
+          urls: [{ url: "https://example.com", display_url: "https://example.com" }],
+        });
+        writer.beginRun(run);
+        writer.commitPage({ runId: run.runId, accountId: account, feed: run.feed, page: 1,
+          data, posts: page.posts, cursor: page.nextCursor, accounting: page.accounting });
+        expect(writer.readCheckpoint(run.runId)).toBe("next");
+      }
+      expect(saved.allPosts()).toEqual(sdk.allPosts());
+      expect(saved.observations(run.runId)).toEqual(sdk.observations(run.runId));
+      expect(saved.accounting(run.runId, 1)).toEqual(sdk.accounting(run.runId, 1));
+    } finally { saved.close(); sdk.close(); }
+  });
 
   it("matches SDK content hashes, retries, checkpoints, observations, failures and final status", () => {
     const target = join(directory, "native");

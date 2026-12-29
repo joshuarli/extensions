@@ -16,7 +16,7 @@ test keep_raw_likes_and_termination {
   let result = {rest_id: "42", extra: "keep", legacy: {full_text: "saved"}}
   let entry = {entryId: "tweet-42", content: {itemContent: {tweet_results: {result}}}}
   let instructions: List[Any] = [{type: "TimelinePinEntry", entry}, {type: "TimelineTerminateTimeline"}]
-  let page = timeline.likes({data: {user: {result: {timeline_v2: {timeline: {instructions}}}}}}, "now")
+  let page = timeline.user_page({data: {user: {result: {timeline_v2: {timeline: {instructions}}}}}}, "now")
   assert page["valid"] == true
   assert page["terminated"] == true
   assert json.get(page, ["bookmarks", 0, "full_text"])? == "saved"
