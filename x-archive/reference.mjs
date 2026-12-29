@@ -18,14 +18,15 @@ for (const item of cases) {
 }
 console.log(`${cases.length} reference cases passed`);
 
-const { assembleBookmarkArchive } = await import(new URL("storage.ts", reference).href);
+const { assembleBookmarkArchive, assembleLikesArchive } = await import(new URL(
+  process.env.X_ARCHIVE_REFERENCE_MODULE ? "storage.ts" : "../test/reference-assembly.ts", reference,
+).href);
 const fixture = JSON.parse(await readFile(new URL("fixtures/assembly.json", import.meta.url), "utf8"));
 const archive = assembleBookmarkArchive(fixture.posts, fixture.folders, fixture.state, "42");
 archive.export_metadata.exported_at = "2026-01-01T00:00:00.000Z";
 assert.deepEqual(archive, fixture.expected);
 console.log("1 bookmark assembly reference case passed");
 
-const { assembleLikesArchive } = await import(new URL("storage.ts", reference).href);
 const { mergeBookmark } = await import(new URL(process.env.X_ARCHIVE_REFERENCE_MODULE ? "merge.ts" : "../test/reference-merge.ts", reference).href);
 const post = {
   tweet_id: "27", sort_index: "a1", status: "available", folder_ids: ["f"], observed_at: "yesterday",

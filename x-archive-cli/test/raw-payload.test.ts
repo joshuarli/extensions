@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseTimeline } from "../../x-archive-core/src/parser.ts";
-import { assembleBookmarkArchive } from "../../x-archive-core/src/storage.ts";
+import { assembleBookmarkArchive } from "../../x-archive-core/test/reference-assembly.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
 import { FsBookmarksStore } from "../src/fs-store.ts";
 import { writeJsonFile } from "../src/state.ts";

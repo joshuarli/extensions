@@ -110,7 +110,12 @@ either way.
   and the database. An import failure rolls back rows and the schema marker.
   Empty tables can remain. Each subsequent page or folder update runs in
   one SQLite transaction. The Node store adapter reads one JSON record per
-  line from `x-archive/collection.xsh`.
+  line from `x-archive/collection.xsh`. For cumulative exports, `x-archive/export.xsh`
+  reads posts, folders and scan state from a single read-only snapshot. It
+  emits a header and one post per line. The adapter validates the account
+  and counts before publishing JSON. If any sort key is missing or outside
+  printable ASCII, Node applies the original locale comparison to all rows
+  in insertion order. This preserves ties until XSH supports that comparison.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy
   extension IndexedDB archive still in the browser, by count, so earlier
   extension archives carry over without re-collection. The extension no

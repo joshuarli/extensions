@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { Schema } from "effect";
-import type { RawBookmark } from "../../x-archive-core/src/parser.ts";
+import { BookmarkSchema, type RawBookmark } from "../../x-archive-core/src/parser.ts";
 import { decodeBookmark } from "../../x-archive-core/src/raw.ts";
 import {
   ScanStateSchema,
@@ -15,7 +15,38 @@ import type { BookmarksStore, LikesStore } from "../../x-archive-core/src/collec
 import { storeDir, withStoreLock } from "./state.ts";
 
 const checkout = join(import.meta.dirname, "../..");
-const decodeFolder = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String, name: Schema.String }));
+const folder = Schema.Struct({ id: Schema.String, name: Schema.String });
+const decodeFolder = Schema.decodeUnknownSync(folder);
+const coverage = Schema.Literals(["complete", "partial", "not_checked"]);
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const metadata = {
+  schema_version: Schema.Literal(3),
+  kind: Schema.Literal("cumulative"),
+  exported_at: Schema.String,
+  user_id: Schema.String,
+};
+const decodeBookmarks = Schema.decodeUnknownSync(Schema.Struct({
+  export_metadata: Schema.Struct({
+    ...metadata, tool: Schema.Literal("x-bookmarks"),
+    collection: Schema.Struct({ bookmarks: coverage, folders: coverage, reason: Schema.String }),
+    stats: Schema.Struct({
+      total_bookmarks: count, available_bookmarks: count, unavailable_bookmarks: count, total_folders: count,
+    }),
+  }),
+  folders: Schema.Array(folder),
+}));
+const decodeLikes = Schema.decodeUnknownSync(Schema.Struct({
+  export_metadata: Schema.Struct({
+    ...metadata, tool: Schema.Literal("x-likes"),
+    collection: Schema.Struct({ likes: coverage, reason: Schema.String }),
+    stats: Schema.Struct({
+      total_likes: count, available_likes: count, unavailable_likes: count, media_items: count, media_missing: count,
+    }),
+  }),
+}));
+const decodeWithFolders = Schema.decodeUnknownSync(Schema.Struct({
+  ...BookmarkSchema.fields, raw_tweet: Schema.optional(Schema.Unknown), folders: Schema.Array(Schema.String),
+}));
 type Kind = "bookmarks" | "likes";
 type Action = "init" | "state" | "save-page" | "save-folders" | "save-state";
 
@@ -24,20 +55,25 @@ export function collectionDbPath(userId: string, kind: Kind): string {
 }
 
 class Collection<State> {
+  private readonly userId: string;
   private readonly dbPath: string;
   private readonly kind: Kind;
   private readonly decode: (value: unknown) => State;
   private closed = false;
 
   constructor(userId: string, kind: Kind, decode: (value: unknown) => State) {
+    this.userId = userId;
     this.dbPath = collectionDbPath(userId, kind);
     this.kind = kind;
     this.decode = decode;
     this.run("init");
   }
 
-  private args(action: Action | "posts" | "folders"): string[] {
+  private args(action: Action | "posts" | "folders" | "export"): string[] {
     if (this.closed) throw new Error("Archive store is closed.");
+    if (action === "export") {
+      return [join(checkout, "x-archive/export.xsh"), this.dbPath, this.kind, this.userId, new Date().toISOString()];
+    }
     return [join(checkout, "x-archive/collection.xsh"), dirname(this.dbPath), this.kind, action];
   }
 
@@ -50,22 +86,43 @@ class Collection<State> {
     return result.stdout;
   }
 
-  protected async rows(action: "posts" | "folders", decode: (row: unknown) => unknown): Promise<unknown[]> {
+  private async *stream(action: "posts" | "folders" | "export"): AsyncGenerator<unknown> {
     const child = spawn(join(checkout, "xsh/run"), this.args(action), { stdio: ["ignore", "pipe", "inherit"] });
     const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
-    const rows: unknown[] = [];
     try {
       for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-        rows.push(decode(JSON.parse(line)));
+        yield JSON.parse(line) as unknown;
       }
       const status: unknown = await closed;
       if (status instanceof Error) throw status;
       if (status !== 0) throw new Error("Could not read archive " + action);
-      return rows;
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
       await closed;
     }
+  }
+
+  protected async rows(action: "posts" | "folders", decode: (row: unknown) => unknown): Promise<unknown[]> {
+    const rows: unknown[] = [];
+    for await (const row of this.stream(action)) rows.push(decode(row));
+    return rows;
+  }
+
+  protected async assemble<Header extends { export_metadata: { user_id: string } }, Post extends RawBookmark>(
+    decodeHeader: (value: unknown) => Header, decodePost: (value: unknown) => Post,
+  ) {
+    let header: Header | undefined;
+    const posts: Post[] = [];
+    for await (const row of this.stream("export")) {
+      if (!header) header = decodeHeader(row);
+      else posts.push(decodePost(row));
+    }
+    if (!header || header.export_metadata.user_id !== this.userId) throw new Error("Invalid archive header.");
+    // XSH defers the entire ordering for keys outside printable ASCII (xsh#1791).
+    if (posts.some(post => post.sort_index === null || /[^ -~]/u.test(post.sort_index))) {
+      posts.sort((a, b) => b.sort_index?.localeCompare(a.sort_index ?? "") ?? -1);
+    }
+    return { header, posts };
   }
 
   protected async write(action: "save-page" | "save-folders" | "save-state", input: unknown): Promise<void> {
@@ -104,6 +161,15 @@ export class FsBookmarksStore extends Collection<ScanState> implements Bookmarks
     super(userId, "bookmarks", Schema.decodeUnknownSync(ScanStateSchema));
   }
 
+  async archive() {
+    const { header, posts } = await this.assemble(decodeBookmarks, decodeWithFolders);
+    const stats = header.export_metadata.stats;
+    if (stats.total_bookmarks !== posts.length || stats.total_folders !== header.folders.length) {
+      throw new Error("Incomplete bookmarks export.");
+    }
+    return { ...header, bookmarks: posts };
+  }
+
   async saveFolders(folders: ReadonlyArray<{ id: string; name: string }>): Promise<void> {
     if (folders.length > 0) await this.write("save-folders", folders);
   }
@@ -116,5 +182,11 @@ export class FsBookmarksStore extends Collection<ScanState> implements Bookmarks
 export class FsLikesStore extends Collection<LikesScanState> implements LikesStore {
   constructor(userId: string) {
     super(userId, "likes", Schema.decodeUnknownSync(LikesScanStateSchema));
+  }
+
+  async archive() {
+    const { header, posts } = await this.assemble(decodeLikes, decodeBookmark);
+    if (header.export_metadata.stats.total_likes !== posts.length) throw new Error("Incomplete likes export.");
+    return { ...header, likes: posts };
   }
 }

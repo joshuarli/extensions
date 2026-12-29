@@ -9,7 +9,7 @@ export type Snapshot = {posts: List[Post], folders: List[Folder], state_json: St
 
 ## Read a version 1 store without changing it.
 export proc read(file: Path) -> Result[Snapshot, Error] {
-  with db = sqlite.open(file, mode: .ReadOnly)? {
+  with db = sqlite.open(file, mode: .ReadOnly, busy_timeout: 5s)? {
     db.begin()
     let version = db.query("SELECT value FROM meta WHERE key = 'schema_version'")?.rows
     if version.len() != 1 or version[0][0] != "1" { fail "Unsupported self archive schema version" }
@@ -24,15 +24,13 @@ export proc read(file: Path) -> Result[Snapshot, Error] {
       posts += [Post(json: post_json, raw_tweet: raw_text)]
     }
     var folders: List[Folder] = []
-    for row in db.query("SELECT id, name FROM folders ORDER BY inserted")?.rows {
+    for row in db.query("SELECT id, name FROM folders ORDER BY inserted, rowid")?.rows {
       folders += [Folder(id: row[0].require(Str)?, name: row[1].require(Str)?)]
     }
     let states = db.query("SELECT json FROM scan_state WHERE key = 'scan'")?.rows
     var state_json: Str? = null
     if !states.is_empty() {
-      let text = states[0][0].require(Str)?
-      let _ = json.decode(text)?
-      state_json = text
+      state_json = states[0][0].require(Str)?
     }
     db.commit()
     Snapshot(posts:, folders:, state_json:)
