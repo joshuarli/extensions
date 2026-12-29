@@ -196,14 +196,21 @@ export pure manifest(summary: Summary, details: Details) -> Result[Str, Error] {
   lines.join("\n") + "\n"
 }
 
+## Publish a complete manifest before advancing either listing checkpoint.
+export proc publish_manifest(dir: Path, summary: Summary, details: Details) -> Result[Unit, Error] {
+  let media = details.media
+  if media.downloaded < 0 or media.failed < 0 or media.skipped < 0 { fail "Invalid archive media counts." }
+  let text = manifest(summary, details)?
+  let root = fs.open_root(dir)?
+  let name: RelPath = p"manifest.json".require()?
+  root.write_atomic(name, text, mode: 0o600.clear_bits(fs.umask()?))
+}
+
 ## Finalize from stored versions, never the number of attempted downloads.
 export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
   if history.checkpoint.account_id != current { fail "The archive account changed." }
   let summary = summarize(history.dir, history.checkpoint, active, archived, stopped)?
-  let text = manifest(summary, Details(createdAt: created, since:, until: end_at, timeField: field, media:))?
-  let root = fs.open_root(history.dir)?
-  let name: RelPath = p"manifest.json".require()?
-  root.write_atomic(name, text, mode: 0o600.clear_bits(fs.umask()?))
+  publish_manifest(history.dir, summary, Details(createdAt: created, since:, until: end_at, timeField: field, media:))
   state.write(history.dir / "state.json", summary.next)
   summary.index
 }

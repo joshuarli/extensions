@@ -1,12 +1,11 @@
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
 import { formatSummary, runDownload } from "../src/download.ts";
-import { createNodeArchiveFs } from "../src/storage.ts";
-import { sha256Hex, splitLines } from "./reference.ts";
+import { createDiskFixture, sha256Hex, splitLines } from "./reference.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
 const NOW = Date.parse("2026-11-22T10:30:00Z");
@@ -101,7 +100,7 @@ describe("append-only archive and resume", () => {
 describe("real filesystem recovery", () => {
   it("reports a failed append even if a stop was requested during the fetch", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-write-error-"));
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     const controller = new AbortController();
     const base = createFakeArchive({ active: chats });
     const dir = join(outRoot, "chatgpt-account-1");
@@ -121,7 +120,7 @@ describe("real filesystem recovery", () => {
 
   it("commits the in-flight record and publishes an incomplete checkpoint on interruption", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-interrupt-"));
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     const controller = new AbortController();
     const base = createFakeArchive({ active: chats });
     try {
@@ -143,7 +142,7 @@ describe("real filesystem recovery", () => {
   it("selects the first in-range occurrence and counts every previously saved listing entry", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-window-"));
     const path = join(root, "records.jsonl");
-    const disk = createNodeArchiveFs();
+    const disk = createDiskFixture();
     const reference = createMemoryFs();
     const rows = [
       chat("a", "Before", 1, 1), chat("b", "Known", 2, 2),
@@ -168,7 +167,7 @@ describe("real filesystem recovery", () => {
   it("matches manifest and checkpoint bytes across a limit, a refresh, and a completed scan", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-finalize-"));
     const dir = join(outRoot, "chatgpt-account-1");
-    const disk = createNodeArchiveFs();
+    const disk = createDiskFixture();
     const reference = createMemoryFs();
     try {
       for (const fs of [disk, reference]) {
@@ -196,7 +195,7 @@ describe("real filesystem recovery", () => {
 
   it("preserves a partial UTF-8 character and hashes the exact bytes on disk", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-tail-"));
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     try {
       const dir = join(outRoot, "chatgpt-account-1");
       fs.mkdir(dir);
@@ -221,7 +220,7 @@ describe("real filesystem recovery", () => {
     try {
       await expect(runDownload(
         { options: options({ outRoot: root }), expectedAccountId: "other" },
-        { archive: createFakeArchive(), fs: createNodeArchiveFs(), reporter: createReporter(), now: () => NOW },
+        { archive: createFakeArchive(), fs: createDiskFixture(), reporter: createReporter(), now: () => NOW },
       )).rejects.toThrow(/account changed/);
       expect(readdirSync(root)).toEqual([]);
     } finally { rmSync(root, { recursive: true, force: true }); }
@@ -229,7 +228,7 @@ describe("real filesystem recovery", () => {
 
   it("matches the reference import across days and restarts before checkpoint publication", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-import-"));
-    const disk = createNodeArchiveFs();
+    const disk = createDiskFixture();
     const reference = createMemoryFs();
     const dir = join(root, "chatgpt-a_b");
     const records = join(dir, "records.jsonl");
@@ -254,7 +253,7 @@ describe("real filesystem recovery", () => {
 
   it("rejects a different account in a colliding folder before importing any records", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-owner-"));
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     try {
       const { outputDir, state } = fs.prepare(root, "a/b");
       const legacy = join(root, "chatgpt-2026-11-20");
@@ -275,25 +274,16 @@ describe("real filesystem recovery", () => {
     const dir = join(outRoot, "chatgpt-account-1");
     const records = join(dir, "records.jsonl");
     const manifest = join(dir, "manifest.json");
-    const realFs = createNodeArchiveFs();
+    const realFs = createDiskFixture();
     try {
       realFs.mkdir(dir);
       const torn = '{"id":"torn"';
       realFs.writeText(records, torn);
       realFs.writeText(manifest, '{"accountId":"account-1"}');
       realFs.writeText(manifest + ".part", "{");
-      let atomicManifestWrites = 0;
-      const fs = {
-        ...realFs,
-        writeText(path: string, text: string) {
-          if (path === manifest) throw new Error("manifest must use the atomic writer");
-          realFs.writeText(path, text);
-        },
-        writeAtomicText(path: string, text: string) {
-          if (path === manifest) atomicManifestWrites++;
-          realFs.writeAtomicText(path, text);
-        },
-      };
+      const oldManifest = join(dir, "old-manifest");
+      linkSync(manifest, oldManifest);
+      const fs = realFs;
       const archive = createFakeArchive({ active: [chat("new", "New", 100)] });
       const first = await runDownload({ options: options({ outRoot, noMedia: true }) },
         { archive, fs, reporter: createReporter(), now: () => NOW });
@@ -301,7 +291,7 @@ describe("real filesystem recovery", () => {
       expect(splitLines(realFs.readText(records)!)).toEqual([torn, expect.stringContaining('"id":"new"')]);
       expect(formatSummary(first)).toContain("1 undecodable record line(s) kept");
       expect(realFs.readText(manifest)).toContain('"total": 1');
-      expect(atomicManifestWrites).toBe(1);
+      expect(realFs.readText(oldManifest)).toBe('{"accountId":"account-1"}');
       // The legacy fixed-name stage may belong to another writer; only our unique stage is cleaned.
       expect(readdirSync(dir).filter(name => name.endsWith(".part"))).toEqual(["manifest.json.part"]);
       expect(realFs.readText(manifest + ".part")).toBe("{");
@@ -321,7 +311,7 @@ describe("real filesystem recovery", () => {
     const dir = join(outRoot, "chatgpt-account-1");
     const records = join(dir, "records.jsonl");
     const legacy = join(outRoot, "chatgpt-2026-11-20");
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     try {
       fs.mkdir(dir);
       fs.mkdir(legacy);
@@ -339,7 +329,7 @@ describe("real filesystem recovery", () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-record-"));
     const dir = join(outRoot, "chatgpt-account-1");
     const records = join(dir, "records.jsonl");
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     try {
       fs.mkdir(dir);
       const first = lineFor("old", "Old", 100, 100);

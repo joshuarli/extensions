@@ -5,7 +5,56 @@ import type { Command } from "../src/args.ts";
 import { join } from "node:path";
 import { splitRecord, mergeRecord, canonicalNodeJson, type NodeVersion } from "../../chatgpt-archive-core/src/nodes.ts";
 import { canonicalizeJson } from "../../chatgpt-archive-core/src/hash.ts";
-import type { ArchiveFs } from "../src/storage.ts";
+import { appendFileSync, createReadStream, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createNodeArchiveFs, type ArchiveFs } from "../src/storage.ts";
+
+export interface ReferenceFiles {
+  readText(path: string): string | null;
+  /** Stream lines without materializing the whole file. */
+  readLines(path: string): AsyncIterable<string>;
+  appendText(path: string, text: string): void;
+  writeText(path: string, text: string): void;
+  /** Publish a derived file, replacing any previous version. */
+  replace(from: string, to: string): void;
+}
+
+export function createDiskFixture(): ArchiveFs & ReferenceFiles {
+  return {
+    ...createNodeArchiveFs(),
+    readText(path) {
+      try {
+        return readFileSync(path, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    },
+    async *readLines(path) {
+      const stream = createReadStream(path, { encoding: "utf8" });
+      let buffer = "";
+      for await (const chunk of stream) {
+        buffer += chunk as string;
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (line !== "") yield line;
+          newline = buffer.indexOf("\n");
+        }
+      }
+      if (buffer !== "") yield buffer;
+    },
+    appendText(path, text) {
+      appendFileSync(path, text, { mode: 0o600 });
+    },
+    writeText(path, text) {
+      writeFileSync(path, text, { mode: 0o600 });
+    },
+    replace(from, to) {
+      renameSync(from, to);
+    },
+  };
+}
 
 export function splitLines(text: string): string[] {
   if (text === "") return [];
@@ -36,7 +85,7 @@ export interface DedupSummary {
  * indexes intact. Memory is bounded by the largest single
  * record plus the set of distinct node hashes.
  */
-export async function buildDedupIndex(fs: ArchiveFs, outputDir: string, decodeRecordLine: (line: string) => { id: string; createdMs: number; updatedMs: number; recordSha256: string; record: unknown } | null): Promise<DedupSummary> {
+export async function buildDedupIndex(fs: ArchiveFs & ReferenceFiles, outputDir: string, decodeRecordLine: (line: string) => { id: string; createdMs: number; updatedMs: number; recordSha256: string; record: unknown } | null): Promise<DedupSummary> {
   const nodesPart = join(outputDir, "nodes.jsonl.part");
   const versionsPart = join(outputDir, "versions.jsonl.part");
   const quarantinePart = join(outputDir, "quarantine.jsonl.part");
@@ -112,7 +161,7 @@ export function verifyVersion(version: NodeVersion, nodes: ReadonlyMap<string, u
   }
 }
 
-export async function hashDedupFiles(fs: ArchiveFs, outputDir: string): Promise<Record<string, string>> {
+export async function hashDedupFiles(fs: ArchiveFs & ReferenceFiles, outputDir: string): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
   for (const name of ["nodes.jsonl", "versions.jsonl"]) {
     const content = fs.readText(join(outputDir, name)) ?? "";

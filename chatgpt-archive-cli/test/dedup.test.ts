@@ -4,10 +4,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNodeArchiveFs } from "../src/storage.ts";
 import type { ArchivedRecord } from "../../chatgpt-archive-core/src/index.ts";
 import { createMemoryFs } from "./fakes.ts";
-import { buildDedupIndex } from "./reference.ts";
+import { createDiskFixture, buildDedupIndex } from "./reference.ts";
 import { mergeRecord } from "../../chatgpt-archive-core/src/nodes.ts";
 
 const readNode = Schema.decodeUnknownSync(Schema.Struct({ hash: Schema.String, node: Schema.Unknown }));
@@ -108,7 +107,7 @@ describe("buildDedupIndex", () => {
 
   it("rebuilds real files with new records and keeps media publication exclusive", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-dedup-"));
-    const fs = createNodeArchiveFs();
+    const fs = createDiskFixture();
     const records = join(dir, "records.jsonl");
     try {
       const first = encode(makeRecord("c1", "one")) + "\n";
@@ -181,7 +180,7 @@ it("reconstructs native indexes using the reference node hashes and version read
     const expected = join(root, "expected");
     mkdirSync(expected);
     writeFileSync(join(expected, "records.jsonl"), source);
-    await buildDedupIndex(createNodeArchiveFs(), expected, decode);
+    await buildDedupIndex(createDiskFixture(), expected, decode);
     writeFileSync(join(root, "node"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
     const command = spawnSync(join(import.meta.dirname, "../../dl"), ["chatgpt", "dedup", "--out", root], {
       encoding: "utf8", env: { ...process.env, PATH: root + ":" + process.env["PATH"] },

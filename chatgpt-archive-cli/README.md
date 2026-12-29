@@ -139,14 +139,17 @@ derived from file ids and optional pointer file names only.
   per line. The disk-backed store stops the planner on cancellation.
 - `src/media.ts` — bounded-concurrency downloads, atomic `.part` rename and
   failure collection.
-- `chatgpt/summarize.xsh` encodes the manifest and checkpoint from the latest
+- `chatgpt/summarize.xsh` builds the manifest and checkpoint from the latest
   valid records, coverage for both scopes and a hash of every byte in the history.
   This includes an interrupted
   UTF-8 sequence, which previously hashed as a replacement character in Node.
   If the file length changes during the scan, the command stops before publishing.
+  XSH atomically replaces the private manifest first, reports counts, then
+  atomically replaces the checkpoint. If the second write fails, the manifest
+  stays published and the next run resumes from the previous checkpoint.
   Run only one writer per account.
-- `src/storage.ts` validates native results and publishes the manifest and then
-  the checkpoint through the shared atomic writer.
+- `src/storage.ts` checks the returned counts and reports manifest progress
+  even if checkpoint publication fails.
 - `chatgpt/prepare.xsh` selects the account folder and checks the checkpoint and
   manifest before importing daily archives. A conflicting account ID stops the
   download even when both IDs map to the same folder. Only a missing checkpoint
