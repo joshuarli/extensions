@@ -12,6 +12,7 @@ import type {
   ArchivedRecord,
   ChatgptArchive,
   ChatRef,
+  ListingPage,
   Session,
   TimeField,
 } from "./types.ts";
@@ -27,6 +28,7 @@ export type {
   ChatgptArchive,
   ChatRef,
   ChatgptTransport,
+  ListingPage,
   MediaFailure,
   MediaJob,
   MediaManifest,
@@ -38,7 +40,15 @@ export type {
 const LIMIT = 100;
 const DEFAULT_REQUEST_GAP_MS = 1200;
 
+export function decodeListingPage(value: unknown, offset: number): ListingPage {
+  const { items, total } = parseConversationsPage(value, offset);
+  const next = offset + items.length;
+  const done = items.length === 0 || next >= total || (items.length < LIMIT && !Number.isFinite(total));
+  return { items, total, nextOffset: done ? null : next };
+}
+
 export function createChatgptArchive(deps: ArchiveDeps): ChatgptArchive {
+  const decodePage = deps.decodePage ?? decodeListingPage;
   const gap = deps.requestGapMs ?? DEFAULT_REQUEST_GAP_MS;
   let token: string | null = null;
 
@@ -82,14 +92,11 @@ export function createChatgptArchive(deps: ArchiveDeps): ChatgptArchive {
       for (;;) {
         const archived = scope === "archived" ? "&is_archived=true" : "";
         const path = "/backend-api/conversations?offset=" + offset + "&limit=" + LIMIT + "&order=updated" + archived;
-        const page = parseConversationsPage(await getJson(path, headers), offset);
+        const page = decodePage(await getJson(path, headers), offset);
         const stop = onPage !== undefined && onPage(page.items, page.total) === true;
         all.push(...page.items);
-        if (stop) break;
-        if (page.items.length === 0) break;
-        offset += page.items.length;
-        if (offset >= page.total) break;
-        if (page.items.length < LIMIT && !Number.isFinite(page.total)) break;
+        if (stop || page.nextOffset === null) break;
+        offset = page.nextOffset;
       }
       return all;
     },

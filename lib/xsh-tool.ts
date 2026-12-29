@@ -30,7 +30,7 @@ export function exitAs(status: number | NodeJS.Signals): Promise<number> {
   return new Promise<never>(() => {});
 }
 
-/** Status 4 means the input exceeds the pinned JSON codec's size or integer range. */
+/** Status 4 delegates unsupported page data to the SDK parser. */
 export function decodeXshPage(
   script: string, args: readonly string[], data: unknown, fallback: () => unknown,
 ): unknown {

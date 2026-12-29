@@ -4,6 +4,9 @@ use history
 
 type Row = {id: Str, title: Str?, create_time: Any, update_time: Any, is_archived: Bool}
 type Page = {items: List[Any], total: Any}
+type Item = {chat: history.Chat, archived: Bool}
+## A null offset ends the scope, even if a stale total implies more pages.
+export type Decoded = {items: List[Item], total: Float, nextOffset: Int?}
 
 ## Parse calendar dates and ISO timestamps, truncating fractional seconds to milliseconds.
 export proc timestamp(text: Str) -> Result[Int, Error] {
@@ -26,35 +29,56 @@ export proc timestamp(text: Str) -> Result[Int, Error] {
   ns / 1000000 + fraction - offset
 }
 
-proc millis(value: Any) -> Result[Int, Error] {
-  if value == null { return 0 }
-  if let Ok(seconds) = value.require(Int) { return (seconds.float() * 1000.0 + 0.5).floor() }
-  if let Ok(seconds) = value.require(Float) { return (seconds * 1000.0 + 0.5).floor() }
-  timestamp(value.require(Str)?)
+## Leave local wall times and dates outside the native calendar to Date.parse.
+export proc bound(text: Str?) -> Int? {
+  guard let value = text else { return null }
+  if value.byte_len() != 10 and !rx"T.*(Z|[+-][0-9]{2}:?[0-9]{2})$".matches(value) { return null }
+  timestamp(value) ?? null
 }
 
-proc chat(value: Any) -> Result[history.Chat, Error] {
+proc millis(value: Any) -> Result[Int, Error] {
+  if value == null { return 0 }
+  if let Ok(text) = value.require(Str) {
+    guard let ms = bound(text) else { fail "Unsupported timestamp" }
+    return ms
+  }
+  let seconds = if let Ok(n) = value.require(Int) { n.float() } else { value.require(Float)? }
+  let ms = seconds * 1000.0
+  guard ms >= -9007199254740991.0 and ms <= 9007199254740991.0 else { fail "Timestamp outside safe integer range" }
+  if ms < 0.0 and ms >= -0.5 { fail "Negative zero requires host rounding" }
+  let lower = ms.floor()?
+  if ms - lower.float() >= 0.5 { lower + 1 } else { lower }
+}
+
+proc chat(value: Any) -> Result[Item, Error] {
   let fields = value.require(Map[Any])?
   guard "title" in fields and "create_time" in fields and "update_time" in fields else { fail "Missing conversation metadata" }
   let row = fields.require(Row)?
-  history.Chat(id: row.id, title: row.title ?? "", createdMs: millis(row.create_time)?, updatedMs: millis(row.update_time)?)
+  let ref = history.Chat(id: row.id, title: row.title ?? "", createdMs: millis(row.create_time)?, updatedMs: millis(row.update_time)?)
+  Item(chat: ref, archived: row.is_archived)
 }
 
-## Accumulate one complete page. Only the end of the listing establishes coverage.
-export proc add(previous: history.Listing, value: Any, stopped: Bool) -> Result[history.Listing, Error] {
-  guard !previous.enumerated else { fail "Conversation listing already complete" }
-  let offset = previous.chats.len()
+## Normalize a single page without retaining earlier pages in the decoder.
+export proc decode(value: Any, offset: Int) -> Result[Decoded, Error] {
   let malformed = f"Malformed conversations response at offset {offset}"
   guard let page = value.require(Page) else { fail malformed }
   let total = page.total
   guard total.require(Int) is Ok(_) or total.require(Float) is Ok(_) else { fail malformed }
   let count = if let Ok(n) = total.require(Int) { n.float() } else { total.require(Float)? }
-  let chats: List[history.Chat] = collect {
+  let items: List[Item] = collect {
     for index, item in page.items {
       guard let entry = chat(item) else { fail f"Malformed conversation row at index {index} in page at offset {offset}" }
       yield entry
     }
   }
-  let complete = !stopped and (chats.is_empty() or (offset + chats.len()).float() >= count)
-  history.Listing(chats: previous.chats + chats, pages: previous.pages + 1, enumerated: complete)
+  let next = offset + items.len()
+  Decoded(items:, total: count, nextOffset: if items.is_empty() or next.float() >= count { null } else { next })
+}
+
+## Accumulate one complete page. Only the end of the listing establishes coverage.
+export proc add(previous: history.Listing, value: Any, stopped: Bool) -> Result[history.Listing, Error] {
+  guard !previous.enumerated else { fail "Conversation listing already complete" }
+  let page = decode(value, previous.chats.len())?
+  let chats = previous.chats + [item.chat for item in page.items]
+  history.Listing(chats:, pages: previous.pages + 1, enumerated: !stopped and page.nextOffset == null)
 }

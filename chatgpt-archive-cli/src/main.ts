@@ -3,6 +3,7 @@ import { createInterruptController, UsageError } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import { connectChatgpt } from "../../chatgpt-client-core/src/index.ts";
 import { decodeCommand, parseArgs, usage, type DownloadOptions } from "./args.ts";
+import { decodePage } from "./listing.ts";
 import { runDownload } from "./download.ts";
 import { createNodeArchiveFs, knownAccountIds } from "./storage.ts";
 
@@ -23,6 +24,7 @@ async function download(options: DownloadOptions, signal: AbortSignal): Promise<
   try {
     const { createChatgptArchive } = await import("../../chatgpt-archive-core/src/index.ts");
     const archive = createChatgptArchive({
+      decodePage,
       transport: client.transport,
       sleep: (ms) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }),
       now: () => Date.now(),

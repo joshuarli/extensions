@@ -35,12 +35,15 @@ Every `getJson` call is preceded by one `await deps.sleep(requestGapMs)` call â€
 no timers are used directly. `list` requests
 `/backend-api/conversations?offset={n}&limit=100&order=updated`, adding
 `&is_archived=true` for the `archived` scope, and advances the offset by the
-number of rows actually returned until the reported `total` is reached. Its
-optional `onPage(chats, total)` callback may return `true` to stop paging early,
-which makes a re-run that is already caught up cost a single page. Rows
-are normalized from `create_time`/`update_time` (epoch seconds) into epoch
-milliseconds; a row missing or mistyping a required field throws rather than
-being dropped. `record(id)` GETs `/backend-api/conversation/{id}` and returns the
+number of rows actually returned. An empty page or reaching the reported
+total ends the list. The optional `onPage(chats, total)` callback can return
+`true` to stop earlier. The CLI uses this for interruptions.
+
+`ArchiveDeps.decodePage(value, offset)` defaults to `decodeListingPage`.
+It returns normalized rows, the reported total and the next offset or
+`null` for a final page. Each row carries creation and update times in epoch
+milliseconds and its archived flag. A malformed row fails the whole page.
+`record(id)` GETs `/backend-api/conversation/{id}` and returns the
 raw conversation object unchanged, including all branches and metadata.
 
 ## Media
@@ -69,8 +72,8 @@ are reported as per-file failures rather than failing the archive.
 `emptyArchiveState(accountId)`, `encodeArchiveState(state)` and
 `decodeArchiveState(text)` handle the CLI's `state.json`. Each of the `active`
 and `archived` scopes carries a `complete` flag and a count of pages
-`scanned`; a complete scope lets the CLI stop listing at the first page covered
-by saved records. Decoding validates the format, version, account and counts
+`scanned`. The CLI checks all pages again on later runs because a changed
+conversation can follow a fully saved page. Decoding validates the format, version, account and counts
 with Effect Schema and returns `null` for unreadable state.
 
 ## Archive format

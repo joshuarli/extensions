@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createChatgptArchive } from "../src/index.ts";
+import { decodePage } from "../../chatgpt-archive-cli/src/listing.ts";
+import { createChatgptArchive, decodeListingPage } from "../src/index.ts";
 import type { ChatRef } from "../src/index.ts";
 import { ACTIVE_PAGE_0, ARCHIVED_PAGE_0, FakeTransport, makeDeps, page, row } from "./fakes.ts";
 
@@ -57,7 +58,7 @@ describe("session", () => {
 });
 
 describe("list", () => {
-  it("pages both scopes, normalizes rows, calls back per page, and paces each request", async () => {
+  it.each([decodeListingPage, decodePage])("pages both scopes, normalizes rows, calls back per page, and paces each request with %s", async (parse) => {
     const second = "/backend-api/conversations?offset=2&limit=100&order=updated";
     const transport = new FakeTransport()
       .add(ACTIVE_PAGE_0, page([
@@ -70,7 +71,7 @@ describe("list", () => {
       ], 4))
       .add(ARCHIVED_PAGE_0, page([row("e", 1, 2, true)], 1));
     const { deps, sleepCalls } = makeDeps(transport, 7);
-    const archive = createChatgptArchive(deps);
+    const archive = createChatgptArchive({ ...deps, decodePage: parse });
     archive.setToken("tok");
 
     const seen: ChatRef[][] = [];
@@ -130,12 +131,12 @@ describe("list", () => {
     expect(sleepCalls).toEqual([1200]);
   });
 
-  it("stops paging when the page callback asks it to", async () => {
+  it.each([decodeListingPage, decodePage])("stops paging when the page callback asks it to with %s", async (parse) => {
     const second = "/backend-api/conversations?offset=2&limit=100&order=updated";
     const transport = new FakeTransport()
       .add(ACTIVE_PAGE_0, page([row("a", 1, 2), row("b", 1, 2)], 4))
       .add(second, page([row("c", 1, 2)], 4));
-    const archive = createChatgptArchive(makeDeps(transport).deps);
+    const archive = createChatgptArchive({ ...makeDeps(transport).deps, decodePage: parse });
     archive.setToken("tok");
     const totals: number[] = [];
     const chats = await archive.list("active", (_page, total) => {
@@ -156,5 +157,27 @@ describe("list", () => {
     controller.abort();
     await expect(archive.list("active")).rejects.toThrow("Stopped");
     expect(transport.calls).toHaveLength(0);
+  });
+});
+
+describe("native listing pages", () => {
+  it("matches the SDK for short, final and empty pages and timestamp conversions", () => {
+    const chat = { id: "a", title: null, is_archived: true, create_time: null };
+    for (const value of [
+      page([], 50), page([row("a", 0.0005, -0.0015)], 10), page([row("end", 1, 2)], 4),
+      page([row("large", 1e20, 0)], 5), page([row("large", 1e13, 0)], 5),
+      ...["1969-12-31T23:59:59.999Z", "2026-12-01T02:30+02:30", "2024-02-30", "2024-01-01T12:00",
+        "3000-01-01", -0.0005, 0.0004999999999999999, 1.23456].map(update_time => page([{ ...chat, update_time }], 5)),
+    ]) {
+      expect(decodePage(value, 3)).toStrictEqual(decodeListingPage(value, 3));
+    }
+  });
+
+  it("keeps offsets and row positions in diagnostics without disclosing row data", () => {
+    expect(() => decodePage({ items: [], total: "2" }, 40)).toThrow(/^Malformed conversations response at offset 40$/);
+    for (const value of [null, {}, { id: "private", title: null, is_archived: false, create_time: 1, update_time: "bad" }]) {
+      expect(() => decodePage(page([row("a", 1, 2), value], 43), 40))
+        .toThrow(/^Malformed conversation row at index 1 in page at offset 40$/);
+    }
   });
 });

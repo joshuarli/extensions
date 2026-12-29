@@ -80,11 +80,10 @@ Each account archives to a stable `DIR/chatgpt-<account-id>/`:
 
 On a rerun, the CLI skips saved ids, appends missing ones, and appends a new
 line for any chat whose update time or title changed. `state.json` records
-which conversation lists were scanned completely: on later runs the listing
-stops at the first page whose chats are all already saved and unchanged, so a
-quiet account costs one page per included scope instead of a full scan. A
-`--limit` run can be repeated on any later day to continue where it stopped;
-the folder never changes with the date. Records from older
+which lists were scanned completely. The CLI scans each included list again
+on later runs because new or changed chats can follow an unchanged page.
+Repeat a `--limit` run on any later day to continue where it stopped. The
+folder never changes with the date. Records from older
 `chatgpt-YYYY-MM-DD/` folders under the same root are imported into the
 account folder on its first run. No file is ever truncated. `manifest.json`'s
 `archived` count is only meaningful when `--include-archived` was passed.
@@ -138,6 +137,10 @@ derived from file ids and optional pointer file names only.
 - `src/backend.ts` — `createBackendResolver` configured for this CLI.
 - `src/browser.ts` — CDP attach/page discovery and the `ChatgptTransport`
   implementation backed by in-page `fetch`, including `getBytes` for media.
+- `chatgpt/page.xsh` normalizes active and archived listing rows and computes
+  the next offset. The CLI uses the SDK for input outside XSH JSON limits,
+  unsupported timestamps and malformed data so errors retain row positions.
+  The host handles requests and the stop callback.
 - `src/download.ts` — listing, conversation retrieval, progress phases
   (`session`, `list active`, `list archived`, `records`, `media`, `manifest`)
   and the final summary.

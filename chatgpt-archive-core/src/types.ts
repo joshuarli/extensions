@@ -22,7 +22,14 @@ export interface MediaManifest {
   readonly oversized: readonly string[];
 }
 
+export interface ListingPage {
+  items: ChatRef[];
+  total: number;
+  nextOffset: number | null;
+}
+
 export interface ArchiveDeps {
+  decodePage?(value: unknown, offset: number): ListingPage;
   transport: ChatgptTransport;
   sleep(ms: number): Promise<void>;
   now(): number;

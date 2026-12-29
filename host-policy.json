@@ -20,6 +20,7 @@
   "chatgpt-archive-cli/src/cli.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/test/reference.ts": "test: reference for the native conversation index",
   "chatgpt-archive-cli/src/download.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
+  "chatgpt-archive-cli/src/listing.ts": "pending: native listing adapter until the ChatGPT host runs in XSH",
   "chatgpt-archive-cli/src/main.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/src/media.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
   "chatgpt-archive-cli/src/storage.ts": "pending: chatgpt-archive-cli host implementation until native differential parity",
