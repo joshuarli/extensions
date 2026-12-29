@@ -115,7 +115,6 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       return {
         todo: limit === null ? todo : todo.slice(0, limit),
         skipped: chats.filter(chat => saved.has(chat.id)).length,
-        separator: existing !== "" && !existing.endsWith("\n"),
       };
     },
     async summarize(dir, prior, active, archived, stopped) {
@@ -166,6 +165,10 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       for (const line of text.split("\n")) {
         if (line !== "") yield line;
       }
+    },
+    async appendRecords(path, records) {
+      const append = recordAppender(this, path, this.readText(path) ?? "");
+      for await (const line of records) append(line);
     },
     appendText(path, text) {
       filesByName.set(path, (filesByName.get(path) ?? "") + text);

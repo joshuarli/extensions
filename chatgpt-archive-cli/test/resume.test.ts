@@ -99,6 +99,47 @@ describe("append-only archive and resume", () => {
 });
 
 describe("real filesystem recovery", () => {
+  it("reports a failed append even if a stop was requested during the fetch", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-write-error-"));
+    const fs = createNodeArchiveFs();
+    const controller = new AbortController();
+    const base = createFakeArchive({ active: chats });
+    const dir = join(outRoot, "chatgpt-account-1");
+    try {
+      await expect(runDownload({ options: options({ outRoot }) }, {
+        fs, reporter: createReporter(), now: () => NOW, signal: controller.signal,
+        archive: { ...base, async record(id) {
+          fs.mkdir(join(dir, "records.jsonl"));
+          controller.abort();
+          return base.record(id);
+        } },
+      })).rejects.toThrow(/not confirmed/);
+      expect(fs.exists(join(dir, "manifest.json"))).toBe(false);
+      expect(fs.exists(join(dir, "state.json"))).toBe(false);
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
+  it("commits the in-flight record and publishes an incomplete checkpoint on interruption", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-interrupt-"));
+    const fs = createNodeArchiveFs();
+    const controller = new AbortController();
+    const base = createFakeArchive({ active: chats });
+    try {
+      const summary = await runDownload({ options: options({ outRoot }) }, {
+        fs, reporter: createReporter(), now: () => NOW, signal: controller.signal,
+        archive: { ...base, async record(id) {
+          controller.abort();
+          return base.record(id);
+        } },
+      });
+      expect(summary).toMatchObject({ written: 1, total: 1, stopped: true });
+      expect(splitLines(fs.readText(summary.recordsPath)!)).toHaveLength(1);
+      expect(JSON.parse(fs.readText(join(summary.outputDir, "state.json"))!)).toMatchObject({
+        scopes: { active: { complete: false } },
+      });
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
   it("selects the first in-range occurrence and counts every previously saved listing entry", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-window-"));
     const path = join(root, "records.jsonl");
@@ -115,7 +156,7 @@ describe("real filesystem recovery", () => {
       }
       const window = { field: "updated" as const, since: 2, until: 4 };
       expect(disk.select(path, rows, window, 1)).toEqual({
-        todo: [{ index: 2, refresh: true }], skipped: 4, separator: true,
+        todo: [{ index: 2, refresh: true }], skipped: 4,
       });
       for (const field of ["created", "updated"] as const) {
         const bounds = { ...window, field };

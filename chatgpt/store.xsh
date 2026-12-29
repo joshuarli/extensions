@@ -1,8 +1,6 @@
 ##! Append record versions without truncating prior archive data.
 
-## The next append needs a separator if the previous write ended mid-line.
-export proc needs_separator(file: Path) -> Result[Bool, Error] {
-  if !file.exists()? { return false }
+proc needs_separator(file: Path) -> Result[Bool, Error] {
   with opened = fs.open_file(file)? {
     let size = opened.size()?
     if size == 0 { return false }

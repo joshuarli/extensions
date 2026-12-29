@@ -1,9 +1,64 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { extractMediaJobs } from "../../chatgpt-archive-core/src/index.ts";
 import { createNodeArchiveFs } from "../src/storage.ts";
+import { lineFor } from "./fakes.ts";
+
+describe("native record writer", () => {
+  it("confirms each record before advancing, including a multi-chunk Unicode record", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-writer-"));
+    const path = join(dir, "records.jsonl");
+    const first = lineFor("a", "猫😀".repeat(24000));
+    const second = lineFor("b", "Second");
+    async function* records() {
+      yield first;
+      expect(readFileSync(path, "utf8")).toBe(first + "\n");
+      expect(statSync(path).mode & 0o777).toBe(0o600 & ~process.umask());
+      yield second;
+      throw new Error("source stopped");
+    }
+    try {
+      await expect(createNodeArchiveFs().appendRecords(path, records())).rejects.toThrow("source stopped");
+      expect(readFileSync(path, "utf8")).toBe(first + "\n" + second + "\n");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("stops requesting records when the writer refuses a malformed line", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-invalid-"));
+    const path = join(dir, "records.jsonl");
+    let advanced = false;
+    async function* records() {
+      yield "{";
+      advanced = true;
+    }
+    try {
+      writeFileSync(path, "torn");
+      await expect(createNodeArchiveFs().appendRecords(path, records())).rejects.toThrow(/not confirmed/);
+      expect(advanced).toBe(false);
+      expect(readFileSync(path, "utf8")).toBe("torn");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("rejects a truncated frame even when its prefix is a complete valid record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-truncated-"));
+    const path = join(dir, "records.jsonl");
+    const root = join(import.meta.dirname, "../..");
+    const line = lineFor("a", "title");
+    try {
+      writeFileSync(path, "torn");
+      const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
+        input: (Buffer.byteLength(line) + 1) + "\n" + line, encoding: "utf8", timeout: 10000,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("Incomplete conversation record");
+      expect(result.stdout).toBe("");
+      expect(readFileSync(path, "utf8")).toBe("torn");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
 
 describe("native attachment planning", () => {
   it("matches the reference across versions, damaged lines and Unicode filenames", async () => {
