@@ -21,7 +21,7 @@ test retains_unrecognized_payloads_and_counts_missing_media {
   assert assemble.bookmarks(raw, "42", "t")?.bookmarks[0]["raw_tweet"] == json.decode("{}")?
   let with_media = text.replace("\"observed_at\":\"t\"", with: "\"observed_at\":\"t\",\"media\":[{}]")
   let media = store.Snapshot(posts: [store.Post(json: with_media, raw_tweet: null)], folders: [], state_json: null)
-  assert json.get(assemble.likes(media, "42", "t")?, ["export_metadata", "stats", "media_missing"])? == 1
+  assert json.get(assemble.likes(media, "42", "t")?.archive, ["export_metadata", "stats", "media_missing"])? == 1
 }
 
 proc post(value: Any) -> Result[store.Post, Error] {
@@ -52,5 +52,5 @@ test merge_and_assemble_against_typescript { |ctx|
   let snapshot = store.Snapshot(posts:, folders:, state_json: state)
   let likes = store.Snapshot(posts:, folders: [], state_json: null)
   assert json.decode(json.encode(assemble.bookmarks(snapshot, "42", "t")?)?)? == input["bookmarks"]
-  assert json.decode(json.encode(assemble.likes(likes, "42", "t")?)?)? == input["likes"]
+  assert json.decode(json.encode(assemble.likes(likes, "42", "t")?.archive)?)? == input["likes"]
 }

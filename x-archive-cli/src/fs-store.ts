@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { pipeline } from "node:stream/promises";
+import type { MediaExportResult } from "../../x-archive-core/src/export-types.ts";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { Schema } from "effect";
@@ -25,6 +27,22 @@ const metadata = {
   exported_at: Schema.String,
   user_id: Schema.String,
 };
+const identity = {
+  tweet_id: Schema.String, index: count, url: Schema.String,
+  filename: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+_[0-9]+\.(jpg|png|gif|webp|mp4)$/u)),
+};
+const job = Schema.Struct({ ...identity, kind: Schema.Literals(["photo", "video"]) });
+export type MediaJob = typeof job.Type;
+const plan = Schema.Struct({ jobs: Schema.Array(job), missing: count });
+export type MediaPlan = typeof plan.Type;
+const decodeRow = Schema.decodeUnknownSync(Schema.Struct({ post: Schema.Unknown, plan }));
+const decodeEntry = Schema.decodeUnknownSync(Schema.Union([
+  Schema.Struct({ ...identity, status: Schema.Literal("downloaded"), bytes: count, sha256: Schema.String }),
+  Schema.Struct({ ...identity, status: Schema.Literal("skipped"), bytes: count }),
+  Schema.Struct({ ...identity, status: Schema.Literal("failed"), error: Schema.String }),
+  Schema.Struct({ ...identity, status: Schema.Literal("present") }),
+]));
+
 const decodeBookmarks = Schema.decodeUnknownSync(Schema.Struct({
   export_metadata: Schema.Struct({
     ...metadata, tool: Schema.Literal("x-bookmarks"),
@@ -52,6 +70,39 @@ type Action = "init" | "state" | "save-page" | "save-folders" | "save-state";
 
 export function collectionDbPath(userId: string, kind: Kind): string {
   return join(storeDir(userId), kind + ".db");
+}
+
+async function* stream(args: string[], action: string, input?: string): AsyncGenerator<unknown> {
+  const child = spawn(join(checkout, "xsh/run"), args, { stdio: ["pipe", "pipe", "inherit"] });
+  const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
+  const sent = pipeline(input === undefined ? [] : [input], child.stdin).catch((error: unknown) => error);
+  try {
+    for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      yield JSON.parse(line) as unknown;
+    }
+    const status: unknown = await closed;
+    if (status instanceof Error) throw status;
+    if (status !== 0) throw new Error("Could not read archive " + action);
+    const error = await sent;
+    if (error !== undefined) throw error;
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await Promise.all([closed, sent]);
+  }
+}
+
+export async function buildMediaManifest(jobs: readonly MediaJob[], result: MediaExportResult) {
+  const entries = [];
+  const args = [join(checkout, "x-archive/manifest.xsh")];
+  for await (const row of stream(args, "manifest", JSON.stringify({ jobs, result }))) {
+    const entry = decodeEntry(row);
+    const source = jobs[entries.length];
+    if (!source || source.filename !== entry.filename || source.index !== entry.index ||
+      source.tweet_id !== entry.tweet_id || source.url !== entry.url) throw new Error("Unexpected media manifest entry.");
+    entries.push(entry);
+  }
+  if (entries.length !== jobs.length) throw new Error("Incomplete media manifest.");
+  return entries;
 }
 
 class Collection<State> {
@@ -86,25 +137,9 @@ class Collection<State> {
     return result.stdout;
   }
 
-  private async *stream(action: "posts" | "folders" | "export"): AsyncGenerator<unknown> {
-    const child = spawn(join(checkout, "xsh/run"), this.args(action), { stdio: ["ignore", "pipe", "inherit"] });
-    const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
-    try {
-      for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
-        yield JSON.parse(line) as unknown;
-      }
-      const status: unknown = await closed;
-      if (status instanceof Error) throw status;
-      if (status !== 0) throw new Error("Could not read archive " + action);
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill();
-      await closed;
-    }
-  }
-
   protected async rows(action: "posts" | "folders", decode: (row: unknown) => unknown): Promise<unknown[]> {
     const rows: unknown[] = [];
-    for await (const row of this.stream(action)) rows.push(decode(row));
+    for await (const row of stream(this.args(action), action)) rows.push(decode(row));
     return rows;
   }
 
@@ -112,17 +147,24 @@ class Collection<State> {
     decodeHeader: (value: unknown) => Header, decodePost: (value: unknown) => Post,
   ) {
     let header: Header | undefined;
-    const posts: Post[] = [];
-    for await (const row of this.stream("export")) {
+    const rows: { post: Post; plan: MediaPlan }[] = [];
+    for await (const row of stream(this.args("export"), "export")) {
       if (!header) header = decodeHeader(row);
-      else posts.push(decodePost(row));
+      else {
+        const data = decodeRow(row);
+        rows.push({ post: decodePost(data.post), plan: data.plan });
+      }
     }
     if (!header || header.export_metadata.user_id !== this.userId) throw new Error("Invalid archive header.");
     // XSH defers the entire ordering for keys outside printable ASCII (xsh#1791).
-    if (posts.some(post => post.sort_index === null || /[^ -~]/u.test(post.sort_index))) {
-      posts.sort((a, b) => b.sort_index?.localeCompare(a.sort_index ?? "") ?? -1);
+    if (rows.some(({ post }) => post.sort_index === null || /[^ -~]/u.test(post.sort_index))) {
+      rows.sort(({ post: a }, { post: b }) => b.sort_index?.localeCompare(a.sort_index ?? "") ?? -1);
     }
-    return { header, posts };
+    const media = {
+      jobs: rows.flatMap(row => row.plan.jobs),
+      missing: rows.reduce((sum, row) => sum + row.plan.missing, 0),
+    };
+    return { header, posts: rows.map(row => row.post), media };
   }
 
   protected async write(action: "save-page" | "save-folders" | "save-state", input: unknown): Promise<void> {
@@ -162,12 +204,12 @@ export class FsBookmarksStore extends Collection<ScanState> implements Bookmarks
   }
 
   async archive() {
-    const { header, posts } = await this.assemble(decodeBookmarks, decodeWithFolders);
+    const { header, posts, media } = await this.assemble(decodeBookmarks, decodeWithFolders);
     const stats = header.export_metadata.stats;
     if (stats.total_bookmarks !== posts.length || stats.total_folders !== header.folders.length) {
       throw new Error("Incomplete bookmarks export.");
     }
-    return { ...header, bookmarks: posts };
+    return { archive: { ...header, bookmarks: posts }, media };
   }
 
   async saveFolders(folders: ReadonlyArray<{ id: string; name: string }>): Promise<void> {
@@ -185,8 +227,12 @@ export class FsLikesStore extends Collection<LikesScanState> implements LikesSto
   }
 
   async archive() {
-    const { header, posts } = await this.assemble(decodeLikes, decodeBookmark);
+    const { header, posts, media } = await this.assemble(decodeLikes, decodeBookmark);
     if (header.export_metadata.stats.total_likes !== posts.length) throw new Error("Incomplete likes export.");
-    return { ...header, likes: posts };
+    const stats = header.export_metadata.stats;
+    if (stats.media_items !== media.jobs.length || stats.media_missing !== media.missing) {
+      throw new Error("Inconsistent likes media counts.");
+    }
+    return { archive: { ...header, likes: posts }, media };
   }
 }

@@ -2,6 +2,7 @@
 
 use bookmark
 use collation
+use media
 use model
 use store
 
@@ -77,18 +78,11 @@ type LikeMetadata = {tool: Tool, schema_version: Int, kind: ArchiveKind, exporte
 ## Cumulative schema v3 like export.
 export type LikesArchive = {export_metadata: LikeMetadata, likes: List[model.Post]}
 
-pure usable(item: Any) -> Bool {
-  let kind = model.text(item, ["type"]) ?? ""
-  if kind == "photo" { return (model.text(item, ["url"]) ?? "") != "" }
-  if kind not in ["video", "animated_gif"] { return false }
-  for variant in model.items(item, ["variants"]) {
-    if model.text(variant, ["content_type"]) == "video/mp4" and (model.text(variant, ["url"]) ?? "") != "" { return true }
-  }
-  false
-}
+## Keep job positions aligned with their source posts until locale ordering is complete.
+export type LikeExport = {archive: LikesArchive, plans: List[media.Plan]}
 
 ## Count present media references and missing variants without contacting the network.
-export proc likes(snapshot: store.Snapshot, user_id: Str, exported_at: Str, defer_unsupported = false) -> Result[LikesArchive, Error] {
+export proc likes(snapshot: store.Snapshot, user_id: Str, exported_at: Str, defer_unsupported = false) -> Result[LikeExport, Error] {
   let view = ordered(snapshot, false, defer_unsupported)?
   var collection = LikeCollection(likes: .NotChecked, reason: "not_scanned")
   if snapshot.state_json != null {
@@ -98,20 +92,12 @@ export proc likes(snapshot: store.Snapshot, user_id: Str, exported_at: Str, defe
   }
   var items = 0
   var missing = 0
-  for post in view.posts {
-    continue when post["status"] != "available"
-    if post["tweet_id"] == "" { missing += 1; continue }
-    let quoted = json.get(post, ["quoted_tweet"], null).require(Map[Any]) ?? {}
-    for source in [post, quoted] {
-      continue when "media" not in source or model.text(source, ["status"]) == "unavailable"
-      let entries = source["media"].require(List[Any])
-      if entries is Err(_) { missing += 1; continue }
-      for item in entries? {
-        if usable(item) { items += 1 } else { missing += 1 }
-      }
-    }
+  let plans = [media.plan(post) for post in view.posts]
+  for plan in plans {
+    items += plan.jobs.len()
+    missing += plan.missing
   }
   let stats = LikeStats(total_likes: view.posts.len(), available_likes: view.available, unavailable_likes: view.posts.len() - view.available, media_items: items, media_missing: missing)
   let metadata = LikeMetadata(tool: .Likes, schema_version: 3, kind: .Cumulative, exported_at:, user_id:, collection:, stats:)
-  LikesArchive(export_metadata: metadata, likes: view.posts)
+  LikeExport(archive: LikesArchive(export_metadata: metadata, likes: view.posts), plans:)
 }

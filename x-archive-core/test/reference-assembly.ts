@@ -1,6 +1,6 @@
 import { normalizeTweetResult, type Bookmark, type Folder, type RawBookmark } from "../src/parser.ts";
 import { decodeBookmark } from "../src/raw.ts";
-import { collectMediaJobs } from "../src/media.ts";
+import { collectMediaJobs } from "./reference-media.ts";
 import type { ScanState, LikesScanState } from "../src/storage.ts";
 
 function filled(value: unknown): boolean {

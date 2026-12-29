@@ -112,10 +112,14 @@ either way.
   one SQLite transaction. The Node store adapter reads one JSON record per
   line from `x-archive/collection.xsh`. For cumulative exports, `x-archive/export.xsh`
   reads posts, folders and scan state from a single read-only snapshot. It
-  emits a header and one post per line. The adapter validates the account
+  emits a header and one post with its media plan per line. The adapter validates the account
   and counts before publishing JSON. If any sort key is missing or outside
   printable ASCII, Node applies the original locale comparison to all rows
   in insertion order. This preserves ties until XSH supports that comparison.
+- **Media**: `x-archive/media.xsh` keeps original attachment positions, chooses
+  the highest-bitrate MP4 and gives quoted files distinct names. Node checks
+  for existing files and downloads missing ones. `x-archive/manifest.xsh`
+  matches results by filename and returns entries in export order.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy
   extension IndexedDB archive still in the browser, by count, so earlier
   extension archives carry over without re-collection. The extension no
