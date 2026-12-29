@@ -1,5 +1,7 @@
 ##! Shared discovery formats and the latest version of each post.
 
+use database
+
 type Link = {url: Str, display_url: Str}
 type Relationship = {kind: Str, source_tweet_id: Str?, source_handle: Str?}
 ## Fields used in the feed and profile views.
@@ -67,7 +69,5 @@ export proc initialize(out: Path) {
   out.mkdir(parents: true)?
   let db = sqlite.open(out / "discovery.db")?
   defer { db.close() }
-  let _ = db.execute("CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, feed TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT, stop_reason TEXT, budget_pages INTEGER NOT NULL)")?
-  let _ = db.execute("CREATE TABLE IF NOT EXISTS posts (tweet_id TEXT NOT NULL, hash TEXT NOT NULL, json TEXT NOT NULL, observed_at TEXT NOT NULL, PRIMARY KEY(tweet_id,hash))")?
-  let _ = db.execute("CREATE TABLE IF NOT EXISTS derivations (input_hash TEXT NOT NULL, version TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(input_hash,version))")?
+  database.offline(db)
 }

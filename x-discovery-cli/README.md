@@ -22,6 +22,13 @@ Both `dl x discover` and the standalone Node entry point run `bootstrap`, `deriv
 
 Every command takes `--project=NAME` (default `movies`). Each project has its own topic terms, resource hosts, output directory, and ledger, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (override with `--ledger`); `follow` marks that ledger after X confirms a follow. Real ledgers stay in local state and are never committed; `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the record shape.
 
+The collection store runs `x-discovery/initialize.xsh` before opening a file
+database in Node. XSH upgrades legacy observations to page zero and compresses
+raw text pages in one transaction. Existing compressed pages retain their exact
+bytes. If either upgrade fails, both legacy tables remain available for retry.
+Offline commands share the run, post and derivation tables and leave legacy
+collection data untouched.
+
 `collect` starts a new observation run at the head of the selected feed. It commits each page transactionally to `discovery.db`: canonical post versions keyed by tweet id and content hash, per-run appearances with entry position and attribution, the continuation checkpoint, entry accounting, and the raw response, deflated, for later re-parsing. A second run for the same account is refused until the first ends. All runs are bound to the account read from the browser; a changed account stops the run before anything is saved.
 
 `bootstrap` extracts candidate authors from your existing bookmarks and likes archives. `enrich` samples a bounded number of profile pages for named candidates so an account's normal posting mix can be judged separately from what your feed happened to surface. `derive` reads saved posts and writes `topics.json`, `links.json`, and `accounts.json`; results are cached by content hash and derivation version, so re-running does not redo work. `--check-links` probes up to three resource links with a separate budget. `report` prints the ranked accounts with source URLs, role, evidence, and uncertainty.

@@ -1,3 +1,4 @@
+use database
 use pages
 use links
 use records
@@ -46,5 +47,18 @@ test reads_node_zlib_numbered_block {
   let _ = db.execute("INSERT INTO raw_page_blocks VALUES ('old',0,?,2)", [blob])?
   assert json.get(pages.read(db, "old", 9)?, ["legacy"])? == "桜"
   assert json.get(pages.read(db, "old", 11)?, ["end"])? == true
+  db.close()
+}
+
+test offline_setup_leaves_legacy_collection_tables_untouched {
+  let db = sqlite.memory()?
+  let _ = db.execute("CREATE TABLE raw_pages(run_id TEXT, page INTEGER, json TEXT)")?
+  let _ = db.execute("INSERT INTO raw_pages VALUES('old', 2, '{}')")?
+  database.offline(db)
+  database.offline(db)
+  let tables = db.query("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")?.rows
+  assert [row[0].require(Str)? for row in tables] == ["derivations", "posts", "raw_pages", "runs"]
+  let page = db.query("SELECT json,typeof(json) FROM raw_pages")?.rows[0]
+  assert page[0] == "{}" and page[1] == "text"
   db.close()
 }

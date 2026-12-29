@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { deflateSync, inflateSync } from "node:zlib";
 import { Schema } from "effect";
@@ -115,99 +115,16 @@ export class DiscoveryStore {
   private readonly db: DatabaseSync;
 
   constructor(path: string) {
-    mkdirSync(dirname(path), { recursive: true });
+    const root = join(import.meta.dirname, "../..");
+    const schema = execFileSync(join(root, "xsh/run"), [join(root, "x-discovery/initialize.xsh"), path], {
+      encoding: "utf8", stdio: "pipe",
+    });
     this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec("PRAGMA synchronous = NORMAL");
-    this.db.exec(
-      "CREATE TABLE IF NOT EXISTS runs ("
-      + "  run_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, feed TEXT NOT NULL,"
-      + "  started_at TEXT NOT NULL, ended_at TEXT, stop_reason TEXT, budget_pages INTEGER NOT NULL"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS posts ("
-      + "  tweet_id TEXT NOT NULL, hash TEXT NOT NULL, json TEXT NOT NULL, observed_at TEXT NOT NULL,"
-      + "  PRIMARY KEY (tweet_id, hash)"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS observations ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, entry_id TEXT NOT NULL, position INTEGER NOT NULL,"
-      + "  tweet_id TEXT, author_id TEXT, author_handle TEXT, relationship TEXT NOT NULL, observed_at TEXT NOT NULL,"
-      + "  PRIMARY KEY (run_id, page, entry_id)"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS checkpoints ("
-      + "  run_id TEXT PRIMARY KEY, cursor TEXT"
-      + ");"
-      +       "CREATE TABLE IF NOT EXISTS raw_pages ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, json BLOB NOT NULL,"
-      + "  PRIMARY KEY (run_id, page)"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS page_accounting ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, json TEXT NOT NULL,"
-      + "  PRIMARY KEY (run_id, page)"
-      + ");"
-      +       "CREATE TABLE IF NOT EXISTS page_failures ("
-      + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, detail TEXT NOT NULL, json BLOB NOT NULL,"
-      + "  PRIMARY KEY (run_id, page)"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS derivations ("
-      + "  input_hash TEXT NOT NULL, version TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL,"
-      + "  PRIMARY KEY (input_hash, version)"
-      + ");"
-      + "CREATE TABLE IF NOT EXISTS job_locks ("
-      + "  account_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, acquired_at TEXT NOT NULL"
-      + ");",
-    );
-    this.migrateObservations();
-    this.migrateRawPages();
-  }
-
-  private migrateRawPages(): void {
-    const compressed = () => {
-      const columns = this.db.prepare("PRAGMA table_info(raw_pages)").all() as Array<{ name: string; type: string }>;
-      return columns.some((column) => column.name === "json" && column.type.toUpperCase() === "BLOB");
-    };
-    if (compressed()) return;
-    this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (compressed()) {
-        this.db.exec("COMMIT");
-        return;
-      }
-      const rows = this.db.prepare("SELECT run_id, page, json FROM raw_pages").all() as Array<{ run_id: string; page: number; json: string | Uint8Array }>;
-      this.db.exec("ALTER TABLE raw_pages RENAME TO raw_pages_legacy");
-      this.db.exec("CREATE TABLE raw_pages (run_id TEXT NOT NULL, page INTEGER NOT NULL, json BLOB NOT NULL, PRIMARY KEY (run_id, page))");
-      const insert = this.db.prepare("INSERT INTO raw_pages (run_id, page, json) VALUES (?, ?, ?)");
-      for (const row of rows) insert.run(row.run_id, row.page, typeof row.json === "string" ? deflateSync(row.json) : row.json);
-      this.db.exec("DROP TABLE raw_pages_legacy");
-      this.db.exec("COMMIT");
+      if (path === "" || path === ":memory:") this.db.exec(schema);
+      this.db.exec("PRAGMA synchronous = NORMAL");
     } catch (error) {
-      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
-      throw error;
-    }
-  }
-
-  private migrateObservations(): void {
-    const columns = this.db.prepare("PRAGMA table_info(observations)").all() as Array<{ name: string }>;
-    if (columns.some((column) => column.name === "page")) return;
-    this.db.exec("BEGIN");
-    try {
-      this.db.exec(
-        "CREATE TABLE observations_new ("
-        + "  run_id TEXT NOT NULL, page INTEGER NOT NULL, entry_id TEXT NOT NULL, position INTEGER NOT NULL,"
-        + "  tweet_id TEXT, author_id TEXT, author_handle TEXT, relationship TEXT NOT NULL, observed_at TEXT NOT NULL,"
-        + "  PRIMARY KEY (run_id, page, entry_id)"
-        + ");"
-        + "INSERT INTO observations_new (run_id, page, entry_id, position, tweet_id, author_id, author_handle, relationship, observed_at)"
-        + " SELECT run_id, 0, entry_id, position, tweet_id, author_id, author_handle, relationship, observed_at FROM observations;"
-        + "DROP TABLE observations;"
-        + "ALTER TABLE observations_new RENAME TO observations;",
-      );
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try {
-        this.db.exec("ROLLBACK");
-      } catch {
-        /* The migration failure is the primary error. */
-      }
+      this.db.close();
       throw error;
     }
   }
