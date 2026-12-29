@@ -24,6 +24,7 @@ const RATE_LIMIT_MIN_WAIT_MS = 60_000;
 const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
 export interface ArchiveDeps {
+  parseFolders?: typeof parseFolders;
   credentials(userId: string): Promise<Credentials>;
   currentUserId(): Promise<string | null>;
   session: XSessionProvider;
@@ -249,7 +250,7 @@ async function collectFolderList(options: CollectionOptions<BookmarksStore>): Pr
     const response = await requestWithRetry(options.deps, userId, "BookmarkFoldersSlice", variables, signal, report);
     stopped(signal);
     if (await options.deps.currentUserId() !== userId) throw new RequestFailure("auth", "X account changed before saving folders.");
-    const result = parseFolders(response);
+    const result = (options.deps.parseFolders ?? parseFolders)(response);
     if (!result.valid) throw new Error("X changed its bookmark folders response. Folder coverage is partial.");
     await options.store.saveFolders(result.folders);
     for (const folder of result.folders) folders.set(folder.id, folder);

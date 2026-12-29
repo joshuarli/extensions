@@ -11,7 +11,8 @@ import {
 } from "../../x-archive-core/src/capture.ts";
 import { RequestFailure } from "../../x-archive-core/src/api.ts";
 import { delay, requestWithRetry } from "../../x-archive-core/src/collector.ts";
-import { parseUserList } from "../../x-archive-core/src/parser.ts";
+import { decodeUserList } from "./lists.ts";
+import type { ListedUser } from "../../x-archive-core/src/parser.ts";
 import {
   captureOperationsFromBrowser,
   cookieSession,
@@ -113,8 +114,8 @@ async function collectList(
   operation: SocialOperation,
   options: SocialOptions,
   refresh: () => Promise<Credentials>,
-): Promise<{ users: Awaited<ReturnType<typeof parseUserList>>["users"]; reason: string }> {
-  const users: Awaited<ReturnType<typeof parseUserList>>["users"] = [];
+): Promise<{ users: ListedUser[]; reason: string }> {
+  const users: ListedUser[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   let reason = "complete";
@@ -158,7 +159,7 @@ async function collectList(
         + (error instanceof Error ? error.message : String(error)));
       break;
     }
-    const parsed = parseUserList(data, new Date().toISOString());
+    const parsed = decodeUserList(data, new Date().toISOString());
     if (!parsed.valid) {
       reason = "unexpected_shape";
       break;

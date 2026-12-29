@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { parseFolders, parseTimeline, parseUserList } from "../src/parser.ts";
 
+import { decodeFolders, decodeUserList } from "../../x-archive-cli/src/lists.ts";
+
 const now = "2026-10-30T00:00:00.000Z";
 const entry = (result: unknown, id = "123") => ({
   entryId: "tweet-" + id, sortIndex: "999", content: { itemContent: { tweet_results: { result } } },
@@ -106,6 +108,17 @@ describe("bookmark timelines", () => {
     expect(parseTimeline(data, now)).toEqual({ valid: false, bookmarks: [], nextCursor: null, detail });
   });
 
+  it("matches native folder ordering, ID precedence and input range fallback", () => {
+    for (const slice of [
+      { items: [{ id: "1", name: "" }, { collection_id: "2", name: "二" }], slice_info: { next_cursor: "" } },
+      { items: [{ id: "", collection_id: "2", name: "Saved" }] },
+      { items: [{ id: 1, collection_id: "2", name: "Saved" }], extra: 1e20 },
+    ]) {
+      const data = folderPage(slice);
+      expect(decodeFolders(data)).toStrictEqual(parseFolders(data));
+    }
+  });
+
   it("reads folders and their next cursor", () => {
     const result = parseFolders(folderPage({
       items: [{ id: "f1", name: "Research" }], slice_info: { next_cursor: "cursor" },
@@ -127,6 +140,7 @@ describe("bookmark timelines", () => {
     { label: "missing name after a valid folder", slice: { items: [{ id: "f1", name: "Research" }, { id: "f2" }] } },
     { label: "non-object item", slice: { items: [null] } },
   ])("rejects a folder page with $label", ({ slice }) => {
+    expect(decodeFolders(folderPage(slice))).toStrictEqual(parseFolders(folderPage(slice)));
     expect(parseFolders(folderPage(slice))).toEqual({ valid: false, folders: [], nextCursor: null });
   });
 
@@ -187,8 +201,21 @@ describe("parseUserList", () => {
       { entryId: "cursor-bottom", content: { entryType: "TimelineTimelineCursor", cursorType: "Bottom", value: "next" } },
     ]);
     const result = parseUserList(data, now);
+    expect(decodeUserList(data, now)).toStrictEqual(result);
     expect(result).toMatchObject({ valid: true, nextCursor: "next", unsupported: 1 });
     expect(result.users).toEqual([{ user_id: "1", handle: "dave", name: "Dave", observed_at: now }]);
+  });
+
+  it("matches native duplicates, missing names, invalid users and the last bottom cursor", () => {
+    const user = (id: string) => ({ content: { entryType: "TimelineTimelineItem", itemContent: {
+      user_results: { result: { __typename: "User", rest_id: id, core: { screen_name: "a" } } },
+    } } });
+    const bottom = (value: unknown) => ({ content: { entryType: "TimelineTimelineCursor", cursorType: "Bottom", value } });
+    const data = listPage([bottom("next"), user("1"), user(""), null, user("1"), bottom(42)]);
+    data.data.user.result.timeline.timeline.instructions.push({ type: "TimelineAddEntries", entries: [user("2")] });
+    for (const page of [data, {}, listPage([]), { ...data, extra: 1e20 }]) {
+      expect(decodeUserList(page, now)).toStrictEqual(parseUserList(page, now));
+    }
   });
 
   it("fails loudly when the user list envelope is missing", () => {

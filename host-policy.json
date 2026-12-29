@@ -279,6 +279,7 @@
   "x-archive-cli/src/deps.ts": "pending: x-archive-cli host implementation until native differential parity",
   "x-archive-cli/src/extension.ts": "pending: x-archive-cli host implementation until native differential parity",
   "x-archive-cli/src/fs-store.ts": "adapter: expose the XSH collection database through the existing collector interfaces",
+  "x-archive-cli/src/lists.ts": "pending: native list decoder adapter until the archive host runs in XSH",
   "x-archive-cli/src/main.ts": "pending: x-archive-cli host implementation until native differential parity",
   "x-archive-cli/src/media.ts": "pending: x-archive-cli host implementation until native differential parity",
   "x-archive-cli/src/profile.ts": "pending: x-archive-cli host implementation until native differential parity",

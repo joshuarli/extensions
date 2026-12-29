@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { constants } from "node:buffer";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 const CHECKOUT = join(import.meta.dirname, "..");
@@ -27,4 +28,17 @@ export function exitAs(status: number | NodeJS.Signals): Promise<number> {
   if (typeof status === "number") return Promise.resolve(status);
   process.kill(process.pid, status);
   return new Promise<never>(() => {});
+}
+
+/** Status 4 means the input exceeds the pinned JSON codec's size or integer range. */
+export function decodeXshPage(
+  script: string, args: readonly string[], data: unknown, fallback: () => unknown,
+): unknown {
+  const result = spawnSync(join(CHECKOUT, "xsh/run"), [join(CHECKOUT, script), ...args], {
+    encoding: "utf8", input: JSON.stringify(data) ?? "null", maxBuffer: constants.MAX_STRING_LENGTH,
+  });
+  if (result.error) throw result.error;
+  if (result.status === 4) return fallback();
+  if (result.status !== 0) throw new Error(result.stderr.trim() || `${script} decoding failed.`);
+  return JSON.parse(result.stdout);
 }

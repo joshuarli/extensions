@@ -61,6 +61,12 @@ the complete stream has been received and synced. The same writer publishes
 `following.json` and `followers.json` separately as each list finishes. Each
 file retains the original user order and the count of rows in that file.
 
+XSH decodes bookmark folder, following and follower pages. An invalid folder
+rejects its entire page. Social lists count unsupported entries and preserve
+the order of valid users until the collector deduplicates them by ID. The CLI
+uses the TypeScript parser if the pinned XSH JSON codec rejects the input
+because of its size or integer range. Other decoder failures stop the scan.
+
 A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts
 newer than what is already archived and stops as soon as a timeline page is
