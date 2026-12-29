@@ -4,7 +4,7 @@ import { linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
-import { formatSummary, runDownload } from "../src/download.ts";
+import { runDownload } from "../src/download.ts";
 import { createDiskFixture, sha256Hex, splitLines } from "./reference.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
@@ -289,7 +289,7 @@ describe("real filesystem recovery", () => {
         { archive, fs, reporter: createReporter(), now: () => NOW });
       expect(first).toMatchObject({ written: 1, total: 1, undecodable: 1 });
       expect(splitLines(realFs.readText(records)!)).toEqual([torn, expect.stringContaining('"id":"new"')]);
-      expect(formatSummary(first)).toContain("1 undecodable record line(s) kept");
+      expect(first.message).toContain("1 undecodable record line(s) kept");
       expect(realFs.readText(manifest)).toContain('"total": 1');
       expect(realFs.readText(oldManifest)).toBe('{"accountId":"account-1"}');
       // The legacy fixed-name stage may belong to another writer; only our unique stage is cleaned.

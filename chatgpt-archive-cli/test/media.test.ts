@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { extractMediaJobs, sanitizeMediaFilename } from "../../chatgpt-archive-core/src/index.ts";
 import { parseArgs } from "../src/args.ts";
-import { formatSummary, runDownload } from "../src/download.ts";
+import { runDownload } from "../src/download.ts";
 import { MEDIA_DIRECTORY, downloadMediaJobs } from "../src/media.ts";
 import { createNodeArchiveFs, type ArchiveFs } from "../src/storage.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, type FakeFs } from "./fakes.ts";
@@ -83,7 +83,7 @@ describe("media download in the archive CLI", () => {
       oversized: [],
     });
     expect(JSON.parse(fs.files.get(MANIFEST)!)).toMatchObject({ media: summary.media });
-    expect(formatSummary(summary)).toContain("file-vid-2 (expired link)");
+    expect(summary.message).toContain("file-vid-2 (expired link)");
     expect(reporter.reports.some((report) => report.phase === "media")).toBe(true);
   });
 

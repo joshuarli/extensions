@@ -7,6 +7,7 @@ import type {
   ArchiveManifest,
   ChatgptArchive,
   ChatRef,
+  MediaManifest,
   Session,
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
@@ -152,7 +153,16 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       filesByName.set(join(dir, "manifest.json"), manifest);
       onManifest();
       filesByName.set(join(dir, "state.json"), encodeArchiveState({ ...prior, scopes }));
-      return { total, archived: archivedCount, undecodable };
+      const { media, timeField, since, until } = details;
+      const timeframe = since === null && until === null
+        ? `${timeField}: any time`
+        : `${timeField}: ${since ?? "beginning"} .. ${until ?? "now"}`;
+      const summary = { ...details.counts, timeframe, media, stopped, undecodable, outputDir: dir };
+      const progress = `archived ${summary.written}, refreshed ${summary.refreshed}, skipped ${summary.skipped}, `
+        + `media ${media.downloaded}/${media.failed}/${media.skipped}, output ${dir}`
+        + (summary.undecodable > 0 ? `, ${summary.undecodable} undecodable record line(s) kept` : "")
+        + (summary.stopped ? ", stopped" : "");
+      return { total, archived: archivedCount, undecodable, timeframe, progress, message: formatSummary(summary) };
     },
     async mediaJobs(path, signal) {
       const jobs = new Map<string, MediaJob>();
@@ -381,4 +391,21 @@ export function knownAccountIds(fs: ArchiveFs & FakeFs, outRoot: string): string
     if (typeof accountId === "string" && accountId !== "") ids.add(accountId);
   }
   return [...ids];
+}
+
+function formatSummary(summary: {
+  written: number; refreshed: number; skipped: number; outputDir: string; timeframe: string;
+  stopped: boolean; undecodable: number; media: MediaManifest;
+}): string {
+  const { downloaded, failed, skipped, oversized, errors } = summary.media;
+  const shown = errors.slice(0, 2).map((failure) => `${failure.id} (${failure.error})`).join("; ");
+  const failures = errors.length === 0
+    ? ""
+    : ` Failed media: ${shown}${errors.length > 2 ? ` and ${errors.length - 2} more` : ""}. See manifest.json for all failures.`;
+  const capped = oversized.length === 0 ? "" : ` Oversized media: ${oversized.join(", ")}.`;
+  const stopped = summary.stopped ? " Stopped early; rerun to resume." : "";
+  const undecodable = summary.undecodable === 0 ? "" : ` ${summary.undecodable} undecodable record line(s) kept in records.jsonl.`;
+  return `Archived ${summary.written} conversation(s), refreshed ${summary.refreshed}, skipped ${summary.skipped} already saved. `
+    + `Media: ${downloaded} downloaded, ${failed} failed, ${skipped} skipped.${failures}${capped}`
+    + ` Timeframe: ${summary.timeframe}. Output: ${summary.outputDir}${undecodable}${stopped}`;
 }
