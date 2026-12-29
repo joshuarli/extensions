@@ -1,12 +1,13 @@
-##! Option parsing shared by Onefile, ChatGPT and X discovery.
+##! Option parsing shared by Onefile, ChatGPT and X.
 
 error Usage = Invalid
 
-type Parsed = {values: Map[Str], flags: List[Str], positional: List[Str]}
+type Parsed = {values: Map[Str], value_names: List[Str], flags: List[Str], positional: List[Str]}
 
 ## Parse the options accepted by a subcommand.
 export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: List[Str], max_positionals: Int = 1) -> Result[Parsed, Error] {
   var values: Map[Str] = {}
+  var value_names: List[Str] = []
   var flags: List[Str] = []
   var positional: List[Str] = []
   var index = 0
@@ -35,6 +36,7 @@ export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: Lis
         }
         if value == "" { return Err(Usage.Invalid(f"Missing value for --{name}")) }
         values[name] = value
+        value_names += [name]
       } else {
         return Err(Usage.Invalid(f"Unknown option: {arg}"))
       }
@@ -43,5 +45,5 @@ export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: Lis
       positional += [arg]
     }
   }
-  Parsed(values:, flags:, positional:)
+  Parsed(values:, value_names:, flags:, positional:)
 }

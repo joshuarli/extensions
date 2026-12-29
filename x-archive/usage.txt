@@ -21,34 +21,7 @@ Press Ctrl-C once to stop after the current page; saved data is kept and the
 next run resumes. Press it again to force exit.
 
 Options:
-  --export-only   skip collection; rebuild JSON and HTML from saved data. For
-                  profiles nothing is downloaded; self still fetches missing media
-  --collect-only  collect only; do not export
-  --single-file   also write DIR/<handle>/<handle>.html: the whole profile with its
-                  pictures in one file (videos link to X). With --export-only or
-                  --offline it holds only the pictures already on disk
-  --no-context    skip fetching the posts that archived replies answer (saves time on large backfills)
-  --history MONTHS
-                  also search X for profile posts its feeds left out, newest
-                  month first: all, YYYY-MM or YYYY-MM..YYYY-MM. Finished months
-                  are not searched again
-  --out DIR       downloads root (default: $DL_ROOT/x, or X_ARCHIVE_DOWNLOADS).
-                  Bookmarks, likes and social export under DIR/<your-handle>/;
-                  a profile exports to DIR/<handle> and is updated in place
-  --no-render     skip rendering archive.html
-  --offline       render from saved files only; --export-only is always offline
-  --max-media-size SIZE
-                  largest media file to save (default 16MB; 0 disables the limit).
-                  SIZE is bytes or a B/K/M/G suffix, e.g. 16MB or 500KB.
-                  Oversized media stays in the archive data but is not written
-                  to disk; if its size is unknown it is discarded once the
-                  partial download passes the limit.
-  --backend NAME  helium (default) or bctl — see "bctl" below
-  --session NAME  bctl session to launch or attach to (default: xarchive,
-                  or X_ARCHIVE_SESSION)
-  --cdp-url URL   attach to an existing CDP endpoint instead of launching
-                  helium (http://127.0.0.1:9222) or a bctl session
-                  (X_ARCHIVE_CDP_URL)
+{options}
   --help, -h      show this help
   --version, -v   print the version
 

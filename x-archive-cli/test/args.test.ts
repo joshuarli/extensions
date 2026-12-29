@@ -1,6 +1,12 @@
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MAX_MEDIA_BYTES, parseArgs, parseMaxMediaSize, USAGE } from "../src/args.ts";
+import { parseCliArgs, UsageError, type ArgSchema } from "../../lib/cli.ts";
+import { parseMediaSize } from "../../lib/media.ts";
+import { DEFAULT_MAX_MEDIA_BYTES, parseArgs, usage, type Command, type ParsedArgs } from "../src/args.ts";
 import { downloadsRoot } from "../src/state.ts";
+
+const USAGE = usage();
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -103,5 +109,127 @@ describe("x arguments", () => {
   it("exposes the usage text for the entry point", () => {
     expect(USAGE).toContain("x download self");
     expect(USAGE).toContain("x lists");
+  });
+});
+
+function parseMaxMediaSize(value: string): number {
+  const command = parseArgs(["download", "self", "--max-media-size=" + value]);
+  if (command.kind !== "download") throw new Error("Expected a download");
+  return command.args.options.maxMediaBytes;
+}
+
+function referenceSize(value: string): number {
+  try {
+    return parseMediaSize(value);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`${detail}\n\n${USAGE}`);
+  }
+}
+
+const schema: ArgSchema = {
+  values: ["out", "backend", "session", "cdp-url", "max-media-size", "history"],
+  flags: ["export-only", "collect-only", "no-render", "no-context", "offline", "single-file"],
+  maxPositionals: Number.POSITIVE_INFINITY,
+};
+
+function reference(argv: readonly string[]): Command {
+  const [command, ...rest] = argv;
+  if (!command || command === "--help" || command === "-h") return { kind: "help" };
+  if (command === "--version" || command === "-v") return { kind: "version" };
+  if (command !== "download" && command !== "lists") throw new UsageError(`Unknown command "${command}".\n\n${USAGE}`);
+  if (rest.includes("--help") || rest.includes("-h")) return { kind: "help" };
+  const parsed = parseCliArgs(rest, command === "lists" ? { values: ["out", "backend", "session", "cdp-url"], flags: [], maxPositionals: 0 } : schema);
+  if (command === "lists") {
+    return { kind: "lists", args: {
+      command,
+      targets: [],
+      profileOptions: [],
+      options: {
+        action: "download",
+        outRoot: parsed.values.get("out") ?? downloadsRoot(),
+        render: false,
+        maxMediaBytes: DEFAULT_MAX_MEDIA_BYTES,
+        backend: parsed.values.get("backend"),
+        session: parsed.values.get("session"),
+        cdpUrl: parsed.values.get("cdp-url"),
+      },
+    } };
+  }
+  const targets = parsed.positional;
+  if (targets.length === 0) throw new UsageError(`download needs at least one target: self, @handle, or a profile URL.\n\n${USAGE}`);
+  if (parsed.flags.has("export-only") && parsed.flags.has("collect-only")) {
+    throw new UsageError(`--export-only and --collect-only are mutually exclusive.\n\n${USAGE}`);
+  }
+  if (parsed.flags.has("single-file") && (targets.includes("self") || parsed.flags.has("collect-only"))) {
+    throw new UsageError(`--single-file works only when exporting profiles, not with self or --collect-only.\n\n${USAGE}`);
+  }
+  if (parsed.values.has("history") && targets.includes("self")) {
+    throw new UsageError(`--history works only with profiles, not with self.\n\n${USAGE}`);
+  }
+  const action: ParsedArgs["options"]["action"] = parsed.flags.has("export-only") ? "export"
+    : parsed.flags.has("collect-only") ? "collect"
+    : "download";
+  return { kind: "download", args: {
+    command,
+    targets,
+    profileOptions: [
+      ...[...parsed.flags].map((name) => `--${name}`),
+      ...[...parsed.values].map(([name, value]) => `--${name}=${value}`),
+    ],
+    options: {
+      action,
+      outRoot: parsed.values.get("out") ?? downloadsRoot(),
+      render: !parsed.flags.has("no-render"),
+      maxMediaBytes: parsed.values.has("max-media-size")
+        ? referenceSize(parsed.values.get("max-media-size")!)
+        : DEFAULT_MAX_MEDIA_BYTES,
+      backend: parsed.values.get("backend"),
+      session: parsed.values.get("session"),
+      cdpUrl: parsed.values.get("cdp-url"),
+    },
+  } };
+}
+
+function outcome(parse: typeof reference, argv: string[]) {
+  try {
+    return { command: parse(argv) };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return { error: error.message };
+  }
+}
+
+describe("native X command parity", () => {
+  it("keeps the original targets, forwarded options, defaults and diagnostics", () => {
+    const cases = [
+      ["--version"], ["lists", "--help"], ["oops", "--help"], ["lists", "--out=x=y", "--backend=helium"],
+      ["lists", "--no-render"], ["lists", "--", "first", "second"], ["download", "--no-render"],
+      ["download", "--session=s", "alice", "--no-render", "--out=日本語", "self", "--no-context", "--backend=bctl", "--", "-literal"],
+      ["download", "self", "--out", "--no-render"], ["download", "self", "--offline=1"],
+      ["download", "self", "--export-only", "--collect-only", "--single-file"],
+      ["download", "self", "--history=all"], ["download", "self", "--no-render", "--no-render"],
+      ["download", "self", "--session=s", "--session=t"],
+      ["download", "alice", "--history=all", "--single-file", "--offline", "--max-media-size=0"],
+      ...["2GB", "1kb", "16MB", "9007199254740991", "8388608GB", "1.1"].map(n => ["download", "self", "--max-media-size=" + n]),
+    ];
+    for (const argv of cases) expect(outcome(parseArgs, argv), argv.join(" ")).toEqual(outcome(reference, argv));
+  });
+
+  it("reports invalid combinations before launching the host", () => {
+    for (const argv of [["lists", "--no-render"], ["download", "self", "--single-file"], ["download", "self", "--max-media-size=2.5MB"]]) {
+      const result = spawnSync(join(import.meta.dirname, "../../dl"), ["x", ...argv], { encoding: "utf8", timeout: 10000 });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(outcome(reference, argv).error + "\n");
+    }
+  });
+
+  it("declares every long and short option once", () => {
+    const options = USAGE.split("Options:\n")[1]!.split("\n\n")[0]!;
+    const names = [...options.matchAll(/^  (--[a-z-]+)(?:, (-[a-z]))?/gmu)].flatMap(match => match.slice(1).filter(Boolean));
+    expect(names).toContain("-h");
+    expect(new Set(names).size).toBe(names.length);
   });
 });

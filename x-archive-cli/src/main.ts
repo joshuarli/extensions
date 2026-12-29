@@ -1,5 +1,5 @@
 import { createInterruptController, dieBySignal, UsageError, type InterruptController } from "../../lib/cli.ts";
-import { parseArgs, USAGE, type ParsedArgs } from "./args.ts";
+import { decodeCommand, parseArgs, usage, type Command, type ParsedArgs } from "./args.ts";
 import { resolveBackend } from "./backend.ts";
 import { readBrowserSession } from "./deps.ts";
 import { exitAs } from "../../lib/xsh-tool.ts";
@@ -97,9 +97,13 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     throw error;
   }
+  return run(command);
+}
+
+async function run(command: Command): Promise<number> {
   switch (command.kind) {
     case "help":
-      process.stdout.write(USAGE);
+      process.stdout.write(usage());
       return 0;
     case "version":
       process.stdout.write("x-archive-cli 0.1.0\n");
@@ -111,4 +115,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     case "download":
       return download(command.args);
   }
+}
+
+if (import.meta.main) {
+  const options = process.argv[2];
+  if (!options) throw new Error("Expected parsed X archive options.");
+  process.exitCode = await run(decodeCommand(options));
 }
