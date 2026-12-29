@@ -211,6 +211,7 @@
   "hackernews-archive-core/src/thread.ts": "browser: imported by hackernews-archive-core/src/client.ts",
   "hackernews-archive-core/test/client.test.ts": "test: hackernews-archive-core fixtures and compatibility checks against JS behavior",
   "hackernews-archive-core/test/thread.test.ts": "test: hackernews-archive-core fixtures and compatibility checks against JS behavior",
+  "hn/fixtures/reference.mjs": "test: compare native HN archives with the browser core",
   "letterboxd/ops/crawl-watchdog.sh": "pending: supervised crawl operations",
   "letterboxd/ops/drive-snapshot.sh": "pending: supervised crawl operations",
   "letterboxd/ops/supervised-crawl.sh": "pending: supervised crawl operations",

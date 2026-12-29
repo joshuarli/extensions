@@ -1,7 +1,7 @@
 ##! Validate and traverse the public Hacker News item graph.
 
 ## A public API item used by the traversal.
-export type Item = {id: Int, kind: Kind?, parent: Int?, poll: Int?, kids: List[Int], parts: List[Int], deleted: Bool, dead: Bool}
+export type Item = {id: Int, kind: Kind?, parent: Int?, poll: Int?, kids: List[Int], parts: List[Int], deleted: Bool, dead: Bool, fields: Map[Any]}
 ## The public item categories.
 export enum Kind: Str { Story = "story", Job = "job", Poll = "poll", Comment = "comment", PollOption = "pollopt" }
 ## A thread in breadth-first API order.
@@ -16,15 +16,18 @@ type Pending = {seen: Map[Bool], queue: List[Edge]}
 pure tombstone(item: Item) -> Bool { item.deleted or item.dead }
 pure valid_id(id: Int) -> Bool { id > 0 and id <= 9007199254740991 }
 
-proc get(id: Int, prior: Map[Item], load: proc(id: Int) -> Result[Item, Error]) -> Result[Loaded, Error] {
-  if !valid_id(id) { return Err(GraphError.Invalid(f"Invalid HN item ID: {id}.")) }
+proc get(id: Int, prior: Map[Item], deadline: Int, load: proc(ids: List[Int], deadline: Int) -> Result[List[Item], Error]) -> Result[Loaded, Error] {
+  return Err(GraphError.Invalid(f"Invalid HN item ID: {id}.")) unless valid_id(id)
   let key = f"{id}"
-  if key in prior { return Loaded(item: prior[key], cache: prior) }
-  let item = load(id)?
+  return Loaded(item: prior[key], cache: prior) when key in prior
+  let batch = load([id], deadline)?
+  return Err(GraphError.Invalid("Incomplete HN response.")) when batch.len() != 1
+  let item = batch[0]
+
   if item.id != id { return Err(GraphError.Invalid(f"HN returned the wrong item for {id}.")) }
   var cache = prior
   cache[key] = item
-  Loaded(item: item, cache: cache)
+  Loaded(item:, cache:)
 }
 
 proc enqueue(item: Item, kind: Kind?, pending: Pending) -> Result[Pending, Error] {
@@ -44,13 +47,14 @@ proc enqueue(item: Item, kind: Kind?, pending: Pending) -> Result[Pending, Error
     seen[f"{child}"] = true
     queue += [Edge(id: child, parent: item.id, kind: .Comment)]
   }
-  Pending(seen: seen, queue: queue)
+  Pending(seen:, queue:)
 }
 
 ## Resolve the requested item and validate every edge before returning a thread.
-export proc collect(requested_id: Int, load: proc(id: Int) -> Result[Item, Error]) -> Result[Thread, Error] {
+export proc collect(requested_id: Int, load: proc(ids: List[Int], deadline: Int) -> Result[List[Item], Error]) -> Result[Thread, Error] {
+  let deadline = time.monotonic()? + 120000000000
   var cache: Map[Item] = {}
-  let first = get(requested_id, cache, load)?
+  let first = get(requested_id, cache, deadline, load)?
   cache = first.cache
   var root = first.item
   var ancestors: Map[Bool] = { [f"{root.id}"]: true }
@@ -59,7 +63,7 @@ export proc collect(requested_id: Int, load: proc(id: Int) -> Result[Item, Error
     if parent == null { return Err(GraphError.Invalid(f"Cannot resolve the thread containing {requested_id}.")) }
     let parent_id = parent?
     if f"{parent_id}" in ancestors or ancestors.len() >= 10000 { return Err(GraphError.Invalid(f"Cannot resolve the thread containing {requested_id}.")) }
-    let loaded = get(parent_id, cache, load)?
+    let loaded = get(parent_id, cache, deadline, load)?
     cache = loaded.cache
     root = loaded.item
     ancestors[f"{root.id}"] = true
@@ -67,21 +71,30 @@ export proc collect(requested_id: Int, load: proc(id: Int) -> Result[Item, Error
   if root.kind != .Story and root.kind != .Job and root.kind != .Poll { return Err(GraphError.Invalid(f"Item {root.id} is not an HN submission.")) }
   var items = [root]
   let seen: Map[Bool] = { [f"{root.id}"]: true }
-  var pending = enqueue(root, root.kind, Pending(seen: seen, queue: []))?
+  var pending = enqueue(root, root.kind, Pending(seen:, queue: []))?
   var offset = 0
   while offset < pending.queue.len() {
-    let edge = pending.queue[offset]
-    let loaded = get(edge.id, cache, load)?
-    cache = loaded.cache
-    let item = loaded.item
-    let parent = if edge.kind == .Comment { item.parent } else { item.poll }
-    if (item.kind != edge.kind and !(tombstone(item) and item.kind == null)) or (parent != edge.parent and !(tombstone(item) and parent == null)) {
-      return Err(GraphError.Invalid(f"HN item {item.id} does not belong to {edge.parent}."))
+    let end = if offset + 8 < pending.queue.len() { offset + 8 } else { pending.queue.len() }
+    let batch = pending.queue[offset..end]
+    let ids = [edge.id for edge in batch if f"{edge.id}" not in cache]
+    if !ids.is_empty() {
+      let loaded = load(ids, deadline)?
+      return Err(GraphError.Invalid("Incomplete HN response.")) when loaded.len() != ids.len()
+      for item in loaded { cache[f"{item.id}"] = item }
     }
-    items += [item]
-    pending = enqueue(item, edge.kind, pending)?
-    offset += 1
+    for edge in batch {
+      if f"{edge.id}" not in cache { return Err(GraphError.Invalid(f"HN returned the wrong item for {edge.id}.")) }
+      let item = cache[f"{edge.id}"]
+      let parent = if edge.kind == .Comment { item.parent } else { item.poll }
+      if (item.kind != edge.kind and !(tombstone(item) and item.kind == null)) or (parent != edge.parent and !(tombstone(item) and parent == null)) {
+        return Err(GraphError.Invalid(f"HN item {item.id} does not belong to {edge.parent}."))
+      }
+      items += [item]
+      pending = enqueue(item, edge.kind, pending)?
+    }
+    offset = end
+
   }
   if f"{requested_id}" not in pending.seen { return Err(GraphError.Invalid(f"Requested item {requested_id} is no longer in the thread.")) }
-  Thread(requested_id: requested_id, root_id: root.id, items: items)
+  Thread(requested_id:, root_id: root.id, items:)
 }

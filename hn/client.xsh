@@ -4,87 +4,148 @@ use thread
 
 ## Invalid or unavailable public API item.
 export error DecodeError = Invalid
-## Validated graph fields and display fields from one public item.
-export type Item = {graph: thread.Item, by: Str?, time: Int?, title: Str?, text: Str?, url: Str?, score: Int?, descendants: Int?}
 
 pure integer(value: Any) -> Int? {
   if let Ok(n) = value.require(Int) {
-    if n < -9007199254740991 or n > 9007199254740991 { return null }
+    return null when n < -9007199254740991 or n > 9007199254740991
     return n
   }
   if let Ok(n) = value.require(Float) {
-    if n < -9007199254740991.0 or n > 9007199254740991.0 { return null }
+    return null when n < -9007199254740991.0 or n > 9007199254740991.0
     let whole = n.floor() ?? 0
-    if whole.float() == n { return whole }
+    return whole when whole.float() == n
   }
   null
 }
 
-pure id(value: Any) -> Int? {
+pure item_id(value: Any) -> Int? {
   let number = integer(value)
-  if number == null { return null }
+  return null when number == null
   let n = number?
-  if n <= 0 or n > 9007199254740991 { return null }
+  return null when n <= 0 or n > 9007199254740991
   n
 }
 
 pure ids(value: Any) -> List[Int]? {
   let values = value.require(List[Any]) ?? null
-  if values == null { return null }
-  var result: List[Int] = []
-  for value in values? {
-    let found = id(value)
-    if found == null { return null }
-    result += [found?]
+  return null when values == null
+  let result: List[Int] = collect {
+    for entry in values? {
+      let found = item_id(entry)
+      return null when found == null
+      yield found?
+    }
   }
   result
 }
 
 pure malformed(id: Int) -> Error { DecodeError.Invalid(f"Malformed response for HN item {id}.") }
-pure text(fields: Map[Any], key: Str) -> Str? { (fields.get(key) ?? null).require(Str) ?? null }
 
 ## Validate one API response and return its graph fields.
-export pure decode(value: Any, expected: Int) -> Result[Item, Error] {
-  if value == null { return Err(DecodeError.Invalid(f"HN item {expected} is unavailable.")) }
-  let fields = match value.require(Map[Any]) {
-    Ok(found) => found
-    Err(_) => { return Err(malformed(expected)) }
+export pure decode(value: Any, expected: Int) -> Result[thread.Item, Error] {
+  guard value != null else { return Err(DecodeError.Invalid(f"HN item {expected} is unavailable.")) }
+  let fields = if let Ok(found) = value.require(Map[Any]) {
+    found
+  } else {
+    return Err(malformed(expected))
   }
-  if id(fields.get("id") ?? null) != expected { return Err(malformed(expected)) }
+  return Err(malformed(expected)) when item_id(fields.get("id") ?? null) != expected
   var kind: thread.Kind? = null
   if "type" in fields {
-    kind = match fields["type"].require(thread.Kind) {
-      Ok(found) => found
-      Err(_) => { return Err(malformed(expected)) }
+    kind = if let Ok(found) = fields["type"].require(thread.Kind) {
+      found
+    } else {
+      return Err(malformed(expected))
     }
   }
   var deleted = false
   var dead = false
-  if "deleted" in fields { deleted = fields["deleted"].require(Bool) ?? { |error| return Err(malformed(expected)) } }
-  if "dead" in fields { dead = fields["dead"].require(Bool) ?? { |error| return Err(malformed(expected)) } }
-  if kind == null and !deleted and !dead { return Err(malformed(expected)) }
+  if "deleted" in fields { deleted = fields["deleted"].require(Bool) ?? { |_| return Err(malformed(expected)) } }
+  if "dead" in fields { dead = fields["dead"].require(Bool) ?? { |_| return Err(malformed(expected)) } }
+  return Err(malformed(expected)) when kind == null and ! deleted and ! dead
   for key in ["by", "title", "text", "url"] {
     if key in fields and fields[key].require(Str) is Err(_) { return Err(malformed(expected)) }
   }
   for key in ["time", "score", "descendants"] {
-    if key in fields and integer(fields[key]) == null { return Err(malformed(expected)) }
+    return Err(malformed(expected)) when key in fields and integer(fields[key]) == null
   }
-  var parent: Int? = null
-  var poll: Int? = null
-  if "parent" in fields { parent = id(fields["parent"]); if parent == null { return Err(malformed(expected)) } }
-  if "poll" in fields { poll = id(fields["poll"]); if poll == null { return Err(malformed(expected)) } }
-  var kids: List[Int] = []
-  var parts: List[Int] = []
+  var parent = null
+  var poll = null
+  if "parent" in fields { parent = item_id(fields["parent"]); return Err(malformed(expected)) when parent == null }
+  if "poll" in fields { poll = item_id(fields["poll"]); return Err(malformed(expected)) when poll == null }
+  var kids = []
+  var parts = []
   if "kids" in fields {
     let found = ids(fields["kids"])
-    if found == null { return Err(malformed(expected)) }
+    return Err(malformed(expected)) when found == null
     kids = found?
   }
   if "parts" in fields {
     let found = ids(fields["parts"])
-    if found == null { return Err(malformed(expected)) }
+    return Err(malformed(expected)) when found == null
     parts = found?
   }
-  let graph = thread.Item(id: expected, kind: kind, parent: parent, poll: poll, kids: kids, parts: parts, deleted: deleted, dead: dead)
-  Item(graph: graph, by: text(fields, "by"), time: integer(fields.get("time") ?? null), title: text(fields, "title"), text: text(fields, "text"), url: text(fields, "url"), score: integer(fields.get("score") ?? null), descendants: integer(fields.get("descendants") ?? null))
+  var record: Map[Any] = {id: expected}
+  for key in ["type", "by", "title", "text", "url", "deleted", "dead"] {
+    if key in fields { record[key] = fields[key] }
+  }
+  for key in ["time", "score", "descendants", "parent", "poll"] {
+    if key in fields { record[key] = integer(fields[key]) }
+  }
+  if "kids" in fields { record["kids"] = kids }
+  if "parts" in fields { record["parts"] = parts }
+  thread.Item(id: expected, kind:, parent:, poll:, kids:, parts:, deleted:, dead:, fields: record)
+}
+
+proc remaining(deadline: Int) -> Result[Int, Error] {
+  let left = (deadline - time.monotonic()?) / 1000000
+  if left <= 0 { fail "HN archive deadline exceeded." }
+  if left > 15000 { 15000 } else { left }
+}
+
+## Fetch a ranked batch, retrying only transient failures within the thread deadline.
+export proc fetch(ids: List[Int], deadline: Int) -> Result[List[thread.Item], Error] {
+  var pending = ids
+  var items: Map[thread.Item] = {}
+  for attempt in [0, 1] {
+    if attempt == 1 {
+      guard remaining(deadline)? > 500 else { fail "HN archive deadline exceeded." }
+      time.sleep(500ms)
+    }
+    let timeout = time.millis(remaining(deadline)?)
+    let requests = [{method: "GET", url: f"https://hacker-news.firebaseio.com/v0/item/{id}.json", timeout: timeout, redirects: 0, fail_status: false} for id in pending]
+    let results = net.request_many({requests: requests, concurrency: 8, pool: "hn"})?
+    let again: List[Int] = collect {
+      for i in range(pending.len()) {
+        let id = pending[i]
+        let result = results[i]
+        if let Err(error) = result {
+          if attempt == 0 {
+            yield id
+            continue
+          }
+
+          fail f"HN item {id} request failed: {error.message}"
+        }
+
+        let response = result?
+        let status = response.status
+        if attempt == 0 and (status == 429 or status >= 500) {
+          yield id
+          continue
+        }
+
+        if status < 200 or status >= 300 { fail f"HN item {id}: HTTP {status}." }
+        if response.truncated { fail f"HN item {id}: truncated response." }
+        let value = json.decode(response.body.decode_lossy()) ?? { |error|
+          fail f"HN item {id}: could not read JSON: {error.message}"
+        }
+        items[f"{id}"] = decode(value, id)?
+      }
+    }
+    let _ = remaining(deadline)?
+    break when again.is_empty()
+    pending = again
+  }
+  [items[f"{id}"] for id in ids]
 }
