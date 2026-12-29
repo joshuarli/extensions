@@ -136,51 +136,58 @@ in-memory compression. The next pin adds URL parsing.
 | Letterboxd, Instagram, Oedo, X profile | Native | First live run of the first three is the owner's |
 | HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) merged at `511c8aadd` | Pinned. Instagram and X profile use its escaping |
 | URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pin a descendant release |
-| ChatGPT archive | Partial: state, records, browser client (`port/native-chatgpt`) | Arguments, archive loop, media, command |
-| X bookmarks, likes, lists | Partial: decoding, stored snapshots (`port/native-x-archive`) | Arguments, browser flow, export, command |
-| X discovery | Partial report, topic classifier and printable ASCII comparison (`port/native-x-discovery`) | Store, browser operations, command |
-| Onefile | Explode and repack with raw DEFLATE and the generated loader (`port/native-onefile`) | Save and command integration |
-| Hacker News | Native on `port/native-public` with ranked HTTP batches, safe HTML, JSON and exclusive publication | Verify with released products and merge |
-| YouTube | Native on `port/native-public` with public HTTP and all three output formats | Verify with released products and merge |
-| Apple Notes | Native on `port/native-public` with HTML conversion, WebP and Tansu resume | Verify the released runtime with fixtures. Live Notes access remains untested |
-| Benchmarks, extension install, icons | TypeScript or JavaScript | Port; keep only Vite and Playwright adapters |
-| Browser track | Not started | Capability inventory, then the suite popup |
+| Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
+| ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. Native state, record and append tests run with the released tools | Download selection, paging, legacy import, checkpoints and media |
+| X bookmarks, likes, lists | Partial decoding and stored snapshots on `port/native-x-archive` | Paging, merge, media, export and launcher |
+| X discovery | `bootstrap`, `derive`, `track` and `report` on `port/native-public` support existing ledgers and compressed pages | Collect, enrich, follow and observe still use TypeScript |
+| Onefile | Native save, explode and repack on `port/native-public` | Verify the released runtime and both archive layouts |
+| Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication on `port/native-public` | Verify the released runtime |
+| YouTube | Native public HTTP and all three output formats on `port/native-public` | Verify the released runtime with fixtures |
+| Apple Notes | Native HTML conversion, WebP and Tansu resume on `port/native-public` | Verify the released runtime with fixtures. Live Notes access remains untested |
+| Browser track | Capability inventory below and installed-suite baseline | Popup once XWeb has a browser compiler |
 
-A partial port is not reachable from `dl`. `dl` starts the TypeScript command until the
-native one passes the same recorded inputs.
+The launcher dispatches each qualified subcommand independently. The main branch
+has 101 pending host exceptions and the integration branch has 80.
 
 ### Resume here
 
-1. **Pin URL support on [`port/native-public`](https://github.com/joshuarli/extensions/tree/port/native-public).**
-   This branch combines `port/native-hn`, `port/native-youtube` and `port/native-apple-notes`
-   and routes all three through `dl`. The three commands passed local fixture tests
-   with a source build of XSH. The runtime pinned on main lacks `net.parse_url`.
-   Before merging the commands, use a published XSH descendant
-   of `e1017cb0fb0a5de22b277884d3f37835256b8e20`. The release for that merge was
-   superseded by [the next packaging run](https://github.com/laputa-systems/xsh/actions/runs/52428674466).
-   With the integration branch up to date with main, run these commands from the root.
+1. **Work before release** on [`port/native-public`](https://github.com/joshuarli/extensions/tree/port/native-public).
+   Build XSH and xsht from the same source at or after `e1017cb0f`. Set `DL_XSH`
+   and `XSHT` to those absolute executable paths and clear `XSH_MODULE_PATH`.
+   Run the following from the Extensions root with dependencies installed.
+   The normal Buildlib native task always selects the published products.
 
    ```sh
-   unset DL_XSH
-   xsh/run scripts/pin-xsh.xsh dab860e792f35a7572ea62bf17bb08c4e81aa46e
+   export DL_XSH XSHT XSH_MODULE_PATH=""
    xsh/run scripts/boundary.xsh
-   bootstrap/buildlib-tasks scripts/tasks.xsh run native
+   git ls-files '*/xsht-config.ini' | while IFS= read -r config; do
+     (cd "${config%/*}" && "$XSHT" test .) || exit 1
+   done
    bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
    ```
 
-   If that release is superseded too, check ancestry in XSH with
-   `git merge-base --is-ancestor e1017cb0f RELEASE_SHA`. The pin script checks all six
-   assets before updating the two products and Buildlib's runtime rows. The Buildlib
-   module archive stays pinned. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include
-   Chromium in native tests. Run on macOS with `cwebp` for the Notes picture tests.
-   Keep origin and credential policy in each caller. XSH's URL conformance gaps and
-   local gate limits are recorded in [#1795](https://github.com/laputa-systems/xsh/pull/1795).
-2. **Continue the independent commands.** ChatGPT, X bookmarks, X discovery and
-   Onefile can progress with the published HTML library. See the port requirements
-   below. Keep using the pinned checker for replay tests.
-3. **Finish the remaining host scripts and browser work.** Review shared TypeScript
-   cores module by module. The public command integration reduces the number of
-   `pending` entries in `host-policy.json` from 110 to 98. The target is zero.
+   Set `SHADOWDRIVER_CHROMIUM_BINARY` to include Chromium. Test Notes on macOS
+   with `cwebp`. See the requirements below for the remaining ChatGPT and X paths.
+2. **Publish the commands** after an XSH release includes URL parsing.
+   [The first follow-up build](https://github.com/laputa-systems/xsh/actions/runs/52428674466)
+   failed an arm64 Linux lslocks test. Use a published descendant, since queued
+   builds can be superseded. Set `RELEASE_SHA` to the full hash from the release
+   tag and `XSH_REPO` to an up-to-date XSH checkout. On the integration branch
+   merged with main, run the following checks before opening the command PR.
+
+   ```sh
+   unset DL_XSH XSHT
+   git -C "$XSH_REPO" merge-base --is-ancestor e1017cb0fb0a5de22b277884d3f37835256b8e20 "$RELEASE_SHA" &&
+     xsh/run scripts/pin-xsh.xsh "$RELEASE_SHA" &&
+     xsh/run scripts/boundary.xsh &&
+     bootstrap/buildlib-tasks scripts/tasks.xsh run native &&
+     bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
+   ```
+
+   The pin script checks all six release assets before updating the two products
+   and Buildlib's runtime rows. The module archive stays pinned. Keep origin and
+   credential policy in each caller. See [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795)
+   for URL conformance gaps and local gate limits.
 
 ### Port requirements
 
@@ -202,15 +209,15 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
   Use `collation.compare` for printable ASCII ties. Its tests compare all 9,025 pairs
   with English `localeCompare` and cover mixed-case prefixes. General Unicode collation
   remains open in [XSH #1791](https://github.com/laputa-systems/xsh/issues/1791).
-- **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): implement
-  `save` with the embedded capture script from `lib/generated`. The ZIP writer uses in-memory raw DEFLATE.
-  Each reader must open the other's archives.
+- **Onefile** uses the embedded capture script, a Shadowdriver tab and in-memory
+  raw DEFLATE. Each reader must open the other's archives. The native README
+  covers navigation and resource restrictions.
 - **Apple Notes** uses the HTML library for conversion. Compare against the TypeScript
   converter in `apple-notes-cli/reference/` on the integration branch. Use the simulated
   Notes and Tansu services in `apple-notes/tests/` for import and resume checks.
-- **Scripts:** keep command names, flags and output. `scripts/bench.test.ts` is the reference
-  for benchmark selection and budgets. Use Shadowdriver to install the extension if it can
-  load an unpacked one.
+- **Scripts** keep the Buildlib task names. `scripts/bench.test.ts` verifies workload
+  selection, interruption, paired budgets and the 500-record export. Installation
+  retains the Playwright adapter for Chromium's unpacked-extension API.
 
 Test with the pinned `xsht` from `bootstrap/xsht-runtime.lock`, not the one on `PATH`. In a
 test, `use NAME` finds `tests/NAME.xsh` before the source module, so give them different names.
@@ -229,10 +236,24 @@ conversation has not started. The owner asked on #1789 whether the library belon
 
 ### Browser track
 
-Extensions is an XWeb consumer beside Stats. It owns its own adoption, not XWeb or the
-browser compiler. It keeps one Manifest V3 suite, its permissions, content security policy
-and existing browser tests. The order is the suite popup, content scripts, background
-workers, then the ChatGPT dashboard. CLI ports do not wait for it.
+[XWeb at 8f64f3b](https://github.com/laputa-systems/xweb/tree/8f64f3bda20f65de62585fc297d265d1a20616fe)
+renders Stats with a handwritten JavaScript adapter. It has no compiler for
+browser modules yet. Keep the existing DOM, TypeScript and CSS until it can
+produce CSP-compatible bundles for the suite. Keep one Manifest V3 extension,
+its seven feature fragments, permissions and Chrome 120 minimum.
+
+| Order | Capabilities the replacement needs | Acceptance |
+| --- | --- | --- |
+| Popup | Query the active tab, classify URLs, show feature controls, send typed messages, poll progress, stop an archive, open options and copy text | Preserve no-tab and disabled states. Compare profile completion and stop, transcript copy and unavailable pages |
+| Injected scripts | Emit classic scripts, walk the page DOM, access frames, restore event handlers and selection, collect resources | Capture fixtures, right-click restoration and reopening saved pages |
+| Worker | Emit ES modules, register Chrome listeners synchronously in the suite alone, decode messages, preserve storage and permissions across suspension | Suite message contracts, worker restart, installed profile and thread tests |
+| Dashboard | Handle large lists, focus, clipboard, durable queues and interrupted operations | ChatGPT browser suite with routed fixtures |
+
+For the first popup comparison, build with `pnpm run dist`, then run
+`pnpm run test:browser extension-runtime.spec.ts installed-x-profile.spec.ts`
+and `pnpm run test:browser:chatgpt -g 'the popup copies'`. These tests use fresh
+profiles and local fixtures. They exercise the current implementation and can
+be reused for the compiled candidate.
 
 ### Rules
 
