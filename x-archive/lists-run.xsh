@@ -10,18 +10,6 @@ use summary
 
 type Options = {kind: Str, batches: List[Any], profileOptions: List[Str], action: Str, render: Bool, maxMediaBytes: Int, out: Str?, backend: Str?, session: Str?, cdpUrl: Str?}
 
-proc downloads_root(out: Str?) -> Result[Path, Error] {
-  if let value = out {
-    if value != "" { return fp"{value}" }
-  }
-  let configured = e"X_ARCHIVE_DOWNLOADS" ?? ""
-  if configured != "" { return fp"{configured}" }
-  let dl = e"DL_ROOT" ?? ""
-  if dl != "" { return fp"{dl}/x" }
-  let home = e"HOME" ?? ""
-  fp"{home}/.local/share/dl/x"
-}
-
 let signals = interruption.open()?
 defer interruption.finish(signals)
 on SIGINT [fs, process, error] { interruption.stop(signals, "INT") }
@@ -45,7 +33,7 @@ let tab_result: Result[browser.Tab, Error] = match backend.driver() {
 match tab_result {
   Ok(tab) => {
     let log = status.open()?
-    match social.download(root, tab, downloads_root(options.out)?, null, log, progress.create(), true) {
+    match social.download(root, tab, backend.downloads_root(options.out)?, null, log, progress.create(), true) {
       Ok(found) => {
         let _ = browser.close(tab)
         let file = e"X_ARCHIVE_SUMMARY_FILE" ?? ""

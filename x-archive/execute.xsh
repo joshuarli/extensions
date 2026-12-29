@@ -61,7 +61,7 @@ proc run_lists(root: Path, options: Options) -> Result[Int, Error] {
 
 proc run_self(root: Path, label: Str, options: Options) -> Result[Outcome, Error] {
   eprint $label
-  let words = override("DL_X_SELF_CMD") ?? [root.display() + "/xsh/run", (root / "x-archive/self-host.xsh").display()]
+  let words = override("DL_X_SELF_CMD") ?? [root.display() + "/xsh/run", (root / "x-archive/self.xsh").display()]
   let path = root / ".work/tmp" / f"x-self-summary-{process.current_pid()?}.json"
   path.parent().mkdir(parents: true)?
   let child = Options(kind: "self", batches: options.batches, profileOptions: options.profileOptions, action: options.action, render: options.render, maxMediaBytes: options.maxMediaBytes, out: options.out, backend: options.backend, session: options.session, cdpUrl: options.cdpUrl)

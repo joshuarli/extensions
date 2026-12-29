@@ -248,16 +248,28 @@ export proc graphql(tab: Tab, operation: Str, variables: Map[Any]) -> Result[Rep
   Err(failure("Request retries exhausted."))
 }
 
-## Whether the open page has asked X for this operation.
-export proc has_capture(tab: Tab, operation: Str) -> Result[Bool, Error] {
+## The query id the open page used for this operation, if it asked.
+export proc capture_query_id(tab: Tab, operation: Str) -> Result[Str?, Error] {
   match call(tab, {op: "response", path: "/" + operation, headers: LIMITS}, 3000) {
-    Ok(_) => true
+    Ok(found) => {
+      let captured = found.require(Captured)?
+      let matched = rx"^https://x\.com/i/api/graphql/([^/]+)/".captures(captured.url)
+      if matched.len() > 1 { matched[1] } else { null }
+    }
     Err(e) => {
       match e {
-        Failure.Silent => false
+        Failure.Silent => null
         other => Err(other)
       }
     }
+  }
+}
+
+## Whether the open page has asked X for this operation.
+export proc has_capture(tab: Tab, operation: Str) -> Result[Bool, Error] {
+  match capture_query_id(tab, operation)? {
+    null => false
+    else => true
   }
 }
 

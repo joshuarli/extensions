@@ -298,3 +298,13 @@ export proc count_posts(root: Path, dir: Path, kind: Str) -> Result[Int, Error] 
   if text.trim() == "" { return 0 }
   text.trim().lines().len()
 }
+
+## The persisted bookmark scan state, if any.
+export proc bookmarks_state(root: Path, dir: Path) -> Result[ScanState?, Error] {
+  load_bookmarks(root, dir)
+}
+
+## The persisted like scan state, if any.
+export proc likes_state(root: Path, dir: Path) -> Result[LikesScanState?, Error] {
+  load_likes(root, dir)
+}
