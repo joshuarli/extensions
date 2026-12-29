@@ -84,31 +84,40 @@ export proc jobs(path: Path) -> Result[List[Job], Error] {
   [item.job for item in ordered |> sort-by .key]
 }
 
+## The host truncates this preview in UTF-16 code units.
+export error Attachment = Response
+
 ## Result of a single local publication.
-export enum Outcome { Saved, Existing, Oversized }
+export enum Outcome: Str { Saved = "saved", Existing = "existing", Oversized = "oversized" }
 
 ## Treat zero as unlimited and never overwrite an existing attachment.
-export proc publish(dir: Path, job: Job, data: Bytes, limit: Int) -> Result[Outcome, Error] {
-  guard rx"^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$".matches(job.filename) else { fail "Invalid attachment name" }
-  let target = dir / job.filename
+export proc publish(dir: Path, name: Str, data: Bytes, limit: Int, length: Int? = null) -> Result[Outcome, Error] {
+  guard rx"^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$".matches(name) else { fail "Invalid attachment name" }
+  let target = dir / name
   if target.exists(follow_symlinks: false)? { return Existing }
-  if data.len() == 0 { fail "Empty media response" }
-  let preview = json.decode(data[..2048].decode_lossy()) ?? null
+  let size = length ?? data.len()
+  let oversized = limit > 0 and size > limit
+  let expected = if oversized and size > 2048 { 2048 } else { size }
+  if data.len() != size and data.len() != expected { fail "Incomplete attachment body" }
+  if data.len() == 0 { fail "empty media response" }
+  let raw = data[..2048].decode_lossy()
+  let text = if raw.starts_with("\u{feff}") { raw[1..] } else { raw }
+  let preview = record.decode_json(text) ?? null
   if json.get(preview, ["status"], null) == "error" {
     for field in ["error_code", "error_type"] {
-      if json.get(preview, [field], null).require(Str) is Ok(_) { fail "Media response is an error" }
+      if json.get(preview, [field], null).require(Str) is Ok(_) { return Err(Attachment.Response(text[..200])) }
     }
   }
   if limit < 0 { fail "Invalid media size" }
-  if limit > 0 and data.len() > limit { return Oversized }
+  if oversized { return Oversized }
   dir.mkdir(parents: true)?
   let staged = fs.temp_sibling(target)?
-  tempdir scratch at staged {
-    let file = scratch / "attachment"
-    file.write(data, mode: 0o600)?
-    let linked = file.hardlink(at: target)
-    if linked is Err(_) and target.exists(follow_symlinks: false)? { return Existing }
-    linked?
-  }
+  staged.mkdir(parents: false)?
+  let file = staged / "attachment"
+  defer { let _ = file.unlink(); let _ = staged.remove_dir() }
+  file.write(data, mode: 0o600.clear_bits(fs.umask()?))?
+  let linked = file.hardlink(at: target)
+  if linked is Err(_) and target.exists(follow_symlinks: false)? { return Existing }
+  linked?
   Saved
 }

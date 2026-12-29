@@ -5,10 +5,12 @@ import type { Command } from "../src/args.ts";
 import { join } from "node:path";
 import { splitRecord, mergeRecord, canonicalNodeJson, type NodeVersion } from "../../chatgpt-archive-core/src/nodes.ts";
 import { canonicalizeJson } from "../../chatgpt-archive-core/src/hash.ts";
-import { appendFileSync, createReadStream, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, linkSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createNodeArchiveFs, type ArchiveFs } from "../src/storage.ts";
 
 export interface ReferenceFiles {
+  rename(from: string, to: string): void;
+  remove(path: string): void;
   readText(path: string): string | null;
   /** Stream lines without materializing the whole file. */
   readLines(path: string): AsyncIterable<string>;
@@ -21,6 +23,24 @@ export interface ReferenceFiles {
 export function createDiskFixture(): ArchiveFs & ReferenceFiles {
   return {
     ...createNodeArchiveFs(),
+    rename(from, to) {
+      try {
+        linkSync(from, to);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          throw new Error("Refusing to overwrite existing media file: " + to);
+        }
+        throw error;
+      }
+      unlinkSync(from);
+    },
+    remove(path) {
+      try {
+        unlinkSync(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    },
     readText(path) {
       try {
         return readFileSync(path, "utf8");

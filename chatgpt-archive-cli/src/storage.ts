@@ -1,10 +1,4 @@
-import {
-  existsSync,
-  linkSync,
-  mkdirSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
@@ -14,6 +8,11 @@ import { Schema } from "effect";
 import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob, type MediaManifest, type TimeField } from "../../chatgpt-archive-core/src/index.ts";
 
 const checkout = join(import.meta.dirname, "../..");
+const outcome = Schema.Literals(["saved", "existing", "oversized"]);
+const decodePublication = Schema.decodeUnknownSync(Schema.Union([
+  Schema.Struct({ status: outcome }), Schema.Struct({ error: Schema.String }), Schema.Struct({ preview: Schema.String }),
+]));
+
 const decodeJob = Schema.decodeUnknownSync(Schema.Struct({
   id: Schema.String,
   filename: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._-]+-[0-9a-f]{8}\.bin$/u)),
@@ -129,9 +128,7 @@ export interface ArchiveFs {
   mkdir(path: string): void;
   appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void>;
   exists(path: string): boolean;
-  writeBytes(path: string, bytes: Uint8Array): void;
-  rename(from: string, to: string): void;
-  remove(path: string): void;
+  saveAttachment(dir: string, filename: string, bytes: Uint8Array, limit: number): typeof outcome.Type;
 }
 
 const decodeAccounts = Schema.decodeUnknownSync(Schema.Array(Schema.String.check(Schema.isNonEmpty())));
@@ -192,26 +189,16 @@ export function createNodeArchiveFs(): ArchiveFs {
     exists(path) {
       return existsSync(path);
     },
-    writeBytes(path, bytes) {
-      writeFileSync(path, bytes, { mode: 0o600 });
-    },
-    rename(from, to) {
-      try {
-        linkSync(from, to);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-          throw new Error("Refusing to overwrite existing media file: " + to);
-        }
-        throw error;
-      }
-      unlinkSync(from);
-    },
-    remove(path) {
-      try {
-        unlinkSync(path);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
+    saveAttachment(dir, filename, bytes, limit) {
+      // Oversized responses need only the error-body preview.
+      const input = limit > 0 && bytes.length > limit ? bytes.subarray(0, 2048) : bytes;
+      const result = execFileSync(join(checkout, "xsh/run"), [
+        join(checkout, "chatgpt/save-media.xsh"), dir, filename, String(limit), String(bytes.length),
+      ], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+      const publication = decodePublication(JSON.parse(result));
+      if ("error" in publication) throw new Error(publication.error);
+      if ("preview" in publication) throw new Error("media response is an error: " + publication.preview.slice(0, 200));
+      return publication.status;
     },
   };
 }
