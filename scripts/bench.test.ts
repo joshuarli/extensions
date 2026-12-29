@@ -31,12 +31,36 @@ describe("performance entrypoint", () => {
 
   it("dry run prints commands and writes nothing", () => {
     mkdirSync(join(".work", "tmp"), { recursive: true });
-    const before = readdirSync(join(".work", "tmp")).sort();
-    const result = bench("--dry-run", "--workload=x-export");
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("node scripts/bench-workload.mjs x-export");
-    expect(result.stdout).toContain("Full (manual only)");
-    expect(readdirSync(join(".work", "tmp")).sort()).toEqual(before);
+    const cwd = mkdtempSync(join(".work", "tmp", "bench-dry-"));
+    try {
+      const result = spawnSync(resolve("xsh/run"), [resolve("scripts/bench.xsh"), "--dry-run", "--workload=x-export"], {
+        encoding: "utf8", cwd, env: { ...process.env, BENCH_COMPARATOR_FILE: resolve("scripts/bench-comparator.json") },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("xsh/run scripts/workloads/x-export.xsh");
+      expect(result.stdout).toContain("Full (manual only)");
+      expect(readdirSync(cwd)).toEqual([]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("round-trips all five X export samples without touching adjacent files", () => {
+    mkdirSync(join(".work", "tmp"), { recursive: true });
+    const dir = mkdtempSync(join(".work", "tmp", "bench-roundtrip-"));
+    try {
+      const output = join(dir, "samples.json");
+      writeFileSync(join(dir, "keep"), "existing");
+      const result = spawnSync("xsh/run", ["scripts/workloads/x-export.xsh", output], { encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(join(dir, "keep"), "utf8")).toBe("existing");
+      expect(readdirSync(dir).sort()).toEqual(["keep", "samples.json"]);
+      expect(JSON.parse(readFileSync(output, "utf8"))).toEqual({
+        name: "x-export", samples: Array(5).fill({ bytes: 974346, records: 500, work: 500 }),
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("fails preflight before running when the pinned comparator is absent", () => {
@@ -83,8 +107,7 @@ it("cancels the active benchmark and never starts the next workload", async () =
   for (const file of ["x-archive-cli/test/fixtures/conversation-page.html", "onefile-core/src/inject/capture.ts", "extension-onefile/src/inject/loader.ts", "dist/extension-suite/inject/onefile/capture.js", "dist/extension-suite/inject/onefile/loader.js"]) {
     writeFileSync(join(root, file), "");
   }
-  writeFileSync(join(root, "xsh/run"), "#!/bin/sh\necho $$ > started\nexec sleep 30\n", { mode: 0o755 });
-  writeFileSync(join(root, "node"), "#!/bin/sh\necho started > second\n", { mode: 0o755 });
+  writeFileSync(join(root, "xsh/run"), "#!/bin/sh\nif [ \"$1\" = scripts/workloads/x-export.xsh ]; then echo started > second; exit 1; fi\necho $$ > started\nexec sleep 30\n", { mode: 0o755 });
   const child = spawn(resolve("xsh/run"), [resolve("scripts/bench.xsh"), "--workload=onefile-assemble", "--workload=x-export"], {
     cwd: root, env: { ...process.env, BENCH_COMPARATOR_FILE: resolve("scripts/bench-comparator.json"), PATH: root + ":" + process.env["PATH"] },
   });

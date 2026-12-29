@@ -151,7 +151,7 @@ proc browser(w: Workload, output: Path) -> Result[attribution.Outcome, Error] {
 }
 
 pure driver(name: Str, file: Str) -> List[Str] {
-  if name == "onefile-assemble" { ["xsh/run", "onefile/bench.xsh", file] } else { ["node", "scripts/bench-workload.mjs", name, file, "5"] }
+  if name == "onefile-assemble" { ["xsh/run", "onefile/bench.xsh", file] } else if name == "x-export" { ["xsh/run", "scripts/workloads/x-export.xsh", file] } else { ["node", "scripts/workloads/extension-startup.mjs", file] }
 }
 
 proc execute(selected: List[Workload], skips: List[Str], tier: Str, host: Str, pin: Comparator) -> Result[Int, Error] {
