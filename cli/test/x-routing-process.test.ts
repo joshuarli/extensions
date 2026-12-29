@@ -36,12 +36,20 @@ describe("X CLI composition", () => {
     }
   });
 
+  it("matches standalone archive usage and errors before starting a backend", () => {
+    for (const args of [[], ["lists", "-h"], ["download", "--help"], ["download"], ["unknown", "-h"]]) {
+      const direct = run("x-archive-cli/src/cli.ts", args);
+      expect(direct.status).toBe(args[0] === "unknown" || args.length === 1 ? 2 : 0);
+      expect(run("cli/src/cli.ts", ["x", ...args])).toEqual(direct);
+    }
+  }, 15_000);
+
   it("dispatches discovery help and invalid arguments identically from all three entrypoints", () => {
-    for (const args of [["--help"], ["not-a-command"]]) {
+    for (const args of [["--help"], ["not-a-command"], ["not-a-command", "-h"]]) {
       const direct = run("x-discovery-cli/src/cli.ts", args);
       expect(direct.status).toBe(args[0] === "--help" ? 0 : 2);
       expect(run("x-archive-cli/src/cli.ts", ["discover", ...args])).toEqual(direct);
       expect(run("cli/src/cli.ts", ["x", "discover", ...args])).toEqual(direct);
     }
-  });
+  }, 15_000);
 });

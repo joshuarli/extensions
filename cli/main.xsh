@@ -37,22 +37,49 @@ proc launch(dir: Str, words: List[Str]) -> Result[Unit, Error] {
   unix.exec(process.command_argv(runner, [runner.display(), (root / dir / "main.xsh").display(), @words]))?
 }
 
-if let Ok(dir) = NATIVE.get(name) {
-  launch(dir, args[1..])?
-}
-if name == "x" and args.len() >= 2 and args[1] == "discover" and (args.len() == 2 or args[2] in ["report", "track", "bootstrap", "derive", "--help", "-h", "--version", "-v"]) {
-  launch("x-discovery", args[2..])?
-}
-if name == "x" and args.len() > 2 and args[1] == "download" and "self" not in args and "--help" not in args and "-h" not in args {
-  launch("x-profile", args[2..])?
-}
-if name == "chatgpt" and (args.len() == 1 or args[1] in ["dedup", "--help", "-h", "--version", "-v"]) {
-  launch("chatgpt", args[1..])?
-}
-if name in ["x", "chatgpt"] {
+proc node_cli(script: Str, words: List[Str]) -> Result[Unit, Error] {
   let node = process.which("node")?
-  let script = if name == "x" { "x-archive-cli/src/cli.ts" } else { "chatgpt-archive-cli/src/cli.ts" }
-  unix.exec(process.command_argv(node, [node.display(), (root / script).display(), @args[1..]]))?
+  unix.exec(process.command_argv(node, [node.display(), (root / script).display(), @words]))?
+}
+
+let words = args[1..]
+if let Ok(dir) = NATIVE.get(name) { launch(dir, words)? }
+let command = if words.is_empty() { "" } else { words[0] }
+let help = "--help" in words or "-h" in words
+if name == "x" {
+  if command == "discover" {
+    let discovery = words[1..]
+    if !discovery.is_empty() and discovery[0] in ["collect", "enrich", "follow", "observe"] {
+      if help { launch("x-discovery", ["--help"])? }
+      node_cli("x-discovery-cli/src/cli.ts", discovery)?
+    }
+    launch("x-discovery", discovery)?
+  }
+  if command in ["--version", "-v"] {
+    print "x-archive-cli 0.1.0"
+    exit 0
+  }
+  if !help and command in ["lists", "download"] {
+    if command == "download" and words.len() > 1 and "self" not in words {
+      launch("x-profile", words[1..])?
+    }
+    if command == "lists" or words.len() > 1 { node_cli("x-archive-cli/src/cli.ts", words)? }
+  }
+  let usage = (root / "x-archive/usage.txt").read_text()?
+  if command in ["", "--help", "-h", "lists", "download"] {
+    if command == "download" and !help {
+      eprint f"download needs at least one target: self, @handle, or a profile URL.\n\n{usage}"
+      exit 2
+    }
+    io.write_stdout(usage)
+    exit 0
+  }
+  eprint f"Unknown command \"{command}\".\n\n{usage}"
+  exit 2
+}
+if name == "chatgpt" {
+  if command == "download" and !help { node_cli("chatgpt-archive-cli/src/cli.ts", words)? }
+  launch("chatgpt", words)?
 }
 eprint f"dl: unknown command \"{name}\""
 io.write_stderr(USAGE)

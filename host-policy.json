@@ -58,7 +58,6 @@
   "chatgpt-client-core/test/client.test.ts": "test: chatgpt-client-core fixtures and compatibility checks against JS behavior",
   "chatgpt-client-core/test/recipes.test.ts": "test: chatgpt-client-core fixtures and compatibility checks against JS behavior",
   "cli/src/cli.ts": "bootstrap: previously documented Node installation links forward to the native launcher",
-  "cli/src/x.ts": "pending: cli host implementation until native differential parity",
   "cli/test/backend-resolvers.test.ts": "test: cli fixtures and compatibility checks against JS behavior",
   "cli/test/import-direction.test.ts": "test: cli fixtures and compatibility checks against JS behavior",
   "cli/test/main.test.ts": "test: cli fixtures and compatibility checks against JS behavior",
