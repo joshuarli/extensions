@@ -47,3 +47,14 @@ test malformed_page_reports_position_without_content {
     } else { fail "Accepted malformed row" }
   }
 }
+
+test continuation_uses_the_page_length_and_total {
+  let item = {id: "x", title: "title", create_time: -0.0015, update_time: 0.0004999999999999999, is_archived: true}
+  let page = listing.decode({items: [item], total: 12}, 10)?
+  assert page.nextOffset == 11
+  assert page.items[0].archived
+  assert page.items[0].chat.createdMs == -1
+  assert page.items[0].chat.updatedMs == 0
+  assert listing.decode({items: [item], total: 12}, 11)?.nextOffset == null
+  assert listing.decode({items: [], total: 12}, 10)?.nextOffset == null
+}
