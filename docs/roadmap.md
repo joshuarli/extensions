@@ -126,20 +126,20 @@ justify keeping host code in TypeScript.
 
 ### Status
 
-**December 28, 2026: paused by the owner for a handoff. No agent is working on it.**
-The native host foundation is on `main` (#94). The next step is the two XSH changes
-under [Resume here](#resume-here).
+**December 28, 2026.** The native host foundation and handoff are on `main` (#94 and
+#95). The foundation passed standards review against `29c48c4`. The runtime update
+depends on [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795).
 
 | Slice | State | Next |
 | --- | --- | --- |
 | Native `dl`, Buildlib tasks, pinned runtime, native suites and language policy in CI | On `main` | None |
 | Letterboxd, Instagram, Oedo, X profile | Native | First live run of the first three is the owner's |
-| HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | Written; [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) open, CI running at the pause | Merge when green |
-| URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | Written as `net.parse_url` on XSH branch `feat/net-parse-url` (`0fe69b6c7`), no pull request yet | Gate, pull request, merge |
+| HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) merged at `511c8aadd` | Pin a release containing both XSH changes |
+| URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) on `feat/net-url-html` includes the regenerated Lean exports | Resolve the xld check and merge |
 | ChatGPT archive | Partial: state, records, browser client (`port/native-chatgpt`) | Arguments, archive loop, media, command |
 | X bookmarks, likes, lists | Partial: decoding, stored snapshots (`port/native-x-archive`) | Arguments, browser flow, export, command |
-| X discovery | Partial: report and topic classifier (`port/native-x-discovery`) | Store, browser operations, command |
-| Onefile | Partial: explode and repack, uncompressed (`port/native-onefile`) | Compression, save, command |
+| X discovery | Partial report, topic classifier and printable ASCII comparison (`port/native-x-discovery`) | Store, browser operations, command |
+| Onefile | Explode and repack with raw DEFLATE and the generated loader (`port/native-onefile`) | Save and command integration |
 | Hacker News | Partial: arguments, decoding, graph (`port/native-hn`) | After the runtime update: HTTP, page, publication |
 | YouTube | Partial: transcript domain (`port/native-youtube`) | After the runtime update: HTTP and command |
 | Apple Notes | Partial: arguments, on `main` | After the runtime update: conversion, pictures, command |
@@ -151,31 +151,23 @@ native one passes the same recorded inputs.
 
 ### Resume here
 
-1. **Merge XSH #1794** (branch `feat/stdlib-html`) as a merge commit when its CI passes.
-   Local checks passed: 1,955 of 1,959 html5lib tree tests, where the four misses are the
-   accepted `selectedcontent` exception, and 12,000 random documents equal to Chromium 158.
-2. **Finish `net.parse_url`.** Rebase `feat/net-parse-url` on `master`; it and #1794 both
-   edit `docs/SPEC.md` and its template. Run `cargo dev gate` on the changed paths, then
-   open the pull request with "Closes #1790". The new tests, the API tests and the registry,
-   effects and trace-code tests pass. The gate, the Lean build and the binary size have not
-   been checked. 998 of 1,074 web platform URL cases agree; the rest are gaps in the `url`
-   crate, and the API reference names the common ones.
-3. **Update the runtime.** XSH publishes a `release-<sha>` pre-release after a green
+1. **Finish XSH #1795.** Use `feat/net-url-html` in the XSH worktree `.work/wt/url-html`.
+   The xld workflow rejects every Cargo.lock change, including the direct dependency
+   from xsh-net to the already locked url crate. Inspect `gh pr checks 1795` in XSH.
+   The PR records local gate limits and the URL conformance gaps. Keep origin and
+   credential policy in each caller.
+2. **Update the runtime.** XSH publishes a `release-<sha>` pre-release after a green
    `master`; it takes over an hour. Move `xsh/runtime.lock` and `bootstrap/*.lock` together:
    `scripts/boundary.xsh` requires `bootstrap/buildlib-tasks.lock` to start with
-   `xsh/runtime.lock`, so this may need a Buildlib release first. The current pin is 477
-   commits behind, so rerun every native suite. The pin also slows down quadratically on long
-   typed lists; `master` does not.
-4. **Continue the four ports that need neither change** in the meantime: ChatGPT, X
-   bookmarks, X discovery and Onefile, one worktree each in `.work/wt/`. Merge `main` into
-   each branch first.
-5. **Then Apple Notes, Hacker News and YouTube**, the remaining scripts, and the browser track.
-6. **Before calling the campaign done**, replace the duplicate escaping helpers (such as
+   `xsh/runtime.lock`, so this may need a Buildlib release first. Run
+   `bootstrap/buildlib-tasks scripts/tasks.xsh run native` and `xsh/run scripts/boundary.xsh`.
+3. **Continue the four independent ports.** The worktrees under `.work/wt/` for ChatGPT,
+   X bookmarks, X discovery and Onefile include `main` through `ba787dc`. Each passes
+   the host policy check. Keep using its pinned checker for replay tests.
+4. **Then Apple Notes, Hacker News and YouTube**, the remaining scripts, and the browser track.
+5. **Before calling the campaign done**, replace the duplicate escaping helpers (such as
    `x-profile/html.xsh`) with the HTML library, check each shared TypeScript core module by
    module, and bring the 110 `pending` lines in `host-policy.json` to zero.
-
-The coding standards check has not been run on the merged foundation. Run
-`standards select --base 29c48c4` and apply what it lists.
 
 ### Port requirements
 
@@ -194,11 +186,12 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
   extension import. Match X status and media addresses strictly and reject any other host.
 - **X discovery** (`x-discovery-cli`, `x-discovery-core`, `docs/x-discover`): the store,
   including deflated page blocks in old databases, every subcommand, ledger locks and resume.
-  The reference breaks ties with `localeCompare`. Write a comparator for printable ASCII
-  (`a`, `A`, `a_`, `a1` is the order) and prove it against every character pair, instead of
-  waiting for collation in XSH ([#1791](https://github.com/laputa-systems/xsh/issues/1791)).
-- **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): raw deflate, then
-  `save`. Load the embedded capture script from `lib/generated`; port only the host side.
+  Use `collation.compare` for printable ASCII ties. Its tests compare all 9,025 pairs
+  with English `localeCompare` and cover mixed-case prefixes. General Unicode collation
+  remains open in [XSH #1791](https://github.com/laputa-systems/xsh/issues/1791).
+- **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): implement
+  `save` with the embedded capture script from `lib/generated`. After the pin update,
+  replace file-based compression with `compression.compress` using raw DEFLATE.
   Each reader must open the other's archives.
 - **Apple Notes** (`apple-notes-cli/src/html.ts` and its tests): the first user of the HTML
   library.
