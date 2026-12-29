@@ -1,14 +1,28 @@
+use backend
+use browser
+use collect
 use command
 use candidates
+use follow
 use ledger
 use derive
+use observe
 use records
 use report
 use interruption
 
 let signals = interruption.open()?
 defer interruption.finish(signals)
-on SIGINT [fs, process, error] { interruption.stop(signals, "INT") }
+on SIGINT [fs, process, error, io] {
+  interruption.stop(signals, "INT")
+  if !args.is_empty() and args[0] in ["collect", "enrich", "follow", "observe"] {
+    eprint "Stopping after the current page. Saved pages, appearances and checkpoints are kept. Ctrl-C again to force exit."
+    io.flush_stderr()
+    Ok(())
+  } else {
+    Ok(())
+  }
+}
 on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
 
 proc downloads() -> Result[Path, Error] {
@@ -27,6 +41,106 @@ proc project_config(id: Str) -> Result[derive.Config, Error] {
   derive.config(raw?)
 }
 
+proc die_stopped(signals: SqliteDb) {
+  let signal = match interruption.stopped(signals) {
+    Ok(found) => found ?? "INT"
+    Err(_) => "INT"
+  }
+  interruption.clear(signals)
+  process.set_signal_action(signal, "default")
+  unix.exec(process.command_argv("kill", ["kill", "-s", signal, f"{process.current_pid()?}"]))
+}
+
+proc handles_list(raw: Str) -> List[Str] {
+  var out: List[Str] = []
+  for part in raw.split(",") {
+    let trimmed = part.trim()
+    if trimmed != "" { out += [trimmed] }
+  }
+  out
+}
+
+proc host(opts: command.Options) -> Result[Int, Error] {
+  let max_pages = opts.pages.parse_int() ?? 0
+  if max_pages < 1 { eprint "--max-pages must be a positive integer."; return 2 }
+  let config = project_config(opts.project)?
+  let _ = config
+  let override = opts.out ?? e"X_DISCOVERY_OUT" ?? ""
+  let out_dir = if override == "" { downloads()? / "x/discovery" / opts.project } else { fp"{override}" }
+  let cdp_url = opts.cdpUrl ?? e"X_DISCOVERY_CDP_URL" ?? "http://127.0.0.1:9222"
+  let resolved = backend.resolve(opts.backend, opts.session, cdp_url)?
+  let hint = if resolved.kind == "bctl" {
+    let session_name = resolved.session ?? "xarchive"
+    f"Not signed in to X in the bctl session \"{session_name}\". Run `bctl profile login {session_name}` once, then retry."
+  } else {
+    "Not signed in to X in this Helium (no twid cookie). Sign in to x.com first."
+  }
+  let root = process.script_path()?.resolve()?.parent().parent()
+  let tab_result: Result[browser.Tab, Error] = match backend.driver() {
+    Ok(driver) => browser.open(driver, resolved.endpoint, "home", [], signals, hint)
+    Err(e) => Err(e)
+  }
+  let tab = tab_result?
+  defer browser.close(tab)
+  var code = 0
+  var failure: Error? = null
+  match opts.kind {
+    "collect" => {
+      match collect.collect_feed(tab, root, out_dir, opts.feed, max_pages, signals) {
+        Ok(summary) => io.write_stdout(f"run={summary.runId} account={summary.accountId} pages={summary.pages} posts={summary.posts} new={summary.newPosts} reason={summary.stopReason}\n{summary.outDir}\n")
+        Err(e) => failure = e
+      }
+    }
+    "follow" => {
+      let ledger_path = if let name = opts.ledger { fp"{name}" } else { out_dir / "finds.jsonl" }
+      match follow.follow_handles(tab, ledger_path, out_dir, handles_list(opts.handles), opts.dryRun, signals) {
+        Ok(result) => {
+          io.write_stdout(f"followed={result.followed.join(",")} already={result.alreadyFollowing.join(",")} dry={result.skipped.join(",")} failures={result.failures.len()}\n")
+          for line in result.failures { eprint (line) }
+          if result.failures.len() > 0 { code = 1 }
+        }
+        Err(e) => failure = e
+      }
+    }
+    "enrich" => {
+      match collect.enrich(tab, root, out_dir, handles_list(opts.handles), max_pages, signals) {
+        Ok(result) => {
+          io.write_stdout(f"handles={result.handles} posts={result.posts} failures={result.failures.len()}\n")
+          for line in result.failures { eprint (line) }
+        }
+        Err(e) => failure = e
+      }
+    }
+    "observe" => {
+      match observe.observe(tab, "HomeTimeline", tab.viewer, out_dir, signals) {
+        Ok(result) => io.write_stdout(f"observations={result.observations} {result.recipePath}\n")
+        Err(e) => failure = e
+      }
+    }
+    else => fail f"Unknown x discover command \"{opts.kind}\"."
+  }
+  if let found = failure {
+    var halted = false
+    match interruption.stopped(signals) {
+      Ok(found) => halted = found != null
+      Err(_) => ()
+    }
+    if halted {
+      eprint "Interrupted. Saved pages and checkpoints are kept; the next run starts at the head."
+      die_stopped(signals)
+    }
+    eprint f"x discover failed: {found.message}"
+    return 1
+  }
+  var halted_at_end = false
+  match interruption.stopped(signals) {
+    Ok(found) => halted_at_end = found != null
+    Err(_) => ()
+  }
+  if halted_at_end { die_stopped(signals) }
+  code
+}
+
 proc start(argv: List[Str]) -> Result[Int, Error] {
   let parsed = command.parse(argv)
   if let Err(e) = parsed { eprint (e.message); return 2 }
@@ -34,12 +148,7 @@ proc start(argv: List[Str]) -> Result[Int, Error] {
     command.Help => { io.write_stdout(command.usage()?); return 0 }
     command.Version => { print "x-discovery-cli 0.2.0"; return 0 }
     command.Offline(action, opts) => offline(action, opts)?
-    command.Host(opts) => {
-      let node = process.which("node")?
-      let host = process.script_path()?.resolve()?.parent().parent() / "x-discovery-cli/src/main.ts"
-      unix.exec(process.command_argv(node, [node.display(), host.display(), json.encode(opts)?]))?
-      0
-    }
+    command.Host(opts) => host(opts)?
   }
 }
 
