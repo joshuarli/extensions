@@ -1,0 +1,88 @@
+{
+  "posts": [
+    {
+      "tweet_id": "1",
+      "sort_index": "10",
+      "status": "available",
+      "folder_ids": [
+        "f",
+        "missing"
+      ],
+      "observed_at": "t",
+      "full_text": "one"
+    },
+    {
+      "tweet_id": "2",
+      "sort_index": "20",
+      "status": "unavailable",
+      "folder_ids": [],
+      "observed_at": "t",
+      "unavailable_reason": "gone"
+    }
+  ],
+  "folders": [
+    {
+      "id": "f",
+      "name": "Folder"
+    }
+  ],
+  "state": {
+    "started_at": "a",
+    "updated_at": "b",
+    "bookmarks": "complete",
+    "folders": "partial",
+    "reason": "done"
+  },
+  "expected": {
+    "export_metadata": {
+      "tool": "x-bookmarks",
+      "schema_version": 3,
+      "kind": "cumulative",
+      "exported_at": "2026-01-01T00:00:00.000Z",
+      "user_id": "42",
+      "collection": {
+        "bookmarks": "complete",
+        "folders": "partial",
+        "reason": "done"
+      },
+      "stats": {
+        "total_bookmarks": 2,
+        "available_bookmarks": 1,
+        "unavailable_bookmarks": 1,
+        "total_folders": 1
+      }
+    },
+    "folders": [
+      {
+        "id": "f",
+        "name": "Folder"
+      }
+    ],
+    "bookmarks": [
+      {
+        "tweet_id": "2",
+        "sort_index": "20",
+        "status": "unavailable",
+        "unavailable_reason": "gone",
+        "folder_ids": [],
+        "observed_at": "t",
+        "folders": []
+      },
+      {
+        "tweet_id": "1",
+        "sort_index": "10",
+        "status": "available",
+        "full_text": "one",
+        "folder_ids": [
+          "f",
+          "missing"
+        ],
+        "observed_at": "t",
+        "folders": [
+          "Folder",
+          "missing"
+        ]
+      }
+    ]
+  }
+}

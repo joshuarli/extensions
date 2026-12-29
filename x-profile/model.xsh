@@ -398,7 +398,7 @@ pure filled(value: Any) -> Bool {
 const OBSERVED = ["status", "sort_index", "folder_ids", "observed_at", "first_seen_at"]
 
 ## Read a stored post again from its X payload, keeping facts the payload lacks.
-export pure rederive(post: Post, raw: Any) -> Post {
+export pure rederive(post: Post, raw: Any, retain_first_seen = true) -> Post {
   return post if raw == null or json.get(post, ["status"], "") != "available"
   let id = text(post, ["tweet_id"]) ?? ""
   let derived = normalize(raw, text(post, ["observed_at"]) ?? "", id, text(post, ["sort_index"]))
@@ -406,7 +406,7 @@ export pure rederive(post: Post, raw: Any) -> Post {
   return post if json.get(derived, ["status"], "") != "available" or text(derived, ["tweet_id"]) != id
   var view = post
   for {key, value} in derived {
-    if key not in OBSERVED and filled(value) { view[key] = value }
+    if (key not in OBSERVED or (key == "first_seen_at" and !retain_first_seen)) and filled(value) { view[key] = value }
   }
   view
 }
