@@ -80,6 +80,12 @@ either way.
 
 ## How it works
 
+- `x-archive/command.xsh` parses `lists`, `download self` and mixed targets.
+  The option definitions also generate the help text. Node receives the ordered
+  targets and profile flags after validation and resolves the default output
+  directory. `cli/media_size.xsh` handles size limits for both X collections
+  and ChatGPT archives.
+
 - **Profiles**: `x` hands neighbouring profile targets to one
   [x-profile](../x-profile/README.md) run, which owns their collection, resuming,
   threads, history search and output. The points below describe `self` and

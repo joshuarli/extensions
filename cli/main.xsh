@@ -55,27 +55,10 @@ if name == "x" {
     }
     launch("x-discovery", discovery)?
   }
-  if command in ["--version", "-v"] {
-    print "x-archive-cli 0.1.0"
-    exit 0
+  if !help and command == "download" and words.len() > 1 and "self" not in words {
+    launch("x-profile", words[1..])?
   }
-  if !help and command in ["lists", "download"] {
-    if command == "download" and words.len() > 1 and "self" not in words {
-      launch("x-profile", words[1..])?
-    }
-    if command == "lists" or words.len() > 1 { node_cli("x-archive-cli/src/cli.ts", words)? }
-  }
-  let usage = (root / "x-archive/usage.txt").read_text()?
-  if command in ["", "--help", "-h", "lists", "download"] {
-    if command == "download" and !help {
-      eprint f"download needs at least one target: self, @handle, or a profile URL.\n\n{usage}"
-      exit 2
-    }
-    io.write_stdout(usage)
-    exit 0
-  }
-  eprint f"Unknown command \"{command}\".\n\n{usage}"
-  exit 2
+  launch("x-archive", words)?
 }
 if name == "chatgpt" { launch("chatgpt", words)? }
 eprint f"dl: unknown command \"{name}\""
