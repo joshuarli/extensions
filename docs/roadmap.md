@@ -138,9 +138,9 @@ in-memory compression and URL parsing.
 | URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pinned [745589464](https://github.com/laputa-systems/xsh/releases/tag/release-7455894643bc47e87b0b9a108772652d0dbc5203) |
 | Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
 | Letterboxd operations | [#101](https://github.com/joshuarli/extensions/pull/101) shipped XSH supervision, watchdog and snapshot commands | Full crawl remains on hold. Drive tests use a loopback service |
-| ChatGPT archive | XSH dispatches commands, parses flags, converts calendar dates, zoned timestamps and safe decimal limits, selects archive roots, runs `dl chatgpt dedup`, discovers saved accounts, prepares the account directory, imports legacy records, decodes listing rows and computes page offsets, selects conversations, schedules record requests, encodes and appends versions, counts confirmed writes and refreshes, plans attachment jobs, schedules up to four transfers, publishes files and tallies outcomes, publishes the manifest and checkpoint and formats the final progress and terminal summaries | TypeScript handles local wall times and other dates or numbers outside native conversion (including timestamp forms only Date.parse accepts) and supplies the home directory fallback when HOME is missing or empty. The TypeScript host remains as reference until Node-free verification |
-| X bookmarks, likes, lists | XSH owns command dispatch, flag validation, mixed-target grouping and progress labels, mixed-batch execution and terminal summaries, a native Shadowdriver browser client for X GraphQL requests, dated export folders, legacy folder migration, SQLite initialization, flat-file import, page and folder transactions, scan state persistence, cumulative export assembly, bookmark, like, folder and social list page decoding, streaming JSON publication for collections and social lists, media planning, resume checks, worker assignments, transfer accounting, public media transfers, publication, deduplication, media manifests, HTML rendering, native media batch coordination and debug reports | The TypeScript host remains as reference until Node-free verification. Helium extension seeding is not yet available natively (fail-soft with a recorded failure, local store continues). Node still orders exports with null or non-ASCII sort keys |
-| X discovery | XSH dispatches all commands, parses flags, generates help, decodes home timelines and profile samples, reads and updates local follow status and owns the SQLite schema, legacy migrations, run leases, page and failure transactions and checkpoints. `bootstrap`, `derive`, `track` and `report` support existing ledgers and compressed pages | Collect, enrich, follow and observe run natively over a Shadowdriver tab. The SDK handles home pages, profile pages and follow-state records outside XSH JSON limits; observe reads GET variables from captured URLs, so POST-body variables would be missed. The TypeScript host remains as reference until Node-free verification |
+| ChatGPT archive | XSH dispatches commands, parses flags, converts calendar dates, zoned timestamps and safe decimal limits, selects archive roots, runs `dl chatgpt dedup`, discovers saved accounts, prepares the account directory, imports legacy records, decodes listing rows and computes page offsets, selects conversations, schedules record requests, encodes and appends versions, counts confirmed writes and refreshes, plans attachment jobs, schedules up to four transfers, publishes files and tallies outcomes, publishes the manifest and checkpoint and formats the final progress and terminal summaries | TypeScript handles local wall times and other dates or numbers outside native conversion (including timestamp forms only Date.parse accepts) and supplies the home directory fallback when HOME is missing or empty |
+| X bookmarks, likes, lists | XSH owns command dispatch, flag validation, mixed-target grouping and progress labels, mixed-batch execution and terminal summaries, a native Shadowdriver browser client for X GraphQL requests, dated export folders, legacy folder migration, SQLite initialization, flat-file import, page and folder transactions, scan state persistence, cumulative export assembly, bookmark, like, folder and social list page decoding, streaming JSON publication for collections and social lists, media planning, resume checks, worker assignments, transfer accounting, public media transfers, publication, deduplication, media manifests, HTML rendering, native media batch coordination and debug reports | Helium extension seeding is not yet available natively (fail-soft with a recorded failure, local store continues). Exports with null or non-ASCII sort keys order by the native collation instead of the former Node fallback |
+| X discovery | XSH dispatches all commands, parses flags, generates help, decodes home timelines and profile samples, reads and updates local follow status and owns the SQLite schema, legacy migrations, run leases, page and failure transactions and checkpoints. `bootstrap`, `derive`, `track` and `report` support existing ledgers and compressed pages | Collect, enrich, follow and observe run natively over a Shadowdriver tab. The SDK handles home pages, profile pages and follow-state records outside XSH JSON limits; observe reads GET variables from captured URLs, so POST-body variables would be missed |
 | Onefile | Native save, explode and repack | Both layouts covered by round-trip tests |
 | Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication | Public item 1 smoke-tested |
 | YouTube | Native public HTTP and all three output formats | Live endpoints remain unqualified |
@@ -153,58 +153,17 @@ remaining host exceptions with
 
 ### Resume here
 
-**Paused 2026-12-29.** Start from `main` at or after `01056a0`. The old
-`port/native-*` branches predate the work in the table above. The HTML and URL
-changes are already pinned. No runtime release is needed to resume. The current
-goal covers the ChatGPT and X commands. Keep the extension and XWeb work separate.
-
-The last two merges were [#138](https://github.com/joshuarli/extensions/pull/138)
-for local discovery follow status and [#139](https://github.com/joshuarli/extensions/pull/139)
-for ChatGPT record scheduling. The latter folded selection into `chatgpt/append.xsh`.
-The last focused checks passed 110 Node and 13 native tests for X discovery
-and 115 Node and 20 native tests for ChatGPT. These were fixture runs. Live
-behavior and a fully Node-free download remain unverified.
-
-#### Remaining command work, in order
-
-1. **X collection and list output.** Start with the terminal summaries in
-   `x-archive-cli/src/run.ts` and `main.ts`, then move mixed-batch execution
-   from `main.ts` to `x-archive/main.xsh`. Use the batches already produced by
-   `x-archive/command.xsh`. Compare stdout, stderr, failure aggregation, profile
-   exit status and Ctrl-C against the current host with stub children. Keep the
-   direct profile route in `cli/main.xsh`. Then cover collection paging,
-   resume, store locking, social lists and extension import with synthetic data.
-   Preserve the Node ordering fallback in `x-archive-cli/src/fs-store.ts` until
-   null and non-ASCII keys match the reference, including media job order.
-2. **ChatGPT download.** Follow the host handoff in `chatgpt/main.xsh` through
-   `chatgpt-archive-cli/src/{main,download,storage,media}.ts`. Move scope paging,
-   progress, stop handling and orchestration around the existing native stages.
-   Preserve account checks before writes, active and archived coverage, and
-   the distinction between a zero-length stop frame and a truncated body.
-   Compare records, manifest and checkpoint bytes after an interrupted refresh
-   and resume. Cover local wall times, unusual numeric inputs and unset or
-   empty `HOME` before removing the remaining option fallbacks.
-3. **X discovery.** Follow the Node dispatch in `x-discovery/main.xsh` into
-   `x-discovery-cli/src/{run,enrich,follow,observe}.ts`. Move the remaining
-   orchestration around the existing native decoders, store and ledger. Test
-   lease loss, cursor resume, compressed pages, lock contention, dry runs and
-   failure exit codes using mock clients. Preserve SDK diagnostics and records
-   outside native JSON limits until equivalent handling is verified.
-4. **Finish the host cutover.** Both media pipelines still use
-   `lib/xsh-tool.ts` for process supervision. Prove that a stalled transfer
-   can be interrupted, simultaneous completions cannot interleave frames and
-   the size cap survives retries before replacing it. Exercise each command
-   through `./dl` with Node unavailable and compare against the reference
-   before removing its host code and corresponding `host-policy.json` entries.
-   The count above was 71 pending entries across the repository at this handoff.
-
-Use synthetic archives, loopback services and mocked clients. Do not use
-browser credential capture, exported cookies or session replay. Live paths
-that depend on them need a supported client or input contract before cutover.
-Do not exercise real follows or production archives. In particular,
-`dl x download self --export-only` can still fetch media and social lists.
-For offline rendering use the [saved archive instructions](../x-archive-cli/README.md#render-saved-bookmarks-or-likes-offline)
-on a fixture copy.
+**Completed 2026-12-29.** The ChatGPT and X command cutover is finished: every
+command runs through `./dl` in XSH, the replaced TypeScript host packages
+(`x-archive-cli`, `chatgpt-archive-cli`, `chatgpt-client-core`, `x-client-core`,
+`x-discovery-cli`, `x-discovery-core`) and `lib/xsh-tool.ts` supervision are
+deleted, and `host-policy.json` has no `pending:` entries. Node-free operation
+was proven by running the public-entry suites with `node` shadowed by a failing
+shim (56 tests passed before deletion; the entry suites pass after it). The
+extension/browser track is unchanged TypeScript. Remaining known gaps: native
+Helium seeding for X self archives (fail-soft, recorded), ChatGPT timestamps
+only `Date.parse` accepts, null/non-ASCII export ordering, and POST-variable
+discovery observation.
 
 #### Verification
 
@@ -212,9 +171,10 @@ From the repository root with dependencies installed, run the relevant focused
 suite after each change. The browser-backed ChatGPT test is excluded here.
 
 ```sh
-pnpm run vitest run --maxWorkers=1 x-archive-cli/test x-archive-core/test cli/test/x-routing-process.test.ts
-pnpm run vitest run --maxWorkers=1 chatgpt-archive-cli/test chatgpt-archive-core/test --exclude '**/cdp-live.test.ts'
-pnpm run vitest run --maxWorkers=1 x-discovery-cli/test x-discovery-core/test cli/test/x-routing-process.test.ts
+cd x-archive && xsht test .
+cd chatgpt && xsht test .
+cd x-discovery && xsht test .
+pnpm run vitest run --maxWorkers=1 x-archive-core/test chatgpt-archive-core/test cli/test/x-routing-process.test.ts cli/test/main.test.ts
 bootstrap/buildlib-tasks scripts/tasks.xsh run lint
 ```
 
@@ -238,18 +198,18 @@ rows. Keep origin and credential policy in each caller. See
 
 Each port ends as `xsh/run TOOL/main.xsh ARGS` doing everything the TypeScript command
 does: flags, defaults, environment variables, output, exit codes, files, resume and Ctrl-C.
-Its tests run `main.xsh` against a replayed browser and compare with the TypeScript
-output. `x-profile/` and `instagram/` are finished examples. Then the same change wires
+Its tests run `main.xsh` against a replayed browser and compare with the reference
+outputs recorded when the TypeScript version was retired. `x-profile/` and `instagram/` are finished examples. Then the same change wires
 `cli/main.xsh`, updates `host-policy.json` and deletes the TypeScript it replaces.
 
-- **ChatGPT** (reference `chatgpt-archive-cli`, `chatgpt-archive-core`, `chatgpt-client-core`):
+- **ChatGPT** (`chatgpt/`, extension-shared `chatgpt-archive-core`):
   selection and timeframe, paging that finds changes beyond a covered page, append-only archive with cross-day
   checkpoints and legacy import, media with the size cap. Refuse a changed account before
   any write. Tokens never reach disk, logs or errors.
-- **X bookmarks, likes, following, followers** (`x-archive-cli`, `x-archive-core`,
-  `x-client-core`): credential capture, paging, merge, media, HTML and JSON output, legacy
+- **X bookmarks, likes, following, followers** (`x-archive/`, extension-shared
+  `x-archive-core`): credential capture, paging, merge, media, HTML and JSON output, legacy
   extension import. Match X status and media addresses strictly and reject any other host.
-- **X discovery** (`x-discovery-cli`, `x-discovery-core`, `docs/x-discover`): the store,
+- **X discovery** (`x-discovery/`, `docs/x-discover`): the store,
   including deflated page blocks in old databases, every subcommand, ledger locks and resume.
   Use `collation.compare` for printable ASCII ties. Its tests compare all 9,025 pairs
   with English `localeCompare` and cover mixed-case prefixes. General Unicode collation

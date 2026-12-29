@@ -6,7 +6,7 @@ type Option = {name: Str, value: Str, description: Str}
 
 pure options() -> List[Option] {
   [
-    Option(name: "project", value: "NAME", description: "discovery project, default movies (x-discovery-core/projects/<name>.json)"),
+    Option(name: "project", value: "NAME", description: "discovery project, default movies (x-discovery/projects/<name>.json)"),
     Option(name: "feed", value: "NAME", description: "home-for-you (default) or home-following"),
     Option(name: "cdp-url", value: "URL", description: "CDP endpoint (default http://127.0.0.1:9222, or X_DISCOVERY_CDP_URL)"),
     Option(name: "backend", value: "NAME", description: "helium or bctl"),
