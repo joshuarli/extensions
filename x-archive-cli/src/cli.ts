@@ -1,3 +1,7 @@
-import { main } from "../../cli/src/x.ts";
+import { exitAs, runXshTool } from "../../lib/xsh-tool.ts";
+import { main } from "./main.ts";
 
-process.exitCode = await main(process.argv.slice(2));
+const args = process.argv.slice(2);
+process.exitCode = args[0] === "discover"
+  ? await exitAs(await runXshTool("cli/main.xsh", ["x", ...args]))
+  : await main(args);

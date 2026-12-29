@@ -180,10 +180,25 @@ the sign-in by hand and confirm it sticks before relying on overnight
 runs. `X_ARCHIVE_BACKEND=bctl` and `X_ARCHIVE_CDP_URL=URL` (attach to an
 already-minted endpoint instead of launching) are supported.
 
+## Render saved bookmarks or likes offline
+
+From the repository root, run the following with `folder` set to the directory
+containing `bookmarks.json` or `likes.json`. The renderer needs no browser or
+Node. If both files exist, it selects likes first. Use `text-only` instead of
+`media` to omit galleries.
+
+```sh
+xsh/run x-archive/render.xsh "$folder" "$folder/archive.html" media
+```
+
+The renderer reads the local media manifest and optional `debug.json`. It
+atomically replaces the destination and prints the post and byte counts as
+JSON. The Node exporter calls this same renderer.
+
 ## Notes
 
 - The CLI inherits the old extension's archive format and update semantics
-  (`x-archive-core/src/render.ts`, export folders, `debug.json`); collection and export
+  (`x-archive/render.xsh`, export folders, `debug.json`). Collection and export
   of bookmarks and likes now happen only here.
   Profile stores written before the per-folder SQLite store landed live
   under `~/.local/state/x-archive/stores/<account>/profile/<target>/` and

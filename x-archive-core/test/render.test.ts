@@ -2,11 +2,61 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { renderArchive } from "../src/render.ts";
+import { renderArchive as nativeRender, type RenderArchiveOptions } from "../src/render.ts";
+import { renderArchive as referenceRender } from "./reference-render.ts";
+
+async function renderArchive(options: RenderArchiveOptions) {
+  const expected = await referenceRender({ ...options, output: join(options.folder, "reference.html") });
+  const actual = await nativeRender(options);
+  expect(readFileSync(actual.output, "utf8")).toBe(readFileSync(expected.output, "utf8"));
+  expect(actual).toEqual({ ...expected, output: actual.output });
+  return actual;
+}
 
 const scratchRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".work", "tmp");
 
 describe("renderArchive", () => {
+  it("matches saved likes with legacy entities, time zones and text-only quotes", async () => {
+    mkdirSync(scratchRoot, { recursive: true });
+    const folder = mkdtempSync(join(scratchRoot, "x-render-likes-"));
+    try {
+      writeFileSync(join(folder, "likes.json"), JSON.stringify({
+        likes: [{
+          tweet_id: '1"<>',
+          author: { name: "🎬 Alice" },
+          created_at: "2018-10-10T23:19:24+03:00",
+          full_text: "@bob #cafe https://example.org",
+          entities: { mentions: ["bob"], hashtags: [{ text: "cafe" }], urls: ["https://example.org"] },
+          metrics: { likes: "1,202", views: "500" },
+          quoted_tweet: {
+            created_at: "Wed Oct 10 16:19:24 -0400 2018",
+            media: [{ type: "photo", url: "https://example.org/photo.png" }],
+          },
+        }, { tweet_id: "2", status: "unavailable" }],
+      }));
+      const result = await renderArchive({ folder, textOnly: true });
+      const html = readFileSync(result.output, "utf8");
+      expect(html.match(/Oct 10, 2018 · 8:19 PM/gu)).toHaveLength(2);
+      expect(html).not.toContain("Media not archived:");
+      expect(html).toContain("1,202");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves the last published page if the input is malformed", async () => {
+    mkdirSync(scratchRoot, { recursive: true });
+    const folder = mkdtempSync(join(scratchRoot, "x-render-error-"));
+    try {
+      writeFileSync(join(folder, "likes.json"), "{");
+      writeFileSync(join(folder, "archive.html"), "unchanged");
+      await expect(nativeRender({ folder })).rejects.toThrow();
+      expect(readFileSync(join(folder, "archive.html"), "utf8")).toBe("unchanged");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it("writes a static archive page with UTC dates", async () => {
     mkdirSync(scratchRoot, { recursive: true });
     const folder = mkdtempSync(join(scratchRoot, "x-render-"));

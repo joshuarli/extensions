@@ -45,9 +45,13 @@ proc project_config(id: Str) -> Result[derive.Config, Error] {
 }
 
 proc start(argv: List[Str]) -> Result[Int, Error] {
-  if argv.is_empty() or "--help" in argv or "-h" in argv { io.write_stdout(USAGE); return 0 }
+  if argv.is_empty() or argv[0] in ["", "--help", "-h"] { io.write_stdout(USAGE); return 0 }
   if argv[0] in ["--version", "-v"] { print "x-discovery-cli 0.2.0"; return 0 }
   let action = argv[0].require(Action)
+  if action is Ok(_) and ("--help" in argv or "-h" in argv) {
+    io.write_stdout(USAGE)
+    return 0
+  }
   if action is Err(_) { eprint f"Unknown x discover command \"{argv[0]}\".\n\n{USAGE}"; return 2 }
   let parsed = options(argv[1..])
   if let Err(e) = parsed { eprint (e.message); return 2 }

@@ -36,7 +36,7 @@ The command leaves records.jsonl untouched and quarantines invalid lines."""
   print $help
   exit 0
 }
-if args.is_empty() or "--help" in args or "-h" in args {
+if args.is_empty() or args[0] in ["", "--help", "-h"] or (args[0] == "download" and ("--help" in args or "-h" in args)) {
   io.write_stdout(USAGE)
   exit 0
 }
