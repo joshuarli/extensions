@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -8,6 +9,17 @@ import type { ArchivedRecord } from "../../chatgpt-archive-core/src/index.ts";
 import { createMemoryFs } from "./fakes.ts";
 import { buildDedupIndex } from "./reference.ts";
 import { mergeRecord } from "../../chatgpt-archive-core/src/nodes.ts";
+
+const readNode = Schema.decodeUnknownSync(Schema.Struct({ hash: Schema.String, node: Schema.Unknown }));
+const readVersion = Schema.decodeUnknownSync(Schema.Struct({
+  id: Schema.String,
+  recordSha256: Schema.String,
+  createdMs: Schema.Number,
+  updatedMs: Schema.Number,
+  currentNode: Schema.optionalKey(Schema.String),
+  extra: Schema.Record(Schema.String, Schema.Unknown),
+  nodes: Schema.Array(Schema.Struct({ key: Schema.String, hash: Schema.String })),
+}));
 
 function makeRecord(id: string, marker: string): Record<string, unknown> {
   return {
@@ -64,13 +76,13 @@ describe("buildDedupIndex", () => {
     expect(summary).toEqual({ nodes: 3, versions: 2, quarantined: 0 });
     const nodes = new Map<string, unknown>();
     for (const line of fs.files.get("archive/nodes.jsonl")!.split("\n").filter(Boolean)) {
-      const entry = JSON.parse(line) as { hash: string; node: unknown };
+      const entry = readNode(JSON.parse(line));
       nodes.set(entry.hash, entry.node);
     }
-    const versions = fs.files.get("archive/versions.jsonl")!.split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
+    const versions = fs.files.get("archive/versions.jsonl")!.split("\n").filter(Boolean).map((line) => readVersion(JSON.parse(line)));
     expect(versions).toHaveLength(2);
-    expect(mergeRecord(versions[0]! as never, nodes)).toEqual(makeRecord("c1", "one"));
-    expect(mergeRecord(versions[1]! as never, nodes)).toEqual(makeRecord("c1", "two"));
+    expect(mergeRecord(versions[0]!, nodes)).toEqual(makeRecord("c1", "one"));
+    expect(mergeRecord(versions[1]!, nodes)).toEqual(makeRecord("c1", "two"));
     expect(fs.files.has("archive/nodes.jsonl.part")).toBe(false);
   });
 
@@ -178,12 +190,12 @@ it("reconstructs native indexes using the reference node hashes and version read
     expect(command.stdout).toContain("Deduped 1 account(s): 4 unique nodes across 2 versions.");
     expect(readFileSync(file, "utf8")).toBe(source);
     const read = (folder: string, name: string) =>
-      readFileSync(join(folder, name + ".jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-    const nodes = read(dir, "nodes");
+      readFileSync(join(folder, name + ".jsonl"), "utf8").trim().split("\n").map((line): unknown => JSON.parse(line));
+    const nodes = read(dir, "nodes").map(value => readNode(value));
     expect(nodes).toHaveLength(4);
     expect(nodes).toEqual(expect.arrayContaining(read(expected, "nodes")));
     const mapping = new Map<string, unknown>(nodes.map(({ hash, node }) => [hash, node]));
-    expect(read(dir, "versions").map(version => mergeRecord(version, mapping))).toEqual(records);
+    expect(read(dir, "versions").map(version => mergeRecord(readVersion(version), mapping))).toEqual(records);
     expect(read(dir, "quarantine")).toEqual(read(expected, "quarantine"));
   } finally {
     rmSync(root, { recursive: true, force: true });
