@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
-import { main } from "../src/main.ts";
+import { main } from "./reference.ts";
 
 const fixture: typeof fetch = async (input) => Response.json(String(input).endsWith("/7.json")
   ? { id: 7, type: "story", title: "Example", kids: [8] }

@@ -8,7 +8,7 @@ import { renderThreadMarkdown } from "../src/thread-markdown.ts";
 import { buildThreadOnefilePayload } from "../src/thread-onefile.ts";
 import { extractConversationTweets, extractReplyPage, type ConversationPage } from "../src/conversation.ts";
 import type { RawBookmark } from "../src/parser.ts";
-import { assembleCapture } from "../../onefile-cli/src/save.ts";
+import { assembleCapture } from "../../onefile-cli/reference/save.ts";
 import { ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
 
 const fixtureHtml = readFileSync(

@@ -1,0 +1,41 @@
+[
+  {
+    "segments": [],
+    "expected": "\n"
+  },
+  {
+    "segments": [
+      {
+        "start": 0.0,
+        "text": "Hello"
+      },
+      {
+        "start": 65.5,
+        "text": "World"
+      },
+      {
+        "start": 3661.25,
+        "text": "End"
+      }
+    ],
+    "expected": "1\n00:00:00,000 --> 00:01:05,500\nHello\n\n2\n00:01:05,500 --> 01:01:01,250\nWorld\n\n3\n01:01:01,250 --> 01:01:06,250\nEnd\n"
+  },
+  {
+    "segments": [
+      {
+        "start": 22.76,
+        "text": "A\nB"
+      }
+    ],
+    "expected": "1\n00:00:22,760 --> 00:00:27,760\nA\nB\n"
+  },
+  {
+    "segments": [
+      {
+        "start": -1.5,
+        "text": "Negative"
+      }
+    ],
+    "expected": "1\n-1:-1:-2,-500 --> 00:00:03,500\nNegative\n"
+  }
+]

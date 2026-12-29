@@ -1,5 +1,6 @@
 ##! Text, number and date formatting shared by both offline pages.
 
+use stdlib.html as markup
 use model
 
 ## Text split around the matches of a pattern.
@@ -14,7 +15,7 @@ export pure field(value: Any, keys: List[Any]) -> Str { model.text(value, keys) 
 
 ## Escape text for HTML content and double-quoted attributes.
 export pure escape(value: Str) -> Str {
-  value.replace("&", with: "&amp;").replace("<", with: "&lt;").replace(">", with: "&gt;").replace("\"", with: "&quot;")
+  markup.escape(value)
 }
 
 ## Group digits by thousands.

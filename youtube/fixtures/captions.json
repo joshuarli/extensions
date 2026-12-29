@@ -1,0 +1,6 @@
+[
+  {"xml":"<p t=\"1000\"><s>Hello </s><s>&amp; &#x2019;world&#8217;.</s></p>","expected":[{"start":1.0,"text":"Hello & ’world’."}]},
+  {"xml":"<text start=\"5.5\">Hi <b>there</b>.</text>","expected":[{"start":5.5,"text":"Hi there."}]},
+  {"xml":"<p t=\"0\">&#x1f600;  A\nB</p>","expected":[{"start":0.0,"text":"😀 A B"}]},
+  {"xml":"<timedtext></timedtext>","expected":[]}
+]

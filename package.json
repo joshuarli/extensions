@@ -13,7 +13,7 @@
     "build:extensions": "node scripts/build-extensions.mjs",
     "assets": "xsh/run scripts/assets.xsh",
     "assets:check": "xsh/run scripts/assets.xsh --check",
-    "icons": "node scripts/render-icons.mjs",
+    "icons": "xsh/run scripts/render-icons.xsh",
     "typecheck": "tsrs --noEmit",
     "lint": "oxlint --type-aware --threads=1",
     "vitest": "vitest",

@@ -1,0 +1,115 @@
+[
+  {
+    "player": {
+      "captions": {
+        "playerCaptionsTracklistRenderer": {
+          "captionTracks": [
+            {
+              "languageCode": "en",
+              "kind": "asr"
+            },
+            {
+              "languageCode": "en"
+            },
+            {
+              "languageCode": "ja"
+            }
+          ],
+          "audioTracks": [
+            {
+              "audioTrackId": "ja.1"
+            }
+          ]
+        }
+      }
+    },
+    "language": "en-US",
+    "expected": {
+      "languageCode": "en"
+    }
+  },
+  {
+    "player": {
+      "captions": {
+        "playerCaptionsTracklistRenderer": {
+          "captionTracks": [
+            {
+              "languageCode": "en",
+              "kind": "asr"
+            },
+            {
+              "languageCode": "en"
+            },
+            {
+              "languageCode": "ja"
+            }
+          ],
+          "audioTracks": [
+            {
+              "audioTrackId": "ja.1"
+            }
+          ]
+        }
+      }
+    },
+    "language": null,
+    "expected": {
+      "languageCode": "ja"
+    }
+  },
+  {
+    "player": {
+      "captions": {
+        "playerCaptionsTracklistRenderer": {
+          "captionTracks": [
+            {
+              "languageCode": "es"
+            },
+            {
+              "languageCode": "fr"
+            }
+          ],
+          "defaultCaptionTrackIndex": 1
+        }
+      }
+    },
+    "language": null,
+    "expected": {
+      "languageCode": "fr"
+    }
+  },
+  {
+    "player": {
+      "captions": {
+        "playerCaptionsTracklistRenderer": {
+          "captionTracks": [
+            {
+              "languageCode": "de",
+              "kind": "asr"
+            },
+            {
+              "languageCode": "en",
+              "kind": "asr"
+            }
+          ]
+        }
+      }
+    },
+    "language": null,
+    "expected": {
+      "languageCode": "de",
+      "kind": "asr"
+    }
+  },
+  {
+    "player": {
+      "captions": {
+        "playerCaptionsTracklistRenderer": {
+          "captionTracks": []
+        }
+      }
+    },
+    "language": "en",
+    "expected": null
+  }
+]

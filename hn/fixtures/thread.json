@@ -1,0 +1,7 @@
+[
+  {"id":1,"type":"story","title":"Ask HN: &amp; tea","kids":[3,2],"descendants":4,"score":19,"url":"https://example.org","extra":1},
+  {"id":2,"type":"comment","parent":1,"text":"second <script>alert(2)</script><a href='javascript:alert(3)'>bad</a>"},
+  {"id":3,"type":"comment","parent":1,"by":"alice","time":1700000000,"kids":[4],"text":"<p>first &amp; <i>italic</i><a href=\"https://example.com/?a=1&amp;b=2\" rel=\"nofollow\">link</a>"},
+  {"id":4,"type":"comment","parent":3,"kids":[5],"deleted":true},
+  {"id":5,"type":"comment","parent":4,"dead":true,"text":"reply under deleted comment"}
+]
