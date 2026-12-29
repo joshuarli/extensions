@@ -1,7 +1,5 @@
 import { join } from "node:path";
 import {
-  extractMediaJobs,
-  type ArchivedRecord,
   type ChatgptArchive,
   type MediaFailure,
   type MediaJob,
@@ -10,7 +8,6 @@ import {
 import { mediaErrorBody } from "../../lib/media.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "./storage.ts";
-import { splitLines } from "./storage.ts";
 
 export const MEDIA_DIRECTORY = "media";
 const MAX_CONCURRENCY = 4;
@@ -25,19 +22,6 @@ function discard(fs: ArchiveFs, path: string): void {
   } catch {
     return;
   }
-}
-
-export function collectMediaJobs(fs: ArchiveFs, recordsPath: string, archive: ChatgptArchive): MediaJob[] {
-  const byId = new Map<string, MediaJob>();
-  for (const line of splitLines(fs.readText(recordsPath) ?? "")) {
-    const record: ArchivedRecord | null = archive.decodeRecordLine(line);
-    if (record === null) continue;
-    for (const job of extractMediaJobs(record.record)) {
-      if (!byId.has(job.id)) byId.set(job.id, job);
-    }
-  }
-  return Array.from(byId.values()).sort((left, right) =>
-    left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 }
 
 export interface MediaDownloadDeps {
