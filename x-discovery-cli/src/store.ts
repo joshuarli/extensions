@@ -2,6 +2,8 @@ import { constants } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { Schema } from "effect";
+import { decodeXshPage } from "../../lib/xsh-tool.ts";
+import { markFollowed, readLedger, setFollowState } from "../../x-discovery-core/src/ledger.ts";
 import { FeedSchema, type ObservationRun } from "../../x-discovery-core/src/observation.ts";
 import type { CommitPageInput } from "../../x-discovery-core/src/store.ts";
 
@@ -71,4 +73,18 @@ export class CollectionStore {
     const body = JSON.stringify(data);
     this.invoke("failure", { runId, page, size: Buffer.byteLength(body), detail }, body);
   }
+}
+
+const ledgerScript = "x-discovery/ledger-state.xsh";
+
+export function trackedAuthors(path: string): Set<string> {
+  const ids = decodeXshPage(ledgerScript, [path], null, () =>
+    readLedger(path).filter(row => row.status === "followed").map(row => row.author_id));
+  return new Set(Schema.decodeUnknownSync(Schema.Array(Schema.String))(ids));
+}
+
+export function recordFollowState(path: string, author: string, at: string | null): number {
+  const count = decodeXshPage(ledgerScript, [path], { author, at }, () =>
+    at === null ? setFollowState(path, [author], "seen") : markFollowed(path, [author], at));
+  return Schema.decodeUnknownSync(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)))(count);
 }
