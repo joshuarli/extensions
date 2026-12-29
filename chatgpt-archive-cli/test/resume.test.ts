@@ -97,6 +97,53 @@ describe("append-only archive and resume", () => {
 });
 
 describe("real filesystem recovery", () => {
+  it("matches the reference import across days and restarts before checkpoint publication", () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-import-"));
+    const disk = createNodeArchiveFs();
+    const reference = createMemoryFs();
+    const dir = join(root, "chatgpt-a_b");
+    const records = join(dir, "records.jsonl");
+    const version = (title: string) => JSON.stringify({
+      format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", title)),
+    });
+    try {
+      for (const fs of [disk, reference]) {
+        fs.mkdir(dir);
+        fs.writeText(records, "{");
+        for (const [day, lines] of [["01", [version("one"), "{", version("日本語")]], ["02", [version("later")]]] as const) {
+          const legacy = join(root, "chatgpt-2026-11-" + day);
+          fs.mkdir(legacy);
+          fs.writeText(join(legacy, "records.jsonl"), lines.join("\n"));
+        }
+      }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(disk.prepare(root, "a/b")).toEqual(reference.prepare(root, "a/b"));
+        expect(disk.readText(records)).toEqual(reference.readText(records));
+        expect(disk.readText(records)).toBe("{\n" + version("日本語") + "\n");
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("rejects a different account in a colliding folder before importing any records", () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-owner-"));
+    const fs = createNodeArchiveFs();
+    try {
+      const { outputDir, state } = fs.prepare(root, "a/b");
+      const legacy = join(root, "chatgpt-2026-11-20");
+      fs.mkdir(legacy);
+      fs.writeText(join(legacy, "records.jsonl"), JSON.stringify({
+        format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", "Old")),
+      }));
+      const manifest = join(outputDir, "manifest.json");
+      fs.writeText(manifest, JSON.stringify({ accountId: "a/b" }));
+      expect(() => fs.prepare(root, "a_b")).toThrow(/another account/);
+      fs.remove(manifest);
+      fs.writeText(join(outputDir, "state.json"), JSON.stringify(state));
+      expect(() => fs.prepare(root, "a_b")).toThrow(/another account/);
+      expect(fs.readText(join(outputDir, "records.jsonl"))).toBeNull();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("preserves a torn line, appends a readable record, and atomically publishes the manifest", async () => {
     const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-resume-"));
     const dir = join(outRoot, "chatgpt-account-1");
@@ -153,7 +200,8 @@ describe("real filesystem recovery", () => {
       fs.mkdir(dir);
       fs.mkdir(legacy);
       fs.writeText(records, "{");
-      fs.writeText(join(legacy, "records.jsonl"), lineFor("old", "Old", 100, 100));
+      const legacyLine = JSON.stringify({ format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", "Old", 100, 100)) });
+      fs.writeText(join(legacy, "records.jsonl"), legacyLine);
       const summary = await runDownload({ options: options({ outRoot, noMedia: true }) },
         { archive: createFakeArchive({ active: [chat("old", "Old", 100), chat("new", "New", 200)] }), fs, reporter: createReporter(), now: () => NOW });
       expect(summary).toMatchObject({ written: 1, skipped: 1, total: 2, undecodable: 1 });

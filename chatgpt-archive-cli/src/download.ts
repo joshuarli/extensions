@@ -5,7 +5,7 @@ import type {
   MediaManifest,
   Session,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { archiveDir, readArchiveState, recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
+import { recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
 import { downloadMediaJobs } from "./media.ts";
@@ -78,14 +78,11 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   const session = await readSession(archive);
   reporter.update({ phase: "session", done: 1, total: 1, note: `account ${session.accountId}` });
 
-  const outputDir = archiveDir(options.outRoot, session.accountId);
+  const prepared = fs.prepare(options.outRoot, session.accountId);
+  const { outputDir } = prepared;
+  let state = prepared.state;
   const recordsPath = join(outputDir, "records.jsonl");
   const manifestPath = join(outputDir, "manifest.json");
-  fs.mkdir(outputDir);
-
-  // A first run can append legacy records; scan and choose the append boundary
-  // after that import rather than using a stale view of the canonical file.
-  let state = readArchiveState(fs, options.outRoot, outputDir, session.accountId, archive);
   const existing = fs.readText(recordsPath) ?? "";
   const saved = scanRecordLines(existing, archive).byId;
   const append = recordAppender(fs, recordsPath, existing);

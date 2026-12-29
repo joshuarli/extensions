@@ -1,4 +1,6 @@
-import { extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
+import { join } from "node:path";
+import { recordAppender, scanRecordLines } from "../src/state.ts";
+import { decodeArchiveState, emptyArchiveState, type ArchiveState, extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import type {
   ArchivedRecord,
   ArchiveManifest,
@@ -9,6 +11,48 @@ import type {
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "../src/storage.ts";
+
+const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
+
+export function archiveDir(outRoot: string, accountId: string): string {
+  const safeId = accountId.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80);
+  return join(outRoot, "chatgpt-" + safeId);
+}
+
+function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
+  const existing = fs.readText(recordsPath) ?? "";
+  const saved = scanRecordLines(existing, archive).byId;
+  const append = recordAppender(fs, recordsPath, existing);
+  for (const name of fs.listDirs(outRoot)) {
+    if (!LEGACY_FOLDER.test(name)) continue;
+    const legacy = scanRecordLines(fs.readText(join(outRoot, name, "records.jsonl")) ?? "", archive).byId;
+    for (const [id, line] of legacy) {
+      if (saved.has(id)) continue;
+      append(line);
+      saved.set(id, line);
+    }
+  }
+}
+
+function readArchiveState(
+  fs: ArchiveFs,
+  outRoot: string,
+  outputDir: string,
+  accountId: string,
+  archive: ChatgptArchive,
+): ArchiveState {
+  const path = join(outputDir, "state.json");
+  const raw = fs.readText(path);
+  if (raw === null) {
+    importLegacyRecords(fs, outRoot, join(outputDir, "records.jsonl"), archive);
+    return emptyArchiveState(accountId);
+  }
+  const state = decodeArchiveState(raw);
+  if (state === null || state.accountId !== accountId) {
+    throw new Error("The archive state at " + path + " is unreadable or belongs to another account.");
+  }
+  return state;
+}
 
 export interface FakeFs {
   files: Map<string, string>;
@@ -27,6 +71,11 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     bytes: bytesByName,
     renames,
     dirs,
+    prepare(root, accountId) {
+      const outputDir = archiveDir(root, accountId);
+      this.mkdir(outputDir);
+      return { outputDir, state: readArchiveState(this, root, outputDir, accountId, createFakeArchive()) };
+    },
     async mediaJobs(path, signal) {
       const jobs = new Map<string, MediaJob>();
       for await (const line of this.readLines(path)) {

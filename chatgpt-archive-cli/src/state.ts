@@ -1,7 +1,5 @@
 import { join } from "node:path";
 import {
-  decodeArchiveState,
-  emptyArchiveState,
   encodeArchiveState,
   type ArchiveState,
   type ChatgptArchive,
@@ -9,11 +7,6 @@ import {
 import { splitLines, type ArchiveFs } from "./storage.ts";
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
-
-export function archiveDir(outRoot: string, accountId: string): string {
-  const safeId = accountId.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80);
-  return join(outRoot, "chatgpt-" + safeId);
-}
 
 export function knownAccountIds(fs: ArchiveFs, outRoot: string): string[] {
   const ids = new Set<string>();
@@ -48,10 +41,6 @@ export function scanRecordLines(content: string, archive: ChatgptArchive): { byI
   return { byId, undecodable };
 }
 
-export function readRecordLines(fs: ArchiveFs, path: string, archive: ChatgptArchive): Map<string, string> {
-  return scanRecordLines(fs.readText(path) ?? "", archive).byId;
-}
-
 /** Keep a torn final line verbatim, but never append a record onto it. */
 export function recordAppender(fs: ArchiveFs, path: string, existing: string): (line: string) => void {
   let needsSeparator = existing !== "" && !existing.endsWith("\n");
@@ -59,41 +48,6 @@ export function recordAppender(fs: ArchiveFs, path: string, existing: string): (
     fs.appendText(path, (needsSeparator ? "\n" : "") + line + "\n");
     needsSeparator = false;
   };
-}
-
-function importLegacyRecords(fs: ArchiveFs, outRoot: string, recordsPath: string, archive: ChatgptArchive): void {
-  const existing = fs.readText(recordsPath) ?? "";
-  const saved = scanRecordLines(existing, archive).byId;
-  const append = recordAppender(fs, recordsPath, existing);
-  for (const name of fs.listDirs(outRoot)) {
-    if (!LEGACY_FOLDER.test(name)) continue;
-    const legacy = readRecordLines(fs, join(outRoot, name, "records.jsonl"), archive);
-    for (const [id, line] of legacy) {
-      if (saved.has(id)) continue;
-      append(line);
-      saved.set(id, line);
-    }
-  }
-}
-
-export function readArchiveState(
-  fs: ArchiveFs,
-  outRoot: string,
-  outputDir: string,
-  accountId: string,
-  archive: ChatgptArchive,
-): ArchiveState {
-  const path = join(outputDir, "state.json");
-  const raw = fs.readText(path);
-  if (raw === null) {
-    importLegacyRecords(fs, outRoot, join(outputDir, "records.jsonl"), archive);
-    return emptyArchiveState(accountId);
-  }
-  const state = decodeArchiveState(raw);
-  if (state === null || state.accountId !== accountId) {
-    throw new Error("The archive state at " + path + " is unreadable or belongs to another account.");
-  }
-  return state;
 }
 
 export function writeArchiveState(fs: ArchiveFs, outputDir: string, state: ArchiveState): void {

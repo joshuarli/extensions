@@ -58,9 +58,12 @@ proc scan(path: Path) -> Result[record.Scan, Error] {
   record.Scan(by_id:, undecodable:)
 }
 
+## Account directory and checkpoint after first-run imports.
+export type Prepared = {dir: Path, checkpoint: state.State}
+
 ## Validate the account before creating a directory or importing any legacy data.
-export proc resume(root: Path, expected: Str, current: Str) -> Result[History, Error] {
-  if current.trim() == "" or current != expected { fail "The archive account changed." }
+export proc prepare(root: Path, current: Str) -> Result[Prepared, Error] {
+  if current.trim() == "" { fail "The archive account changed." }
   let safe = rx"[^A-Za-z0-9_-]+".replace(current, with: "_")[..80]
   let dir = root / f"chatgpt-{safe}"
   if dir.exists(follow_symlinks: false)? and !dir.is_dir()? { fail "Invalid archive directory" }
@@ -73,12 +76,18 @@ export proc resume(root: Path, expected: Str, current: Str) -> Result[History, E
     if json.get(json.read(manifest)?, ["accountId"], null) != current { fail "The manifest belongs to another account." }
   }
   dir.mkdir(parents: true)?
-  var index = scan(records)?
   if !file.exists()? {
-    import_legacy(root, records, index.by_id)
-    index = scan(records)?
+    import_legacy(root, records, scan(records)?.by_id)
   }
-  History(dir:, checkpoint:, saved: index.by_id, undecodable: index.undecodable)
+  Prepared(dir:, checkpoint:)
+}
+
+## Load saved versions for local selection and checkpoint coverage.
+export proc resume(root: Path, expected: Str, current: Str) -> Result[History, Error] {
+  if current != expected { fail "The archive account changed." }
+  let account = prepare(root, current)?
+  let index = scan(account.dir / "records.jsonl")?
+  History(dir: account.dir, checkpoint: account.checkpoint, saved: index.by_id, undecodable: index.undecodable)
 }
 
 pure covered(chat: Chat, saved: Map[record.Saved]) -> Bool {
