@@ -1,4 +1,5 @@
 #!/bin/sh
 set -eu
-root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+script=$(realpath "$0")
+root=$(dirname "$script")
 exec "$root/xsh/run" "$root/cli/main.xsh" "$@"

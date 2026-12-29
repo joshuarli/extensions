@@ -51,7 +51,8 @@ if name == "chatgpt" and (args.len() == 1 or args[1] in ["dedup", "--help", "-h"
 }
 if name in ["x", "chatgpt"] {
   let node = process.which("node")?
-  unix.exec(process.command_argv(node, [node.display(), (root / "cli/src/cli.ts").display(), @args]))?
+  let script = if name == "x" { "x-archive-cli/src/cli.ts" } else { "chatgpt-archive-cli/src/cli.ts" }
+  unix.exec(process.command_argv(node, [node.display(), (root / script).display(), @args[1..]]))?
 }
 eprint f"dl: unknown command \"{name}\""
 io.write_stderr(USAGE)

@@ -18,7 +18,7 @@ Run `pnpm dl <command>` from this checkout, or add a `dl` link to a directory on
 
 ```sh
 mkdir -p ~/.local/bin
-ln -s "$PWD/cli/src/cli.ts" ~/.local/bin/dl
+ln -s "$PWD/dl" ~/.local/bin/dl
 ```
 
 | Command | Purpose | Default output |

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -8,31 +8,31 @@ import { help as onefileHelp } from "../../onefile-cli/reference/args.ts";
 import { help as hnHelp } from "../../hackernews-archive-cli/test/reference.ts";
 import { help as youtubeHelp } from "../../youtube-transcript-cli/test/reference.ts";
 import { describe, expect, it, vi } from "vitest";
-import { main } from "../src/main.ts";
+const launcher = join(import.meta.dirname, "../../dl");
 
 describe("dl dispatcher", () => {
-  it("lists commands on help", async () => {
-    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  it("lists commands through both new and existing installation links", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dl-link-"));
     try {
-      expect(await main(["--help"])).toBe(0);
-      const text = output.mock.calls.map((call) => String(call[0])).join("");
-      expect(text).toContain("dl <command>");
-      expect(text).toContain("youtube");
-      expect(text).toContain("chatgpt");
-      expect(text).toContain("archive a Hacker News discussion");
+      for (const [name, entry] of [["native", launcher], ["legacy", join(import.meta.dirname, "../src/cli.ts")]] as const) {
+        const link = join(dir, name);
+        symlinkSync(entry, link);
+        const result = spawnSync(link, ["--help"], { cwd: dir, encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("dl <command>");
+        expect(result.stdout).toContain("youtube");
+        expect(result.stdout).toContain("chatgpt");
+        expect(result.stdout).toContain("archive a Hacker News discussion");
+      }
     } finally {
-      output.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("rejects unknown commands", async () => {
-    const output = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    try {
-      expect(await main(["nope"])).toBe(2);
-      expect(output.mock.calls.map((call) => String(call[0])).join("")).toContain('unknown command "nope"');
-    } finally {
-      output.mockRestore();
-    }
+  it("rejects unknown commands", () => {
+    const result = spawnSync(launcher, ["nope"], { encoding: "utf8" });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('unknown command "nope"');
   });
 });
 
