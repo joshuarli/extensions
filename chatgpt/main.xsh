@@ -18,6 +18,24 @@ proc output_dir(words: List[Str]) -> Result[Path, Error] {
   if root != "" { fp"{root}/chatgpt" } else { fp"{e"HOME"?}/.local/share/dl/chatgpt" }
 }
 
+if !args.is_empty() and args[0] == "dedup" and ("--help" in args or "-h" in args) {
+  let help = r"""dl chatgpt dedup — rebuild the local conversation indexes offline
+
+Usage:
+  dl chatgpt dedup [--out DIR]
+
+Options:
+  --out DIR   root containing chatgpt-* account folders
+  --help, -h  show this help
+
+Example:
+  dl chatgpt dedup --out ./archive
+
+The default root is CHATGPT_ARCHIVE_DOWNLOADS or $DL_ROOT/chatgpt.
+The command leaves records.jsonl untouched and quarantines invalid lines."""
+  print $help
+  exit 0
+}
 if args.is_empty() or "--help" in args or "-h" in args {
   io.write_stdout(USAGE)
   exit 0
