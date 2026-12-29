@@ -9,15 +9,8 @@ proc pack(file: onefile_archive.File) -> Result[Bytes, Error] {
   if file.data.len() == 0 or mime not in ["text/html", "text/css", "text/javascript", "application/javascript", "module", "application/json", "text/plain", "text/xml", "application/xml", "image/svg+xml", "text/x-component"] {
     return file.data
   }
-  tempdir dir {
-    let source = dir / "source"
-    let destination = dir / "compressed"
-    source.write(file.data)?
-    compression.transform(source:, destination:, format: "deflate-raw")?
-    let compressed = destination.read_bytes()?
-    if compressed.len() < file.data.len() { return compressed }
-  }
-  file.data
+  let compressed = compression.compress(file.data, .Deflate)?
+  if compressed.len() < file.data.len() { compressed } else { file.data }
 }
 
 pure word(value: Int) -> Result[Bytes, Error] { bytes.pack_le(value, 2) }
