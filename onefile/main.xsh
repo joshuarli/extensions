@@ -3,8 +3,26 @@ use explode
 use repack
 use save
 
-on SIGINT [io] { eprint "Interrupted; closing the capture tab."; exit 130 }
-on SIGTERM [io] { eprint "Interrupted; closing the capture tab."; exit 130 }
+# Hooks get a snapshot of local variables. The connection stays shared with cleanup.
+let signals = sqlite.memory()?
+let _ = signals.execute("CREATE TABLE stopped (signal TEXT)")?
+proc finish() {
+  let rows = signals.query("SELECT signal FROM stopped")?.rows
+  return Ok(()) when rows.is_empty()
+  let signal = rows[0][0].require(Str)?
+  eprint "Interrupted. Complete archives are kept. Re-run to retry."
+  io.flush_stderr()
+  process.set_signal_action(signal, "default")
+  # XSH absorbs self-signals while a hook is armed, including in cleanup.
+  unix.exec(process.command_argv("kill", ["kill", "-s", signal, f"{process.current_pid()?}"]))
+}
+defer finish()
+on SIGINT [fs, process, error] {
+  let _ = signals.execute("INSERT INTO stopped VALUES ('INT')")?
+}
+on SIGTERM [fs, process, error] {
+  let _ = signals.execute("INSERT INTO stopped VALUES ('TERM')")?
+}
 
 proc start(argv: List[Str]) -> Int {
   if argv.is_empty() or "--help" in argv or "-h" in argv {

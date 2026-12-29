@@ -33,6 +33,7 @@ proc exchange(tab: ProcessHandle, message: Str) -> Result[Any, Error] {
 }
 
 proc close(tab: ProcessHandle) {
+  # A signal can reap the driver before cleanup. Drain a live tab before cancellation.
   let _ = tab.close_stdin()
   let _ = tab.read_stdout(65536, timeout: 5s)
   tab.cancel()

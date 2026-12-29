@@ -1,4 +1,7 @@
-import { spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { help as notesHelp } from "../../apple-notes-cli/reference/args.ts";
 import { help as onefileHelp } from "../../onefile-cli/reference/args.ts";
@@ -55,6 +58,30 @@ it("preserves Onefile help and rejects invalid save options before opening a bro
   expect(run("--version")).toMatchObject({ status: 0, stdout: "onefile 0.1.0\n", stderr: "" });
   for (const args of [[], ["file:///a"], ["https://example.com", "--out"], ["https://example.com", "--backend=invalid"]]) {
     expect(run("save", ...args)).toMatchObject({ status: 2, stdout: "", stderr: expect.stringContaining("Try onefile --help.") });
+  }
+});
+
+it.each(["SIGINT", "SIGTERM"] as const)("stops Onefile and its blocked driver on %s", async signal => {
+  const dir = mkdtempSync(join(tmpdir(), "onefile-stop-"));
+  const started = join(dir, "started");
+  writeFileSync(join(dir, "shadowdriver-tab"), "#!/bin/sh\necho $$ > \"$STARTED\"\nexec sleep 30\n", { mode: 0o755 });
+  const child = spawn(join(import.meta.dirname, "../../dl"), ["onefile", "save", "https://example.org", "--out", dir], {
+    env: { ...process.env, STARTED: started, PATH: dir + ":" + process.env["PATH"] },
+  });
+  let stderr = "";
+  child.stderr.on("data", chunk => { stderr += String(chunk); });
+  const exit = once(child, "exit");
+  try {
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), 10_000);
+    const pid = Number(readFileSync(started, "utf8"));
+    child.kill(signal);
+    expect(await exit).toEqual([null, signal]);
+    expect(stderr).toContain("Complete archives are kept");
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+    expect(readdirSync(dir).sort()).toEqual(["shadowdriver-tab", "started"]);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

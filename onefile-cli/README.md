@@ -21,6 +21,8 @@ The command opens a new tab, waits for load, captures the page, writes the archi
 
 `repack` converts an existing archive between layouts: it explodes the input in memory and rebuilds it, preserving the page, entry bytes and MIME types, and metadata. `--portable` writes the inline layout; omit it for the appended layout. The output keeps the input's base name and swaps the suffix.
 
+An interrupt closes the capture tab and leaves completed archives in place. The native command re-raises SIGINT or SIGTERM after cleanup. The old Node command returned an ordinary exit code of 130 on Ctrl-C.
+
 The native [Onefile command](../onefile/main.xsh) reads the same generated capture and loader scripts as the suite. Saving requires `shadowdriver-tab` on PATH. The driver limits the tab to the initial origin. If a page redirects to a different origin, supply the final URL directly. URLs with embedded credentials are refused. Each resource request checks redirects and limits the body to 5 MB. Only the origin observed by the driver can authorize local copies. This URL check cannot prevent DNS rebinding.
 
 To test both layouts with a fresh browser profile, set `SHADOWDRIVER_CHROMIUM_BINARY` to the Chromium executable and run the native suite. The fixture uses a loopback server. The [TypeScript reader](../onefile-core/src/explode.ts) checks the saved page, image, module dependency and missing resource. The old command under `reference/` is only for tests.
