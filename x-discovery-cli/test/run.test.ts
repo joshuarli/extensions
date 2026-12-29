@@ -1,3 +1,4 @@
+import { CollectionStore } from "../src/store.ts";
 import { spawnSync, execFile } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
@@ -227,4 +228,144 @@ it("shares project judgments, rank order and cache keys across the native and re
   expect((await deriveFindings({ outDir: directory, project })).cached).toBe(false);
   expect(saved()).toEqual(actual);
   expect(native(["report"]).stdout).toBe(buildReport(directory));
+});
+
+describe("native discovery transactions", () => {
+  const stamp = "2026-12-01T00:00:00.000Z";
+  const account = "1725684628491739136";
+
+  function batch(run: ReturnType<typeof newRun>) {
+    return {
+      runId: run.runId, accountId: account, feed: run.feed, page: 1, cursor: "cursor-雪",
+      data: { z: 1, a: ["雪", null, "\n", "🍿"] },
+      posts: [
+        post("11", "Criterion 🍿\n雪", "abc", "1"),
+        { ...post("1", "new version", "def", "2"), entry_id: "entry-1" },
+      ],
+      accounting: { total: 2, posts: 2, cursors: 1, nonPost: 0, unavailable: 0, unsupported: 0, postBearingUnsupported: 0, modulePosts: 0 },
+    };
+  }
+
+  it("matches SDK content hashes, retries, checkpoints, observations, failures and final status", () => {
+    const target = join(directory, "native");
+    const native = new CollectionStore(target);
+    expect(native.latest).toBeNull();
+    const path = join(target, "discovery.db");
+    const sdk = new DiscoveryStore(join(directory, "reference.db"));
+    const saved = new DiscoveryStore(path);
+    const run = newRun(account, "home-following", 2, stamp);
+    try {
+      for (const writer of [native, sdk]) {
+        writer.beginRun(run);
+        writer.commitPage(batch(run));
+        writer.commitPage(batch(run));
+        expect(writer.readCheckpoint(run.runId)).toBe("cursor-雪");
+        writer.saveFailure(run.runId, 2, { error: "bad page" }, "invalid");
+        writer.finishRun(run.runId, "failed", stamp);
+      }
+      expect(new CollectionStore(target).latest).toEqual({ accountId: account, feed: run.feed });
+      expect(native.postIds()).toEqual(sdk.allPosts().map(p => p.tweet_id));
+      expect(saved.allPosts()).toEqual(sdk.allPosts());
+      expect(saved.runs()).toEqual(sdk.runs());
+      expect(saved.observations(run.runId)).toEqual(sdk.observations(run.runId));
+      expect(saved.failures(run.runId)).toEqual(sdk.failures(run.runId));
+      expect(saved.accounting(run.runId, 1)).toEqual(sdk.accounting(run.runId, 1));
+      for (const page of [1, 2]) expect(saved.rawPage(run.runId, page)).toEqual(sdk.rawPage(run.runId, page));
+      sdk.commitPage(batch(run));
+      saved.commitPage(batch(run));
+      const versions = (file: string) => {
+        const db = new DatabaseSync(file);
+        try { return db.prepare("SELECT * FROM posts ORDER BY tweet_id, hash").all(); }
+        finally { db.close(); }
+      };
+      expect(versions(path)).toEqual(versions(join(directory, "reference.db")));
+    } finally { saved.close(); sdk.close(); }
+  });
+
+  it("preserves large responses and optional post fields with a live lease", () => {
+    const native = new CollectionStore(directory);
+    const run = newRun(account, "home-for-you", 1);
+    expect(native.acquireJobLock(account, run.runId)).toBe(true);
+    native.beginRun(run);
+    const data = { text: "a".repeat(17 * 1024 * 1024) + "雪" };
+    const { relationship: _relationship, ...minimal } = post("12", "optional", "user", "4");
+    native.commitPage({ ...batch(run), posts: [minimal], data, cursor: null });
+    expect(native.readCheckpoint(run.runId)).toBeNull();
+    const sdk = new DiscoveryStore(join(directory, "discovery.db"));
+    try {
+      const saved = sdk.rawPage(run.runId, 1);
+      expect(JSON.stringify(saved) === JSON.stringify(data)).toBe(true);
+      expect(sdk.observations(run.runId)[0]?.relationship).toBe("original");
+      expect(native.postIds()).toContain("12");
+    } finally { sdk.close(); }
+  });
+
+  it("rejects truncated response bytes before a failure replaces the previous page", () => {
+    const native = new CollectionStore(directory);
+    const run = newRun(account, "profile", 1);
+    native.beginRun(run);
+    native.commitPage(batch(run));
+    const checkout = join(import.meta.dirname, "../..");
+    const result = spawnSync(join(checkout, "xsh/run"), [
+      join(checkout, "x-discovery/collection.xsh"), directory, "failure",
+    ], {
+      encoding: "utf8",
+      input: JSON.stringify({ runId: run.runId, page: 1, detail: "invalid", size: 20 }) + "\n{}",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Incomplete discovery response.");
+    const saved = new DiscoveryStore(join(directory, "discovery.db"));
+    try {
+      expect(saved.rawPage(run.runId, 1)).toEqual(batch(run).data);
+      expect(saved.failures(run.runId)).toEqual([]);
+    } finally { saved.close(); }
+  });
+
+  it("rolls back every page row when the final checkpoint write fails", () => {
+    const native = new CollectionStore(directory);
+    const run = newRun(account, "home-for-you", 2);
+    native.beginRun(run);
+    const db = new DatabaseSync(join(directory, "discovery.db"));
+    try {
+      db.exec("CREATE TRIGGER fail_checkpoint BEFORE UPDATE ON checkpoints BEGIN SELECT RAISE(ABORT,'blocked checkpoint'); END");
+      expect(() => native.commitPage(batch(run))).toThrow("blocked checkpoint");
+      for (const table of ["raw_pages", "page_accounting", "observations"]) {
+        expect(db.prepare("SELECT count(*) AS n FROM " + table + " WHERE run_id=?").get(run.runId)).toMatchObject({ n: 0 });
+      }
+      expect(native.postIds()).toEqual(["1"]);
+      expect(native.readCheckpoint(run.runId)).toBeNull();
+      db.exec("DROP TRIGGER fail_checkpoint");
+      native.commitPage(batch(run));
+      expect(native.readCheckpoint(run.runId)).toBe("cursor-雪");
+    } finally { db.close(); }
+  });
+
+  it("shares the SDK lease, checks expiry and takeover, and lets profile samples proceed", () => {
+    const native = new CollectionStore(directory);
+    const sdk = new DiscoveryStore(join(directory, "discovery.db"));
+    const run = newRun(account, "home-for-you", 1);
+    const profile = newRun(account, "profile", 1);
+    try {
+      native.beginRun(run);
+      expect(sdk.acquireJobLock(account, run.runId, "2000-01-01T00:00:00.000Z")).toBe(true);
+      expect(() => native.commitPage(batch(run))).toThrow("expired");
+      native.renewJobLock(account, run.runId, stamp);
+      expect(native.acquireJobLock(account, "other", "2026-12-01T00:09:59.999Z")).toBe(false);
+      expect(native.acquireJobLock(account, "other", "2026-12-01T00:10:00.000Z")).toBe(true);
+      native.releaseJobLock(account, run.runId);
+      expect(() => native.renewJobLock(account, run.runId)).toThrow("lost");
+      expect(() => native.commitPage(batch(run))).toThrow("taken over");
+      expect(() => native.saveFailure(run.runId, 1, {}, "bad")).toThrow("taken over");
+      expect(() => native.finishRun(run.runId, "stopped")).toThrow("taken over");
+      expect(sdk.failures(run.runId)).toEqual([]);
+      native.beginRun(profile);
+      native.commitPage(batch(profile));
+      native.finishRun(profile.runId, "done");
+      expect(sdk.observations(profile.runId)).toHaveLength(2);
+      native.releaseJobLock(account, "other");
+      expect(sdk.acquireJobLock(account, run.runId)).toBe(true);
+      native.commitPage(batch(run));
+      native.finishRun(run.runId, "done");
+    } finally { sdk.close(); }
+  });
 });

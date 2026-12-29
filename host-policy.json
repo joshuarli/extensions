@@ -355,6 +355,7 @@
   "x-discovery-cli/src/main.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/observe.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/run.ts": "pending: x-discovery-cli host implementation until native differential parity",
+  "x-discovery-cli/src/store.ts": "pending: bridge the discovery host to XSH until collection runs natively",
   "x-discovery-cli/test/args.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
   "x-discovery-cli/test/args.ts": "test: original discovery parser for differential command checks",
   "x-discovery-cli/test/follow.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
