@@ -1,7 +1,6 @@
 # YouTube transcript CLI
 
-Fetch a YouTube transcript from the terminal using the same domain logic as the
-YouTube Transcript feature in the suite:
+Fetch a YouTube transcript from the terminal with the native [XSH command](../youtube/main.xsh). Its tests compare output with the browser core.
 
 ```sh
 pnpm dl youtube "https://www.youtube.com/watch?v=VIDEO_ID"

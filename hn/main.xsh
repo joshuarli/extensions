@@ -16,11 +16,9 @@ proc finish() {
 defer finish()
 on SIGINT [fs, process, error] {
   let _ = signals.execute("INSERT INTO stopped VALUES ('INT')")?
-  exit 130
 }
 on SIGTERM [fs, process, error] {
   let _ = signals.execute("INSERT INTO stopped VALUES ('TERM')")?
-  exit 143
 }
 
 exit command.start(args)?

@@ -66,6 +66,7 @@ export proc start(argv: List[Str]) -> Result[Int, Error] {
     (dir / "file").write("not complete")
     process.kill(process.current_pid()?, argv[0])
     time.sleep(1s)
+    (dir / "file").rename(to: p"published")
   }
   0
 }
@@ -77,5 +78,6 @@ export proc start(argv: List[Str]) -> Result[Int, Error] {
     assert child.status.signal_number()? == number
     assert "Interrupted." in child.stderr.decode_lossy()
     assert !(dir / "stage").exists()?
+    assert !(dir / "published").exists()?
   }
 }

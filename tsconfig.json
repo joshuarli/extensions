@@ -32,7 +32,6 @@
     "apple-notes-cli/test/**/*.ts",
     "hackernews-archive-core/src/**/*.ts",
     "hackernews-archive-core/test/**/*.ts",
-    "hackernews-archive-cli/src/**/*.ts",
     "hackernews-archive-cli/test/**/*.ts",
     "chatgpt-archive-core/src/**/*.ts",
     "chatgpt-archive-core/test/**/*.ts",

@@ -6,7 +6,7 @@ import { fetchThread } from "../../hackernews-archive-core/src/client.ts";
 import { renderThread } from "../../hackernews-archive-core/src/render.ts";
 import { threadId } from "../../hackernews-archive-core/src/thread.ts";
 
-const help = `hackernews-archive — archive a public Hacker News discussion
+export const help = `hackernews-archive — archive a public Hacker News discussion
 
 Usage:
   dl hn <item-url|id> [--format html|json] [--out FILE]
