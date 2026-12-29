@@ -144,12 +144,14 @@ either way.
   printable ASCII, Node applies the original locale comparison to all rows
   in insertion order. This preserves ties until XSH supports that comparison.
 - **Media**: `x-archive/media.xsh` keeps original attachment positions, chooses
-  the highest-bitrate MP4 and gives quoted files distinct names. Node checks
-  for existing files and starts up to four `x-profile/download.xsh` workers.
-  They use the same public HTTP transfer code as profile archives. Each worker
-  stages one file at a time under `media/`. One XSH publisher renames
+  the highest-bitrate MP4 and gives quoted files distinct names.
+  `x-profile/publish.xsh` checks for existing files, assigns missing jobs to
+  up to four slots and reports progress and final counts. Node launches one
+  `x-profile/download.xsh` process per slot and stops blocked reads on
+  interruption. Each worker uses the profile archiver’s public HTTP transfer
+  code and stages one file at a time under `media/`. The publisher renames
   completed downloads and atomically updates `media-index.json` with sorted
-  digest keys. Before reusing a peer, it verifies the staged hardlink itself
+  digest keys before reusing a slot. Before reusing a peer, it verifies the staged hardlink itself
   and rejects symlinks. `x-archive/manifest.xsh`
   matches results by filename and returns entries in export order.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy

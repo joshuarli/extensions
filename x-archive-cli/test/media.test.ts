@@ -1,11 +1,14 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaJob } from "../src/fs-store.ts";
 import { downloadPostsMedia } from "../src/media.ts";
+
+vi.mock("node:child_process", { spy: true });
 
 const job = (filename: string, path: string): MediaJob => ({
   tweet_id: "1", index: 0, kind: "photo", url: path, filename,
@@ -211,6 +214,56 @@ describe("media size limit", () => {
 });
 
 describe("streaming media workers", () => {
+  it("cleans staging if the publisher cannot start", async () => {
+    vi.mocked(spawn).mockImplementationOnce(() => { throw new Error("cannot start"); });
+    await expect(downloadPostsMedia([job("a.jpg", baseUrl + "/small")], {
+      folder: root, maxBytes: 0, signal: new AbortController().signal,
+    })).rejects.toThrow("cannot start");
+    expect(mediaFiles()).toEqual([]);
+  });
+
+  it("resumes only missing filenames and reports the pending count before progress", async () => {
+    mkdirSync(join(root, "media"));
+    const existing = join(root, "media", "existing.jpg");
+    writeFileSync(existing, "keep");
+    const events: string[] = [];
+    const jobs = [job("existing.jpg", baseUrl + "/error"), job("fresh.jpg", baseUrl + "/small")];
+    const options = {
+      folder: root, maxBytes: 0, signal: new AbortController().signal, resume: true,
+      onPlan: (total: number) => events.push("plan " + total),
+      onProgress: ({ downloaded }: { downloaded: number }) => events.push("saved " + downloaded),
+    };
+    expect(await downloadPostsMedia(jobs, options)).toMatchObject({ total: 1, downloaded: 1 });
+    expect(await downloadPostsMedia(jobs, options)).toMatchObject({ total: 0, downloaded: 0 });
+    expect(events).toEqual(["plan 1", "saved 1", "plan 0"]);
+    expect(readFileSync(existing, "utf8")).toBe("keep");
+    expect(Object.fromEntries(attempts)).toEqual({ "/small": 1 });
+    expect(mediaFiles().sort()).toEqual(["existing.jpg", "fresh.jpg"]);
+  });
+
+  it("rejects an unsafe filename before assigning any jobs", async () => {
+    await expect(downloadPostsMedia([job("ok", baseUrl + "/small"), job("../other", baseUrl + "/small")], {
+      folder: root, maxBytes: 0, signal: new AbortController().signal,
+    })).rejects.toThrow("Invalid media filename");
+    expect(attempts.size).toBe(0);
+    expect(mediaFiles()).toEqual([]);
+  });
+
+  it("processes out-of-order completions while the first slot is stalled", async () => {
+    const controller = new AbortController();
+    const jobs = [job("blocked", baseUrl + "/stall"), ...Array.from({ length: 7 }, (_, i) => job(i + ".jpg", baseUrl + "/small"))];
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    try {
+      const result = await downloadPostsMedia(jobs, {
+        folder: root, maxBytes: 0, signal: controller.signal,
+        onProgress: progress => { if (progress.downloaded === 7) controller.abort(); },
+      });
+      expect(result).toMatchObject({ total: 8, downloaded: 7, stopped: true, failed: [] });
+      expect(result.downloadedDetails.map(file => file.filename).sort()).toEqual(mediaFiles().sort());
+      expect(mediaFiles()).toHaveLength(7);
+    } finally { clearTimeout(timeout); }
+  });
+
   it("reuses workers, retries failures three times and follows a redirect", async () => {
     const progress: number[] = [];
     const jobs = ["/retry", "/tiny", "/page", "/error", "/small", "/small", "/small", "/small"];

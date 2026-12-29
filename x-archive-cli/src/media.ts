@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
@@ -8,65 +8,27 @@ import { type MediaJob } from "./fs-store.ts";
 import { type MediaExportResult, type MediaExportProgress } from "../../x-archive-core/src/export-types.ts";
 import { formatMediaSize } from "../../lib/media.ts";
 
-const CONCURRENCY = 4;
 const checkout = join(import.meta.dirname, "../..");
-const bytes = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
-const decodeTransfer = Schema.decodeUnknownSync(Schema.Union([
-  Schema.Struct({ status: Schema.Literal("downloaded"), bytes, sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)) }),
-  Schema.Struct({ status: Schema.Literal("skipped"), bytes }),
-  Schema.Struct({ status: Schema.Literal("failed"), error: Schema.String }),
-]));
-
-export function filterCompletedMedia(jobs: readonly MediaJob[], folder: string): MediaJob[] {
-  return jobs.filter((job) => !existsSync(join(folder, "media", job.filename)));
-}
-
-function isSafeFilename(filename: string): boolean {
-  return filename !== "" && filename !== "." && filename !== ".."
-    && !filename.includes("/") && !filename.includes("\\") && !filename.includes("\0");
-}
-
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const decodePlan = Schema.decodeUnknownSync(Schema.Struct({ slots: Schema.Array(count), total: count }));
 const decodeReceipt = Schema.decodeUnknownSync(Schema.Struct({
-  slot: Schema.Number.check(Schema.isInt()), error: Schema.NullOr(Schema.String),
+  slot: count, next: Schema.NullOr(count),
+  progress: Schema.Struct({ total: count, downloaded: count, failed: count, skipped: count }),
 }));
-
-function startPublisher(tempDir: string) {
-  const child = spawn(join(checkout, "xsh/run"), [join(checkout, "x-profile/publish.xsh"), tempDir], {
-    stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32",
-  });
-  const closed = new Promise<number | null | Error>(resolve => {
-    child.once("error", resolve);
-    child.once("close", resolve);
-  });
-  child.stdin.once("error", () => child.kill());
-  const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const results = replies[Symbol.asyncIterator]();
-  return {
-    async publish(slot: number, filename: string, sha256: string) {
-      // Each worker holds its staging slot until its ordered reply arrives.
-      child.stdin.write(JSON.stringify({ slot, filename, sha256 }) + "\n");
-      const reply = await results.next();
-      if (reply.done) throw new Error("Media publication ended without a result.");
-      const receipt = decodeReceipt(JSON.parse(reply.value));
-      if (receipt.slot !== slot) throw new Error("Unexpected media publication result.");
-      return receipt.error;
-    },
-    async finish() {
-      child.stdin.end();
-      const status = await closed;
-      replies.close();
-      if (status instanceof Error) throw status;
-      if (status !== 0) throw new Error("Media publisher failed.");
-    },
-  };
-}
+const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
+  total: count, downloaded: count,
+  failed: Schema.Array(Schema.Struct({ filename: Schema.String, error: Schema.String, publication: Schema.Boolean })),
+  skipped: Schema.Array(Schema.Struct({ filename: Schema.String, bytes: count })),
+  downloadedDetails: Schema.Array(Schema.Struct({
+    filename: Schema.String, bytes: count, sha256: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  })),
+}));
 
 export const formatSize = formatMediaSize;
 
 async function transferWorker(
   tempDir: string, slot: number, options: MediaDownloadOptions,
-  next: () => MediaJob | undefined,
-  publish: (job: MediaJob, result: ReturnType<typeof decodeTransfer>, slot: number) => Promise<void>,
+  jobs: readonly MediaJob[], first: number, publish: (slot: number, result: string) => Promise<number | null>,
 ): Promise<void> {
   const { signal, maxBytes } = options;
   if (signal.aborted) return;
@@ -87,15 +49,15 @@ async function transferWorker(
   const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
   const results = replies[Symbol.asyncIterator]();
   async function* requests() {
-    while (!signal.aborted) {
-      const job = next();
-      if (!job) return;
-      if (!isSafeFilename(job.filename)) throw new Error("Invalid media filename");
+    let index: number | null = first;
+    while (!signal.aborted && index !== null) {
+      const job = jobs[index];
+      if (!job) throw new Error("Invalid media assignment.");
       yield JSON.stringify(job.url) + "\n";
       const reply = await results.next();
       if (signal.aborted) return;
       if (reply.done) throw new Error("Media download ended without a result.");
-      await publish(job, decodeTransfer(JSON.parse(reply.value)), slot);
+      index = await publish(slot, reply.value);
     }
   }
   signal.addEventListener("abort", stop, { once: true });
@@ -119,6 +81,8 @@ export interface MediaDownloadOptions {
   folder: string;
   maxBytes: number;
   signal: AbortSignal;
+  resume?: boolean;
+  onPlan?: (total: number) => void;
   onProgress?: (progress: MediaExportProgress) => void;
 }
 
@@ -126,40 +90,72 @@ export async function downloadPostsMedia(
   jobs: readonly MediaJob[],
   options: MediaDownloadOptions,
 ): Promise<MediaExportResult> {
-  const { folder, signal } = options;
-  const mediaDir = join(folder, "media");
+  const mediaDir = join(options.folder, "media");
   mkdirSync(mediaDir, { recursive: true });
   const tempDir = mkdtempSync(join(mediaDir, ".download-"));
-  const failed: Array<{ filename: string; error: string }> = [];
-  const skipped: Array<{ filename: string; bytes: number }> = [];
-  const downloadedDetails: Array<{ filename: string; bytes: number; sha256: string }> = [];
-  let downloaded = 0;
-  let cursor = 0;
-  const total = jobs.length;
-  let publisher: ReturnType<typeof startPublisher> | undefined;
-  async function publish(job: MediaJob, result: ReturnType<typeof decodeTransfer>, slot: number) {
-    const { filename } = job;
-    if (result.status === "downloaded") {
-      publisher ??= startPublisher(tempDir);
-      const error = await publisher.publish(slot, filename, result.sha256);
-      if (error !== null) failed.push({ filename, error: error.slice(0, 160) });
-      else {
-        downloaded += 1;
-        downloadedDetails.push({ filename, bytes: result.bytes, sha256: result.sha256 });
-      }
-    } else if (result.status === "skipped") skipped.push({ filename, bytes: result.bytes });
-    else failed.push({ filename, error: result.error });
-    options.onProgress?.({ downloaded, failed: failed.length, skipped: skipped.length, total });
+  try {
+    return await coordinate(tempDir, jobs, options);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function coordinate(tempDir: string, jobs: readonly MediaJob[], options: MediaDownloadOptions): Promise<MediaExportResult> {
+  const { signal } = options;
+  const child = spawn(join(checkout, "xsh/run"), [
+    join(checkout, "x-profile/publish.xsh"), tempDir, options.resume ? "resume" : "all",
+  ], { stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+  const closed = new Promise<number | null | Error>(resolve => {
+    child.once("error", resolve);
+    child.once("close", resolve);
+  });
+  let problem = "";
+  child.stderr.setEncoding("utf8").on("data", (line: string) => { problem += line; });
+  child.stdin.once("error", () => child.kill());
+  const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const results = replies[Symbol.asyncIterator]();
+  async function read(): Promise<unknown> {
+    const reply = await results.next();
+    if (reply.done) {
+      const status = await closed;
+      if (status instanceof Error) throw status;
+      throw new Error(problem.trim() || "Media publisher ended without a result.");
+    }
+    return JSON.parse(reply.value);
+  }
+  async function publish(slot: number, result: string): Promise<number | null> {
+    // Replies are ordered by submission. The worker cannot reuse its stage until acknowledged.
+    child.stdin.write(result + "\n");
+    const receipt = decodeReceipt(await read());
+    if (receipt.slot !== slot) throw new Error("Unexpected media publication result.");
+    options.onProgress?.(receipt.progress);
+    return receipt.next;
   }
   try {
-    const workers = Array.from({ length: Math.min(CONCURRENCY, total) }, (_, slot) =>
-      transferWorker(tempDir, slot, options, () => jobs[cursor++], publish));
+    child.stdin.write(JSON.stringify(jobs.map(job => job.filename)) + "\n");
+    const plan = decodePlan(await read());
+    options.onPlan?.(plan.total);
+    const workers = plan.slots.map((first, slot) => transferWorker(tempDir, slot, options, jobs, first, publish));
     const settled = await Promise.allSettled(workers);
-    const failure = settled.find((result) => result.status === "rejected");
+    const failure = settled.find(result => result.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
+    child.stdin.end();
+    const summary = decodeSummary(await read());
+    const status = await closed;
+    if (status instanceof Error) throw status;
+    if (status !== 0) throw new Error(problem.trim() || "Media publisher failed.");
+    const finished = summary.downloaded + summary.failed.length + summary.skipped.length;
+    if (summary.total !== plan.total || summary.downloaded !== summary.downloadedDetails.length
+        || finished > plan.total || (!signal.aborted && finished !== plan.total)) {
+      throw new Error("Inconsistent media publication counts.");
+    }
+    return {
+      ...summary, stopped: signal.aborted, skipped: [...summary.skipped], downloadedDetails: [...summary.downloadedDetails],
+      failed: summary.failed.map(({ filename, error, publication }) => ({ filename, error: publication ? error.slice(0, 160) : error })),
+    };
   } finally {
-    try { await publisher?.finish(); }
-    finally { rmSync(tempDir, { recursive: true, force: true }); }
+    replies.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
   }
-  return { total, downloaded, failed, skipped, downloadedDetails, stopped: signal.aborted };
 }
