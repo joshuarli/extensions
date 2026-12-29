@@ -75,8 +75,12 @@ authorization.** When it is given:
 
 `films --all` reads every release year, newest first, and skips films already
 stored. The supervisor restarts it after a crash or its planned restart every
-15,000 films. The watchdog exits when the crawl finishes, stalls or keeps
-crashing, and copies the database every two hours if there is room.
+15,000 films. Only one supervisor can hold the local lock. After the third
+failure in an hour the supervisor stops restarting its child. A planned
+rotation (exit 42) does not count. The watchdog checks every ten minutes
+and exits on completion, loss of the supervisor, repeated crashes or three
+intervals without log growth. It copies the database every two hours when
+free space covers two database copies and a 256 MiB reserve.
 A crawl takes days. `--rate` limits requests per second; without it a crawl makes
 about 40.
 
@@ -84,8 +88,21 @@ Films that the release index never lists can be added with
 `films --slugs-file FILE`, one slug per line.
 
 `letterboxd/ops/drive-snapshot.sh` publishes the watchdog's copy to Google Drive with
-`gdrive`, and verifies and restores it. Its header lists the commands and exit
-codes. It has not been run against real Drive; that needs the owner's sign-in.
+`gdrive`. The three shell launchers only start the pinned XSH runtime.
+
+- `publish` finishes pending uploads first. A verified payload and manifest
+  make an immutable generation. Only completed staging directories are
+  pruned. `SNAPSHOT_KEEP` must be positive and defaults to 3.
+- `verify GENERATION` checks both hashes, SQLite integrity and the film count.
+- `restore GENERATION PATH` checks the same data before replacement and
+  refuses the live file and destinations with a nonempty WAL.
+
+Set `DL_ROOT` to the archive root. `GDRIVE` selects the executable and
+`GDRIVE_PROFILE` defaults to `personal`. `SNAPSHOT_ROOT` defaults to
+`drive://archives/letterboxd/`. Set `SNAPSHOT_ZSTD=1` for compression.
+`SNAPSHOT_RESERVE_BYTES` defaults to 268435456. Transfer failures preserve
+the gdrive exit code. On exit 7 repeat the same command. Tests use a
+loopback service. Real Drive needs the owner's sign-in.
 
 ## Tests
 
