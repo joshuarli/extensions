@@ -63,20 +63,28 @@ pure moment(ms: Int) -> Moment {
   Moment(year: yoe + era * 400 + (if month <= 2 { 1 } else { 0 }), month:, day: doy - (153 * mp + 2) / 5 + 1, hour: minutes / 60, minute: minutes % 60)
 }
 
+pure offset(zone: Str) -> Int {
+  if zone == "Z" { return 0 }
+  let digits = zone[1..].replace(":", with: "")
+  let sign = if zone.starts_with("-") { -1 } else { 1 }
+  sign * (integer(digits[..2]) * 60 + integer(digits[2..])) * 60000
+}
+
 ## Milliseconds since 1970 for an X or ISO time, or null when the text is neither.
 export pure epoch(value: Str?) -> Int? {
   return null if value == null
-  let x = rx"^[A-Za-z]{3} ([A-Za-z]{3}) ([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) \+0000 ([0-9]{4})$".captures(value)
-  if x.len() == 7 {
+  let x = rx"^[A-Za-z]{3} ([A-Za-z]{3}) ([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([+-][0-9]{4}) ([0-9]{4})$".captures(value)
+  if x.len() == 8 {
     for month, name in MONTHS {
       if name == x[1] {
-        return days(integer(x[6]), month + 1, integer(x[2])) * DAY + integer(x[3]) * 3600000 + integer(x[4]) * 60000 + integer(x[5]) * 1000
+        return days(integer(x[7]), month + 1, integer(x[2])) * DAY + integer(x[3]) * 3600000 + integer(x[4]) * 60000 + integer(x[5]) * 1000 - offset(x[6])
       }
     }
   }
-  let iso = rx"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})Z$".captures(value)
-  return null if iso.len() != 8
-  days(integer(iso[1]), integer(iso[2]), integer(iso[3])) * DAY + integer(iso[4]) * 3600000 + integer(iso[5]) * 60000 + integer(iso[6]) * 1000 + integer(iso[7])
+  let iso = rx"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+|)(Z|[+-][0-9]{2}:?[0-9]{2})$".captures(value)
+  return null if iso.len() != 9
+  let fraction = (iso[7].replace(".", with: "") + "000")[..3]
+  days(integer(iso[1]), integer(iso[2]), integer(iso[3])) * DAY + integer(iso[4]) * 3600000 + integer(iso[5]) * 60000 + integer(iso[6]) * 1000 + integer(fraction) - offset(iso[8])
 }
 
 ## A UTC time as in Jan 5, 2024 · 3:04 PM.

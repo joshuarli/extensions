@@ -139,7 +139,7 @@ in-memory compression and URL parsing.
 | Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
 | Letterboxd operations | [#101](https://github.com/joshuarli/extensions/pull/101) shipped XSH supervision, watchdog and snapshot commands | Full crawl remains on hold. Drive tests use a loopback service |
 | ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. Native tests also cover selection, legacy import, append-only refreshes, checkpoints, media planning and bounded publication | Connect the remaining download workflow, including paging and interruption, before switching the launcher |
-| X bookmarks, likes, lists | Native code reads SQLite snapshots and compares merges and cumulative bookmark and like JSON with TypeScript | Collection, social lists, legacy import, media files, HTML and launcher |
+| X bookmarks, likes, lists | Native code renders saved HTML, reads SQLite snapshots and compares merges and cumulative bookmark and like JSON with TypeScript | Collection, social lists, legacy import, media files and launcher |
 | X discovery | `bootstrap`, `derive`, `track` and `report` support existing ledgers and compressed pages | Collect, enrich, follow and observe still use TypeScript |
 | Onefile | Native save, explode and repack | Both layouts covered by round-trip tests |
 | Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication | Public item 1 smoke-tested |
