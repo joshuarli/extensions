@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { BookmarkSchema, parseTimeline, type RawBookmark } from "../src/parser.ts";
-import { mergeBookmark } from "../src/merge.ts";
+import { mergeBookmark } from "./reference-merge.ts";
 import { parseContextTweet } from "../src/conversation.ts";
 import { decodeBookmark, rederiveBookmark } from "../src/raw.ts";
 

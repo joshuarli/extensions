@@ -49,6 +49,31 @@ const post = (id: string, full_text: string, status = "available") => ({
 });
 
 describe("sqlite collection stores", () => {
+  it("rolls back a failed page, then preserves order and folder membership on retry", async () => {
+    const dir = useTempStateRoot();
+    const store = new FsBookmarksStore("123");
+    const decode = Schema.decodeUnknownSync(BookmarkSchema);
+    const first = decode(post("1", "original"));
+    const second = decode(post("2", "second"));
+    await store.savePage([first], "one");
+    const db = new DatabaseSync(join(dir, "x-archive", "stores", "123", "bookmarks.db"));
+    try {
+      db.exec("CREATE TRIGGER reject_update BEFORE UPDATE ON posts BEGIN SELECT RAISE(ABORT, 'blocked update'); END");
+      await expect(store.savePage([second, first])).rejects.toThrow(/blocked update/u);
+      db.exec("DROP TRIGGER reject_update");
+    } finally {
+      db.close();
+    }
+    expect(await store.allRecords()).toEqual([{ ...first, folder_ids: ["one"] }]);
+    await store.savePage([second, { ...first, full_text: "edited" }], "two");
+    expect(await store.allRecords()).toEqual([
+      { ...first, full_text: "edited", folder_ids: ["one", "two"] },
+      { ...second, folder_ids: ["two"] },
+    ]);
+    store.close();
+    await expect(store.allRecords()).rejects.toThrow("closed");
+  });
+
   it("saves pages, merges by tweet_id, and keeps available over a later unavailable page", async () => {
     useTempStateRoot();
     const store = new FsBookmarksStore("123");

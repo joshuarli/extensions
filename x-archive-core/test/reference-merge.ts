@@ -1,5 +1,5 @@
-import { decodeBookmark } from "./raw.ts";
-import type { RawBookmark } from "./parser.ts";
+import { decodeBookmark } from "../src/raw.ts";
+import type { RawBookmark } from "../src/parser.ts";
 
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;

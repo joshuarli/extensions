@@ -1,0 +1,49 @@
+use history
+use listing
+
+pure empty() -> history.Listing {
+  history.Listing(chats: [], pages: 0, enumerated: false)
+}
+
+test normalizes_saved_pages_and_scans_past_known_chats { |ctx|
+  let root = test.temp_dir(ctx)?
+  let account = history.resume(root, "test", "test")?
+  let a = {id: "a", title: null, create_time: 0.0005, update_time: "2026-11-19T12:00:00.123456Z", is_archived: false}
+  let first = listing.add(empty(), {items: [a], total: 2}, false)?
+  assert !first.enumerated
+  assert first.chats[0].title == ""
+  assert first.chats[0].createdMs == 1
+  assert first.chats[0].updatedMs == 1795089600123
+  history.append(account, "test", first.chats[0], {id: "a"})
+  let resumed = history.resume(root, "test", "test")?
+  let b = {id: "b", title: "new", create_time: null, update_time: "2026-11-19T17:30:00.123+05:30", is_archived: false}
+  let second = listing.add(first, {items: [b], total: 2.0}, false)?
+  assert second.enumerated
+  assert second.pages == 2
+  assert second.chats[1].updatedMs == first.chats[0].updatedMs
+  let window = history.Window(field: history.Updated, since: null, until: null)
+  let selected = history.select_chats(resumed, second, empty(), window, null)?
+  assert selected.todo == [second.chats[1]]
+  assert selected.skipped == 1
+  assert listing.add(second, {items: [], total: 2}, false) is Err(_)
+  let stopped = listing.add(first, {items: [b], total: 2}, true)?
+  assert !stopped.enumerated
+  assert stopped.chats == second.chats
+  assert listing.add(first, {items: [], total: 5}, false)?.enumerated
+  assert listing.timestamp("2024-01-01")? == 1704067200000
+}
+
+test malformed_page_reports_position_without_content {
+  let first = listing.add(empty(), {items: [{id: "a", title: null, create_time: 1, update_time: 2, is_archived: true}], total: 3}, false)?
+  assert listing.add(first, {items: [], total: "3"}, false) is Err(_)
+  let broken: List[Any] = [
+    {id: "private", title: null, update_time: 3, is_archived: true},
+    {id: "private", title: null, create_time: "invalid", update_time: null, is_archived: true},
+    {id: "private", title: null, create_time: null, update_time: 1, is_archived: "true"},
+  ]
+  for row in broken {
+    if let Err(e) = listing.add(first, {items: [row], total: 3}, false) {
+      assert e.message == "Malformed conversation row at index 0 in page at offset 1"
+    } else { fail "Accepted malformed row" }
+  }
+}
