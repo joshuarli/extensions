@@ -1,0 +1,1 @@
+../chatgpt/canonical.xsh

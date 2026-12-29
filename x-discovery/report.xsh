@@ -43,6 +43,11 @@ proc validate_account(value: Any) -> Result[Account, Error] {
   Account(wire:, role:, uncertainty:)
 }
 
+## Require the complete persisted account shape before reusing cached findings.
+export proc validate(items: List[Any]) {
+  for item in items { let _ = validate_account(item)? }
+}
+
 proc read_accounts(file: Path) -> Result[List[Account], Error] {
   var accounts: List[Account] = []
   for value in json.read(file)?.require(List[Any])? { accounts += [validate_account(value)?] }

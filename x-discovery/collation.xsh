@@ -25,3 +25,16 @@ export pure compare(left: Str, right: Str) -> Result[Int, Error] {
   if left == right { return 0 }
   if left > right { -1 } else { 1 }
 }
+
+## Sort handles by the same alphabet and case order as compare.
+export pure key(name: Str) -> Result[Str, Error] {
+  var primary = ""
+  var secondary = ""
+  for letter in name {
+    let index = ORDER.find(letter.lower())
+    guard index != null else { fail "Discovery comparison requires printable ASCII" }
+    primary += f"{100 + index}"
+    secondary += if letter == letter.lower() { "0" } else { "1" }
+  }
+  primary + "!" + secondary
+}

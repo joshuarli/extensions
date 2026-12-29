@@ -40,6 +40,9 @@ proc launch(dir: Str, words: List[Str]) -> Result[Unit, Error] {
 if let Ok(dir) = NATIVE.get(name) {
   launch(dir, args[1..])?
 }
+if name == "x" and args.len() >= 2 and args[1] == "discover" and (args.len() == 2 or args[2] in ["report", "track", "bootstrap", "derive", "--help", "-h", "--version", "-v"]) {
+  launch("x-discovery", args[2..])?
+}
 if name == "x" and args.len() > 2 and args[1] == "download" and "self" not in args and "--help" not in args and "-h" not in args {
   launch("x-profile", args[2..])?
 }
