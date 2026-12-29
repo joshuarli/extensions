@@ -22,3 +22,14 @@ export proc finish(db: SqliteDb) {
   process.set_signal_action(signal, "default")
   unix.exec(process.command_argv("kill", ["kill", "-s", signal, f"{process.current_pid()?}"]))
 }
+
+## Forget any recorded signal so the deferred exit stays an ordinary exit.
+export proc clear(db: SqliteDb) {
+  let _ = db.execute("DELETE FROM stopped")?
+}
+
+## The first signal recorded, if any.
+export proc stopped(db: SqliteDb) -> Result[Str?, Error] {
+  let rows = db.query("SELECT signal FROM stopped LIMIT 1")?.rows
+  if rows.is_empty() { Ok(null) } else { rows[0][0].require(Str?) }
+}
