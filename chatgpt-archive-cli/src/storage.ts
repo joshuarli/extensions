@@ -54,33 +54,70 @@ async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]
   }
 }
 
-export interface PendingRecord {
-  readonly chat: ChatRef;
-  readonly body: string;
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const recordTotals = Schema.Struct({ total: count, written: count, refreshed: count, skipped: count });
+const decodeStep = Schema.decodeUnknownSync(Schema.Union([
+  Schema.Struct({ index: count, total: count, written: count }), recordTotals,
+]));
+
+interface RecordPlan {
+  chats: ChatRef[];
+  window: { field: TimeField; since: number | null; until: number | null };
+  limit: number | null;
 }
 
-async function appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void> {
+function frame(source: string): string {
+  return Buffer.byteLength(source) + "\n" + source;
+}
+
+async function writeRecords(
+  path: string, plan: RecordPlan, start: (total: number) => void,
+  read: (chat: ChatRef, done: number, total: number) => Promise<string | null>,
+): Promise<typeof recordTotals.Type> {
   const child = spawn(join(checkout, "xsh/run"), [join(checkout, "chatgpt/append.xsh"), path], {
     stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32",
   });
   const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
   const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const acknowledgments = replies[Symbol.asyncIterator]();
+  let summary: typeof recordTotals.Type | undefined;
   async function* frames() {
-    let count = 0;
-    for await (const { chat, body } of records) {
-      const line = JSON.stringify(chat) + "\n" + body;
-      yield Buffer.byteLength(line) + "\n" + line;
-      const reply = await acknowledgments.next();
-      count++;
-      if (reply.done || reply.value !== String(count)) throw new Error("Conversation append was not confirmed.");
+    yield frame(JSON.stringify(plan));
+    let previous = -1;
+    let sent = 0;
+    let total: number | undefined;
+    let stopped = false;
+    for await (const line of replies) {
+      const step = decodeStep(JSON.parse(line));
+      if (total === undefined) {
+        total = step.total;
+        start(total);
+      }
+      if (step.total !== total || step.written !== sent) throw new Error("Conversation append was not confirmed.");
+      if (!("index" in step)) {
+        if ((!stopped && sent !== total) || step.refreshed > sent) throw new Error("Invalid conversation totals.");
+        summary = step;
+        return;
+      }
+      const chat = plan.chats[step.index];
+      if (stopped || !chat || step.index <= previous || sent >= total) throw new Error("Invalid conversation selection.");
+      previous = step.index;
+      const body = await read(chat, sent, total);
+      if (body === null) {
+        stopped = true;
+        yield "0\n";
+      } else {
+        sent++;
+        yield frame(body);
+      }
     }
+    throw new Error("Conversation append was not confirmed.");
   }
   try {
     await pipeline(frames(), child.stdin);
     const status: unknown = await closed;
     if (status instanceof Error) throw status;
-    if (status !== 0) throw new Error("Conversation writer failed.");
+    if (status !== 0 || !summary) throw new Error("Conversation writer failed.");
+    return summary;
   } finally {
     replies.close();
     if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -108,7 +145,6 @@ interface RunDetails {
   media: MediaManifest;
 }
 
-const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
   total: count,
   archived: count,
@@ -118,21 +154,13 @@ const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
   message: Schema.String,
 }));
 
-const decodeSelection = Schema.decodeUnknownSync(Schema.Struct({
-  todo: Schema.Array(Schema.Struct({ index: count, refresh: Schema.Boolean })),
-  skipped: count,
-}));
-
 export interface ArchiveFs {
-  select(path: string, chats: ChatRef[], window: {
-    field: TimeField; since: number | null; until: number | null;
-  }, limit: number | null): ReturnType<typeof decodeSelection>;
+  writeRecords: typeof writeRecords;
   publish(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean, details: RunDetails, onManifest: () => void): Promise<ReturnType<typeof decodeSummary>>;
   prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   runMediaBatch: typeof runMediaBatch;
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
-  appendRecords(path: string, records: AsyncIterable<PendingRecord>): Promise<void>;
   exists(path: string): boolean;
   saveAttachment(dir: string, filename: string, bytes: Uint8Array, limit: number): typeof outcome.Type;
 }
@@ -157,23 +185,6 @@ export function createNodeArchiveFs(): ArchiveFs {
       if (!state || state.accountId !== accountId) throw new Error("Invalid archive checkpoint.");
       return { outputDir, state };
     },
-    select(path, chats, window, limit) {
-      const input = JSON.stringify({ chats, window, limit });
-      const result = execFileSync(join(checkout, "xsh/run"), [
-        join(checkout, "chatgpt/select.xsh"), path,
-      ], {
-        encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
-        // Each selected position is shorter than its original listing row.
-        maxBuffer: Buffer.byteLength(input) + 1024,
-      });
-      const selection = decodeSelection(JSON.parse(result));
-      let previous = -1;
-      for (const { index } of selection.todo) {
-        if (index <= previous || index >= chats.length) throw new Error("Invalid conversation selection.");
-        previous = index;
-      }
-      return selection;
-    },
     async publish(dir, prior, active, archived, stopped, details, onManifest) {
       const { counts, ...manifest } = details;
       const input = JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped, counts, details: manifest });
@@ -193,7 +204,7 @@ export function createNodeArchiveFs(): ArchiveFs {
     mkdir(path) {
       mkdirSync(path, { recursive: true });
     },
-    appendRecords,
+    writeRecords,
     exists(path) {
       return existsSync(path);
     },
