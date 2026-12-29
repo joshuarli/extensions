@@ -1,0 +1,15 @@
+{
+  "format": "chatgpt-archive-state",
+  "version": 1,
+  "accountId": "acct",
+  "scopes": {
+    "active": {
+      "complete": true,
+      "scanned": 12
+    },
+    "archived": {
+      "complete": false,
+      "scanned": 3
+    }
+  }
+}

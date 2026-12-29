@@ -43,6 +43,9 @@ if let Ok(dir) = NATIVE.get(name) {
 if name == "x" and args.len() > 2 and args[1] == "download" and "self" not in args and "--help" not in args and "-h" not in args {
   launch("x-profile", args[2..])?
 }
+if name == "chatgpt" and (args.len() == 1 or args[1] in ["dedup", "--help", "-h", "--version", "-v"]) {
+  launch("chatgpt", args[1..])?
+}
 if name in ["x", "onefile", "youtube", "chatgpt", "hn", "apple-notes"] {
   let node = process.which("node")?
   unix.exec(process.command_argv(node, [node.display(), (root / "cli/src/cli.ts").display(), @args]))?
