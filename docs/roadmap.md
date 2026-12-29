@@ -153,11 +153,74 @@ remaining host exceptions with
 
 ### Resume here
 
-The public commands are on main. The remaining host work is ChatGPT download,
-X self and lists, and the online X discovery commands. Keep the browser track
-separate until XWeb can compile the popup. Run the following from the repository
-root with dependencies installed. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include
-Chromium and use macOS with `cwebp` for Notes.
+**Paused 2026-12-29.** Start from `main` at or after `01056a0`. The old
+`port/native-*` branches predate the work in the table above. The HTML and URL
+changes are already pinned. No runtime release is needed to resume. The current
+goal covers the ChatGPT and X commands. Keep the extension and XWeb work separate.
+
+The last two merges were [#138](https://github.com/joshuarli/extensions/pull/138)
+for local discovery follow status and [#139](https://github.com/joshuarli/extensions/pull/139)
+for ChatGPT record scheduling. The latter folded selection into `chatgpt/append.xsh`.
+The last focused checks passed 110 Node and 13 native tests for X discovery
+and 115 Node and 20 native tests for ChatGPT. These were fixture runs. Live
+behavior and a fully Node-free download remain unverified.
+
+#### Remaining command work, in order
+
+1. **X collection and list output.** Start with the terminal summaries in
+   `x-archive-cli/src/run.ts` and `main.ts`, then move mixed-batch execution
+   from `main.ts` to `x-archive/main.xsh`. Use the batches already produced by
+   `x-archive/command.xsh`. Compare stdout, stderr, failure aggregation, profile
+   exit status and Ctrl-C against the current host with stub children. Keep the
+   direct profile route in `cli/main.xsh`. Then cover collection paging,
+   resume, store locking, social lists and extension import with synthetic data.
+   Preserve the Node ordering fallback in `x-archive-cli/src/fs-store.ts` until
+   null and non-ASCII keys match the reference, including media job order.
+2. **ChatGPT download.** Follow the host handoff in `chatgpt/main.xsh` through
+   `chatgpt-archive-cli/src/{main,download,storage,media}.ts`. Move scope paging,
+   progress, stop handling and orchestration around the existing native stages.
+   Preserve account checks before writes, active and archived coverage, and
+   the distinction between a zero-length stop frame and a truncated body.
+   Compare records, manifest and checkpoint bytes after an interrupted refresh
+   and resume. Cover local wall times, unusual numeric inputs and unset or
+   empty `HOME` before removing the remaining option fallbacks.
+3. **X discovery.** Follow the Node dispatch in `x-discovery/main.xsh` into
+   `x-discovery-cli/src/{run,enrich,follow,observe}.ts`. Move the remaining
+   orchestration around the existing native decoders, store and ledger. Test
+   lease loss, cursor resume, compressed pages, lock contention, dry runs and
+   failure exit codes using mock clients. Preserve SDK diagnostics and records
+   outside native JSON limits until equivalent handling is verified.
+4. **Finish the host cutover.** Both media pipelines still use
+   `lib/xsh-tool.ts` for process supervision. Prove that a stalled transfer
+   can be interrupted, simultaneous completions cannot interleave frames and
+   the size cap survives retries before replacing it. Exercise each command
+   through `./dl` with Node unavailable and compare against the reference
+   before removing its host code and corresponding `host-policy.json` entries.
+   The count above was 71 pending entries across the repository at this handoff.
+
+Use synthetic archives, loopback services and mocked clients. Do not use
+browser credential capture, exported cookies or session replay. Live paths
+that depend on them need a supported client or input contract before cutover.
+Do not exercise real follows or production archives. In particular,
+`dl x download self --export-only` can still fetch media and social lists.
+For offline rendering use the [saved archive instructions](../x-archive-cli/README.md#render-saved-bookmarks-or-likes-offline)
+on a fixture copy.
+
+#### Verification
+
+From the repository root with dependencies installed, run the relevant focused
+suite after each change. The browser-backed ChatGPT test is excluded here.
+
+```sh
+pnpm run vitest run --maxWorkers=1 x-archive-cli/test x-archive-core/test cli/test/x-routing-process.test.ts
+pnpm run vitest run --maxWorkers=1 chatgpt-archive-cli/test chatgpt-archive-core/test --exclude '**/cdp-live.test.ts'
+pnpm run vitest run --maxWorkers=1 x-discovery-cli/test x-discovery-core/test cli/test/x-routing-process.test.ts
+bootstrap/buildlib-tasks scripts/tasks.xsh run lint
+```
+
+For the full local gates, the native task resolves both pinned XSH tools.
+Set `SHADOWDRIVER_CHROMIUM_BINARY` to include Chromium and use macOS with
+`cwebp` for Notes.
 
 ```sh
 unset DL_XSH XSHT
