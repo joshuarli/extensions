@@ -1,6 +1,5 @@
 ##! Decode archive command options for the Node host.
 
-use arguments
 use command as archive_command
 
 proc options(words: List[Str]) -> Result[Unit, Error] {
@@ -10,8 +9,7 @@ proc options(words: List[Str]) -> Result[Unit, Error] {
   } else if command in ["-v", "--version"] {
     print (json.encode({kind: "version"})?)
   } else if command == "dedup" {
-    let parsed = arguments.parse(words[1..], ["out"], [], max_positionals: 0)?
-    print (json.encode({kind: "dedup", out: parsed.values.get("out") ?? null})?)
+    print (json.encode({kind: "dedup", out: archive_command.dedup_root(words[1..], true)?})?)
   } else if command == "download" {
     print (archive_command.download(words[1..])?)
   } else {

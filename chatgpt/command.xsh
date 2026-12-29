@@ -85,8 +85,29 @@ Media:
 """
 }
 
+proc output(values: Map[Str], host: Bool) -> Result[Str?, Error] {
+  let override = values.get("out") ?? e"CHATGPT_ARCHIVE_DOWNLOADS" ?? ""
+  if override != "" { return override }
+  var root = e"DL_ROOT" ?? ""
+  if root == "" {
+    guard let home = e"HOME" else { return null }
+    if host and home == "" { return null }
+    root = f"{home}/.local/share/dl"
+  }
+  # Node resolved shared roots lexically. Offline dedup follows the directory on disk.
+  if !host { return f"{root}/chatgpt" }
+  let base = if root.starts_with("/") { fp"{root}" } else { fs.cwd()? / root }
+  (base / "chatgpt").normalize().display()
+}
+
+## Parse the offline command for direct dispatch or the host.
+export proc dedup_root(words: List[Str], host: Bool) -> Result[Str?, Error] {
+  let parsed = arguments.parse(words, ["out"], [], max_positionals: 0)?
+  output(parsed.values, host)
+}
+
 ## Encode the download flags for the host that converts timestamps and limits.
-export pure download(words: List[Str]) -> Result[Str, Error] {
+export proc download(words: List[Str]) -> Result[Str, Error] {
   let values = [option.name for option in options() if option.value != ""]
   let flags = [option.name for option in options() if option.value == ""]
   let parsed = arguments.parse(words, values, flags, max_positionals: 0)?
@@ -104,7 +125,7 @@ export pure download(words: List[Str]) -> Result[Str, Error] {
   }
   json.encode({
     kind: "download", since, until: end, timeField: field,
-    out: v.get("out") ?? null, limit: v.get("limit") ?? null, maxMediaBytes: size?,
+    out: output(v, true)?, limit: v.get("limit") ?? null, maxMediaBytes: size?,
     includeArchived: "include-archived" in parsed.flags, noMedia: "no-media" in parsed.flags,
     backend: v.get("backend") ?? null, session: v.get("session") ?? null, cdpUrl: v.get("cdp-url") ?? null,
   })?

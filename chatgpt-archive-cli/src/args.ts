@@ -69,7 +69,7 @@ const decode = Schema.decodeUnknownSync(Schema.Union([
 ]));
 
 function outputRoot(out: string | null): string {
-  return out ?? (process.env["CHATGPT_ARCHIVE_DOWNLOADS"] || join(downloadRoot(), "chatgpt"));
+  return out ?? join(downloadRoot(), "chatgpt");
 }
 
 export function parseArgs(argv: readonly string[]): Command {
