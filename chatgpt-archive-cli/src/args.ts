@@ -52,17 +52,19 @@ function parseLimit(value: string): number {
 }
 
 const optional = Schema.NullOr(Schema.String);
-const timestamps = { since: optional, until: optional };
+const millis = Schema.NullOr(Schema.Number.check(Schema.isInt()));
+const timestamps = { since: optional, until: optional, sinceMs: millis, untilMs: millis };
+const limit = Schema.NullOr(Schema.Union([Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)), Schema.String]));
 const decode = Schema.decodeUnknownSync(Schema.Union([
   Schema.Struct({ kind: Schema.Literal("help") }),
   Schema.Struct({ kind: Schema.Literal("version") }),
   Schema.Struct({ kind: Schema.Literal("dedup"), out: optional }),
   Schema.Struct({ kind: Schema.Literal("invalid"), message: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("usage"), message: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("size-error"), ...timestamps, message: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("value-error"), ...timestamps, message: Schema.String }),
   Schema.Struct({
     kind: Schema.Literal("download"), ...timestamps, timeField: Schema.Literals(["created", "updated"]),
-    out: optional, limit: optional, maxMediaBytes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+    out: optional, limit, maxMediaBytes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
     includeArchived: Schema.Boolean, noMedia: Schema.Boolean,
     backend: optional, session: optional, cdpUrl: optional,
   }),
@@ -84,16 +86,16 @@ export function decodeCommand(raw: string): Command {
   if (parsed.kind === "invalid") throw new UsageError(parsed.message);
   if (parsed.kind === "usage") throw new UsageError(parsed.message + "\n\n" + usage());
   const { since, until } = parsed;
-  const sinceMs = since === null ? null : parseTimestamp(since, "since");
-  const untilMs = until === null ? null : parseTimestamp(until, "until");
-  if (parsed.kind === "size-error") throw new UsageError(parsed.message + "\n\n" + usage());
+  const sinceMs = since === null ? null : parsed.sinceMs ?? parseTimestamp(since, "since");
+  const untilMs = until === null ? null : parsed.untilMs ?? parseTimestamp(until, "until");
+  if (parsed.kind === "value-error") throw new UsageError(parsed.message + "\n\n" + usage());
   return {
     kind: "download",
     options: {
       since, until, sinceMs, untilMs, timeField: parsed.timeField,
       outRoot: outputRoot(parsed.out), includeArchived: parsed.includeArchived,
       noMedia: parsed.noMedia, maxMediaBytes: parsed.maxMediaBytes,
-      limit: parsed.limit === null ? null : parseLimit(parsed.limit),
+      limit: typeof parsed.limit === "string" ? parseLimit(parsed.limit) : parsed.limit,
       backend: parsed.backend ?? undefined, session: parsed.session ?? undefined, cdpUrl: parsed.cdpUrl ?? undefined,
     },
   };

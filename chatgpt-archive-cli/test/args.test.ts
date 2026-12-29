@@ -157,6 +157,31 @@ describe("native ChatGPT options", () => {
     for (const argv of cases) expect(outcome(parseArgs, argv), argv.join(" ")).toEqual(outcome(reference, argv));
   });
 
+  it("matches calendar normalization, explicit offsets and local wall times", () => {
+    for (const value of [
+      "1970-01-01", "1969-12-31T23:59:59.999999Z", "2024-02-29T00:15:01.7+05:30",
+      "2024-03-10T02:30", "2024-11-03T01:30:00", "2024-02-30", "2023-01-01T24:00Z",
+      "2026-05-01T01:00-0700", "2026-01-01+0100", "2024-05-01T12:00+25:00",
+      "1500-01-01", "3000-01-01", "January 1, 2024",
+    ]) {
+      const argv = ["download", "--since=" + value, "--until=" + value];
+      expect(outcome(parseArgs, argv), value).toEqual(outcome(reference, argv));
+    }
+  });
+
+  it("matches Number syntax and error precedence", () => {
+    const cases = [
+      ["--since=bad", "--until=worse", "--limit=0"],
+      ["--until=bad", "--limit=1.5"], ["--max-media-size=bad", "--limit=0"],
+      ...["0", "1.50", "003", "+2", ".2e1", "1e-1", "0x10", " 2 ", "1e309", "9007199254740993",
+        "-1e25", "Infinity", "1_000"].map(limit => ["--limit=" + limit]),
+    ];
+    for (const flags of cases) {
+      const argv = ["download", ...flags];
+      expect(outcome(parseArgs, argv), flags.join(" ")).toEqual(outcome(reference, argv));
+    }
+  });
+
   it("keeps exit 2 and exact stderr through the public entry point", () => {
     for (const argv of [["download", "--bad"], ["download", "--limit=0"], ["download", "--since=bad", "--max-media-size=bad"], ["dedup", "--", "first", "second"]]) {
       const result = spawnSync(join(import.meta.dirname, "../../dl"), ["chatgpt", ...argv], { encoding: "utf8", timeout: 10000 });
