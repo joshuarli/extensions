@@ -2,7 +2,7 @@ import { exitAs, runXshTool } from "../../lib/xsh-tool.ts";
 import { createInterruptController, UsageError } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import { connectChatgpt } from "../../chatgpt-client-core/src/index.ts";
-import { parseArgs, USAGE, type DownloadOptions } from "./args.ts";
+import { decodeCommand, parseArgs, usage, type DownloadOptions } from "./args.ts";
 import { formatSummary, runDownload } from "./download.ts";
 import { createNodeArchiveFs, knownAccountIds } from "./storage.ts";
 
@@ -47,11 +47,15 @@ async function download(options: DownloadOptions, signal: AbortSignal): Promise<
   }
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
+export function main(argv: readonly string[]): Promise<number> {
+  return run(() => parseArgs(argv));
+}
+
+async function run(parse: () => ReturnType<typeof parseArgs>): Promise<number> {
   const interrupt = createInterruptController(INTERRUPT_MESSAGE);
   let command: ReturnType<typeof parseArgs>;
   try {
-    command = parseArgs(argv);
+    command = parse();
   } catch (error) {
     interrupt.close();
     if (error instanceof UsageError) {
@@ -62,7 +66,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (command.kind === "help") {
     interrupt.close();
-    process.stdout.write(USAGE);
+    process.stdout.write(usage());
     return 0;
   }
   if (command.kind === "version") {
@@ -72,7 +76,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (command.kind === "dedup") {
     interrupt.close();
-    return exitAs(await runXshTool("chatgpt/main.xsh", argv));
+    return exitAs(await runXshTool("chatgpt/main.xsh", ["dedup", "--out=" + command.outRoot]));
   }
   try {
     return await download(command.options, interrupt.signal);
@@ -86,4 +90,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   } finally {
     interrupt.close();
   }
+}
+
+if (import.meta.main) {
+  const options = process.argv[2];
+  if (!options) throw new Error("Expected parsed ChatGPT options.");
+  process.exitCode = await run(() => decodeCommand(options));
 }

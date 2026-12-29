@@ -77,10 +77,7 @@ if name == "x" {
   eprint f"Unknown command \"{command}\".\n\n{usage}"
   exit 2
 }
-if name == "chatgpt" {
-  if command == "download" and !help { node_cli("chatgpt-archive-cli/src/cli.ts", words)? }
-  launch("chatgpt", words)?
-}
+if name == "chatgpt" { launch("chatgpt", words)? }
 eprint f"dl: unknown command \"{name}\""
 io.write_stderr(USAGE)
 exit 2

@@ -122,7 +122,12 @@ derived from file ids and optional pointer file names only.
 
 ## Design
 
-- `src/args.ts` — `parseCliArgs`-based flags, validation and usage text.
+- `chatgpt/main.xsh` dispatches every public ChatGPT command. It handles
+  option syntax errors before launching Node. `chatgpt/command.xsh` validates
+  download flags, the time field and media sizes. The direct Node entry
+  point uses the same parser through `chatgpt/options.xsh`.
+- `src/args.ts` checks the resulting JSON and retains JavaScript date and
+  limit conversions, output path defaults and diagnostic ordering.
 - `src/backend.ts` — `createBackendResolver` configured for this CLI.
 - `src/browser.ts` — CDP attach/page discovery and the `ChatgptTransport`
   implementation backed by in-page `fetch`, including `getBytes` for media.

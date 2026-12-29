@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { parseArgs as reference, USAGE as referenceUsage } from "./reference.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parseArgs, USAGE, UsageError } from "../src/args.ts";
+import { parseArgs, usage, UsageError } from "../src/args.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -95,6 +97,12 @@ describe("chatgpt-archive arguments", () => {
   });
 
   it("documents the attach, timeframe, resume and media contract", () => {
+    const USAGE = usage();
+    expect(USAGE).toEqual(referenceUsage);
+    const options = USAGE.split("Options:\n")[1]!.split("\n\n")[0]!;
+    const names = options.match(/(?<!\S)--?[a-z-]+/gu) ?? [];
+    expect(names).toContain("-h");
+    expect(new Set(names).size).toBe(names.length);
     expect(USAGE).toContain("127.0.0.1:9222");
     expect(USAGE).toContain("--include-archived");
     expect(USAGE).toContain("ISO-8601");
@@ -107,5 +115,41 @@ describe("chatgpt-archive arguments", () => {
     expect(USAGE).toContain("--max-media-size");
     expect(USAGE).toContain("state.json");
     expect(USAGE).toContain("Ctrl-C");
+  });
+});
+
+function outcome(parse: typeof reference, argv: string[]) {
+  try {
+    return { command: parse(argv) };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return { error: error.message };
+  }
+}
+
+describe("native ChatGPT options", () => {
+  it("matches the reference command or full diagnostic", () => {
+    const cases = [
+      [], ["download", "--bad", "-h"], ["nope", "-h"], ["dedup", "--out=a=b"],
+      ["dedup", "first", "second"], ["download", "first", "--bad"],
+      ["download", "--", "-literal"], ["download", "--no-media=1"],
+      ["download", "--out=日本語=a", "-limit=1e2", "--since=2024-02-03", "--until=2024-02-04"],
+      ["download", "--since=bad", "--max-media-size=bad", "--limit=bad"],
+      ["download", "--time-field=bad", "--since=bad"], ["download", "--session=", "--no-media"],
+      ["download", "--time-field=created", "--out=a", "--out=b"],
+      ...["0", "1b", "000002Kb", "12M", "2GB", "9007199254740991", "9007199254740992",
+        "99999999999999999999999", "8388608gb", "2.5MB", "16MB "].map(size => ["download", "--max-media-size=" + size]),
+    ];
+    for (const argv of cases) expect(outcome(parseArgs, argv), argv.join(" ")).toEqual(outcome(reference, argv));
+  });
+
+  it("keeps exit 2 and exact stderr through the public entry point", () => {
+    for (const argv of [["download", "--bad"], ["download", "--limit=0"], ["download", "--since=bad", "--max-media-size=bad"], ["dedup", "--", "first", "second"]]) {
+      const result = spawnSync(join(import.meta.dirname, "../../dl"), ["chatgpt", ...argv], { encoding: "utf8", timeout: 10000 });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(outcome(reference, argv).error + "\n");
+    }
   });
 });
