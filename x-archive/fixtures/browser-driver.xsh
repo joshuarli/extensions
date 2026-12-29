@@ -1,5 +1,6 @@
 # Stands in for shadowdriver-tab. The first input line names a scenario directory holding:
-# viewer (account id), handle, responses/<Operation>.json bodies, and optional
+# viewer (account id), handle, responses/<Operation>.json bodies,
+# responses/<Operation>/<cursor|first>.json pages, and optional
 # <Operation>.faults (one word per replay: error, garbage, a status number, or switch).
 
 const SITE = "https://x.com/"
@@ -38,8 +39,9 @@ cli main(control: Str, origin: Str) {
     } else if op == "response" {
       let operation = (json.get(command, ["path"], "").require(Str)? ?? "")[1..]
       let file = dir / "responses" / f"{operation}.json"
-      if file.exists() {
-        say({url: f"https://x.com/i/api/graphql/qid/{operation}?variables=%7B%7D", status: 200, body: file.read_text()?, headers: {}})
+      let keyed = dir / "responses" / operation
+      if file.exists() or keyed.exists() {
+        say({url: f"https://x.com/i/api/graphql/qid/{operation}?variables=%7B%7D", status: 200, body: "{}", headers: {}})
       } else {
         time_out()
       }
@@ -52,8 +54,11 @@ cli main(control: Str, origin: Str) {
         var status = 200
         var body = "{}"
         if fault == "error" { body = "{\"errors\":[{\"message\":\"Query: Unspecified\"}]}" } else if fault == "garbage" { body = "<html>" } else if fault == "switch" { viewer = "999" } else if fault != "" { status = fault.parse_int() ?? 200 } else {
-          let file = dir / "responses" / f"{operation}.json"
-          body = if file.exists() { file.read_text()? } else { "{}" }
+          var key = "first"
+          if "\"cursor\":\"" in text { key = text.split("\"cursor\":\"")[1].split("\"")[0] }
+          let keyed = dir / "responses" / operation / f"{key}.json"
+          let plain = dir / "responses" / f"{operation}.json"
+          body = if keyed.exists() { keyed.read_text()? } else if plain.exists() { plain.read_text()? } else { "{}" }
         }
         say({status, at: "2026-01-01T00:00:00.000Z", body, detail: null, remaining: null, reset: null, retry: null, viewer: if viewer == "" { null } else { viewer }})
       } else if "twid" in text {

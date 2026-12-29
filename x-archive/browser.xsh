@@ -4,7 +4,7 @@ use interruption
 use model
 
 ## A failed X request, classified as the TypeScript host classifies it.
-export error Failure = Stopped | Auth(message: Str) | RateLimit(message: Str, wait_ms: Int) | Query(message: Str, transient: Bool) | Network(message: Str) | Response(message: Str) | Silent
+export error Failure = Stopped(message: Str) | Auth(message: Str) | RateLimit(message: Str, wait_ms: Int) | Query(message: Str, transient: Bool) | Network(message: Str) | Response(message: Str) | Silent
 
 ## An open tab signed in as viewer.
 export type Tab = {handle: ProcessHandle, viewer: Str, signals: SqliteDb, hint: Str}
@@ -61,7 +61,7 @@ proc call(tab: Tab, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
   }
   let deadline = time.now() + limit_ms + 10000
   while true {
-    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped()) }
+    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped("Stopped by user.")) }
     match tab.handle.read_stdout_line(LINE, timeout: 250ms) {
       Ok(found) => {
         if found == null { return Err(failure("The browser driver closed.")) }
@@ -190,7 +190,7 @@ export proc request_once(tab: Tab, operation: Str, variables: Map[Any]) -> Resul
 proc pause(tab: Tab, ms: Int) -> Result[Unit, Error] {
   let end = time.now() + ms
   while true {
-    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped()) }
+    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped("Stopped by user.")) }
     let left = end - time.now()
     break when left <= 0
     time.sleep(time.millis(if left < 200 { left } else { 200 }))
@@ -209,7 +209,7 @@ export proc graphql(tab: Tab, operation: Str, variables: Map[Any]) -> Result[Rep
   var limits = 0
   var queries = 0
   for attempt in range(ATTEMPTS) {
-    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped()) }
+    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped("Stopped by user.")) }
     match request_once(tab, operation, variables) {
       Ok(reply) => return reply
       Err(e) => {
