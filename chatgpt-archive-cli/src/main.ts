@@ -4,14 +4,13 @@ import { createProgressReporter } from "../../lib/progress.ts";
 import { connectChatgpt } from "../../chatgpt-client-core/src/index.ts";
 import { parseArgs, USAGE, type DownloadOptions } from "./args.ts";
 import { formatSummary, runDownload } from "./download.ts";
-import { createNodeArchiveFs } from "./storage.ts";
-import { knownAccountIds } from "./state.ts";
+import { createNodeArchiveFs, knownAccountIds } from "./storage.ts";
 
 const INTERRUPT_MESSAGE = "Stopping after the current record or media file. Saved data is kept; re-running resumes. Ctrl-C again to force exit.";
 
 async function download(options: DownloadOptions, signal: AbortSignal): Promise<number> {
   const fs = createNodeArchiveFs();
-  const known = knownAccountIds(fs, options.outRoot);
+  const known = knownAccountIds(options.outRoot);
   const expected = known.length === 1 && known[0] !== undefined ? { expectedAccountId: known[0] } : {};
   const client = await connectChatgpt({
     backend: options.backend,

@@ -5,7 +5,6 @@ import {
   linkSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -157,13 +156,21 @@ export interface ArchiveFs {
   appendText(path: string, text: string): void;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
-  listDirs(path: string): readonly string[];
   exists(path: string): boolean;
   writeBytes(path: string, bytes: Uint8Array): void;
   rename(from: string, to: string): void;
   /** Publish a derived file, replacing any previous version. */
   replace(from: string, to: string): void;
   remove(path: string): void;
+}
+
+const decodeAccounts = Schema.decodeUnknownSync(Schema.Array(Schema.String.check(Schema.isNonEmpty())));
+
+export function knownAccountIds(root: string): readonly string[] {
+  const result = execFileSync(join(checkout, "xsh/run"), [
+    join(checkout, "chatgpt/accounts.xsh"), root,
+  ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return decodeAccounts(JSON.parse(result));
 }
 
 export function createNodeArchiveFs(): ArchiveFs {
@@ -249,16 +256,6 @@ export function createNodeArchiveFs(): ArchiveFs {
     },
     writeAtomicText(path, text) {
       writeAtomicFile(path, text, 0o600);
-    },
-    listDirs(path) {
-      try {
-        return readdirSync(path, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw error;
-      }
     },
     exists(path) {
       return existsSync(path);
