@@ -31,7 +31,8 @@ proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
     continue when !path.exists()? or !path.is_file()?
     var lines: Map[Str] = {}
     var order: List[Str] = []
-    for line in path.lines()? {
+    for raw in path.bytes_lines()? {
+      let line = raw.decode_lossy()
       let item = record.decode(line)
       continue when item == null
       continue when item.id in existing or item.id in seen
@@ -49,7 +50,8 @@ proc scan(path: Path) -> Result[record.Scan, Error] {
   var by_id: Map[record.Saved] = {}
   var undecodable = 0
   if path.exists()? {
-    for line in path.lines()? {
+    for raw in path.bytes_lines()? {
+      let line = raw.decode_lossy()
       continue when line == ""
       let item = record.decode(line)
       if item == null { undecodable += 1 } else { by_id[item.id] = item }
@@ -132,20 +134,36 @@ pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.
 export type Failure = {id: Str, error: Str}
 ## Media outcomes for this run.
 export type Media = {downloaded: Int, failed: Int, skipped: Int, errors: List[Failure], oversized: List[Str]}
-## Finalize from stored versions, never the number of attempted downloads.
-export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
-  let prior = history.checkpoint
-  if prior.account_id != current { fail "The archive account changed." }
-  let path = history.dir / "records.jsonl"
+proc length(path: Path) -> Result[UInt?, Error] {
+  if !path.exists()? { return null }
+  with file = fs.open_file(path)? { file.size()? }
+}
+
+## Aggregate the saved history once for the manifest and both scope checkpoints.
+export type Summary = {index: record.Scan, archived: Int, digest: Str, next: state.State}
+
+## Include every record version and torn line in the digest, but only valid IDs in coverage.
+export proc summarize(dir: Path, prior: state.State, active: Listing, archived: Listing, stopped: Bool) -> Result[Summary, Error] {
+  let path = dir / "records.jsonl"
+  regular(path)
+  let before = length(path)?
   let index = scan(path)?
   var ids: Map[Bool] = {}
   for chat in archived.chats { if chat.id in index.by_id { ids[chat.id] = true } }
   let digest = if path.exists()? { hash.digest_file(path, "sha256")?.hex() } else { b"".sha256().hex() }
-  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: index.by_id.len(), archived: ids.len(), sha256OfRecords: digest, media}
+  if length(path)? != before { fail "Archive length changed during finalization." }
+  let next = state.State(account_id: prior.account_id, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
+  Summary(index:, archived: ids.len(), digest:, next:)
+}
+
+## Finalize from stored versions, never the number of attempted downloads.
+export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
+  if history.checkpoint.account_id != current { fail "The archive account changed." }
+  let summary = summarize(history.dir, history.checkpoint, active, archived, stopped)?
+  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: summary.index.by_id.len(), archived: summary.archived, sha256OfRecords: summary.digest, media}
   let root = fs.open_root(history.dir)?
   let name: RelPath = p"manifest.json".require()?
   root.write_atomic(name, json.encode(manifest, pretty: true)? + "\n", mode: 0o600.clear_bits(fs.umask()?))
-  let next = state.State(account_id: current, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
-  state.write(history.dir / "state.json", next)
-  index
+  state.write(history.dir / "state.json", summary.next)
+  summary.index
 }

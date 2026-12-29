@@ -10,7 +10,7 @@ import type {
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
-import type { ArchiveFs } from "../src/storage.ts";
+import { sha256Hex, type ArchiveFs } from "../src/storage.ts";
 
 const LEGACY_FOLDER = /^chatgpt-\d{4}-\d{2}-\d{2}$/;
 
@@ -76,6 +76,29 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       const outputDir = archiveDir(root, accountId);
       this.mkdir(outputDir);
       return { outputDir, state: readArchiveState(this, root, outputDir, accountId, createFakeArchive()) };
+    },
+    async summarize(dir, prior, active, archived, stopped) {
+      const archive = createFakeArchive();
+      const text = this.readText(join(dir, "records.jsonl")) ?? "";
+      const { byId, undecodable } = scanRecordLines(text, archive);
+      const archivedIds = new Set(archived.chats.map(chat => chat.id));
+      const scopes = { ...prior.scopes };
+      for (const scope of ["active", "archived"] as const) {
+        const result = scope === "active" ? active : archived;
+        const covered = result.chats.every(chat => {
+          const saved = archive.decodeRecordLine(byId.get(chat.id) ?? "");
+          return saved !== null && saved.updatedMs >= chat.updatedMs && saved.title === chat.title;
+        });
+        scopes[scope] = {
+          complete: result.enumerated && covered && !stopped,
+          scanned: prior.scopes[scope].scanned + result.pages,
+        };
+      }
+      return {
+        total: byId.size,
+        archived: [...byId.keys()].filter(id => archivedIds.has(id)).length,
+        undecodable, sha256OfRecords: await sha256Hex(text), next: { ...prior, scopes },
+      };
     },
     async mediaJobs(path, signal) {
       const jobs = new Map<string, MediaJob>();
@@ -227,7 +250,7 @@ export function createFakeArchive(options: FakeArchiveOptions = {}): ChatgptArch
       return value;
     },
     encodeRecordLine(record) {
-      return JSON.stringify(record);
+      return JSON.stringify({ format: "chatgpt-archive-record", version: 1, ...record });
     },
     decodeRecordLine(line) {
       try {
@@ -254,7 +277,7 @@ export function lineFor(id: string, title: string, createdMs = 1, updatedMs = 1)
     recordSha256: "sha-" + id,
     record: { id },
   };
-  return JSON.stringify(record);
+  return JSON.stringify({ format: "chatgpt-archive-record", version: 1, ...record });
 }
 
 export function createReporter(): ProgressReporter & { reports: ProgressReport[] } {

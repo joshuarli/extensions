@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
@@ -97,6 +98,57 @@ describe("append-only archive and resume", () => {
 });
 
 describe("real filesystem recovery", () => {
+  it("matches manifest and checkpoint bytes across a limit, a refresh, and a completed scan", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-finalize-"));
+    const dir = join(outRoot, "chatgpt-account-1");
+    const disk = createNodeArchiveFs();
+    const reference = createMemoryFs();
+    try {
+      for (const fs of [disk, reference]) {
+        fs.mkdir(dir);
+        fs.writeText(join(dir, "records.jsonl"), lineFor("a", "Before") + "\n{");
+      }
+      for (const limit of [1, null, null]) {
+        const run = (fs: typeof disk) => runDownload(
+          { options: options({ outRoot, includeArchived: true, noMedia: true, limit }) },
+          {
+            fs, reporter: createReporter(), now: () => NOW,
+            archive: createFakeArchive({ pages: {
+              active: [[chat("a", "Renamed 日本語", 1, 2)], [chat("b", "Second", 3)]],
+              archived: [[chat("c", "Third", 2, 2, true), chat("c", "Third", 2, 2, true)]],
+            } }),
+          },
+        );
+        expect(await run(disk)).toEqual(await run(reference));
+        for (const name of ["manifest.json", "state.json", "records.jsonl"]) {
+          expect(disk.readText(join(dir, name))).toBe(reference.readText(join(dir, name)));
+        }
+      }
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
+  it("preserves a partial UTF-8 character and hashes the exact bytes on disk", async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), "chatgpt-tail-"));
+    const fs = createNodeArchiveFs();
+    try {
+      const dir = join(outRoot, "chatgpt-account-1");
+      fs.mkdir(dir);
+      const torn = Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xe3, 0x81])]);
+      const records = join(dir, "records.jsonl");
+      writeFileSync(records, torn);
+      const summary = await runDownload({ options: options({ outRoot }) }, {
+        fs, reporter: createReporter(), now: () => NOW, archive: createFakeArchive({ active: chats }),
+      });
+      expect(summary).toMatchObject({ total: 3, undecodable: 1 });
+      const bytes = readFileSync(records);
+      expect(bytes.subarray(0, torn.length)).toEqual(torn);
+      expect(bytes[torn.length]).toBe(10);
+      expect(JSON.parse(fs.readText(summary.manifestPath)!)).toMatchObject({
+        sha256OfRecords: createHash("sha256").update(bytes).digest("hex"),
+      });
+    } finally { rmSync(outRoot, { recursive: true, force: true }); }
+  });
+
   it("rejects a changed account before creating a new directory", async () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-changed-"));
     try {
@@ -114,9 +166,7 @@ describe("real filesystem recovery", () => {
     const reference = createMemoryFs();
     const dir = join(root, "chatgpt-a_b");
     const records = join(dir, "records.jsonl");
-    const version = (title: string) => JSON.stringify({
-      format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", title)),
-    });
+    const version = (title: string) => lineFor("old", title);
     try {
       for (const fs of [disk, reference]) {
         fs.mkdir(dir);
@@ -142,9 +192,7 @@ describe("real filesystem recovery", () => {
       const { outputDir, state } = fs.prepare(root, "a/b");
       const legacy = join(root, "chatgpt-2026-11-20");
       fs.mkdir(legacy);
-      fs.writeText(join(legacy, "records.jsonl"), JSON.stringify({
-        format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", "Old")),
-      }));
+      fs.writeText(join(legacy, "records.jsonl"), lineFor("old", "Old"));
       const manifest = join(outputDir, "manifest.json");
       fs.writeText(manifest, JSON.stringify({ accountId: "a/b" }));
       expect(() => fs.prepare(root, "a_b")).toThrow(/another account/);
@@ -211,7 +259,7 @@ describe("real filesystem recovery", () => {
       fs.mkdir(dir);
       fs.mkdir(legacy);
       fs.writeText(records, "{");
-      const legacyLine = JSON.stringify({ format: "chatgpt-archive-record", version: 1, ...JSON.parse(lineFor("old", "Old", 100, 100)) });
+      const legacyLine = lineFor("old", "Old", 100, 100);
       fs.writeText(join(legacy, "records.jsonl"), legacyLine);
       const summary = await runDownload({ options: options({ outRoot, noMedia: true }) },
         { archive: createFakeArchive({ active: [chat("old", "Old", 100), chat("new", "New", 200)] }), fs, reporter: createReporter(), now: () => NOW });

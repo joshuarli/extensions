@@ -14,7 +14,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
-import { decodeArchiveState, type ArchiveState, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
+import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
 const checkout = join(import.meta.dirname, "../..");
@@ -63,7 +63,31 @@ const decodePrepared = Schema.decodeUnknownSync(Schema.Struct({
   checkpoint: Schema.String,
 }));
 
+export interface Listing {
+  readonly chats: ChatRef[];
+  readonly pages: number;
+  readonly enumerated: boolean;
+}
+
+interface ArchiveSummary {
+  total: number;
+  archived: number;
+  undecodable: number;
+  sha256OfRecords: string;
+  next: ArchiveState;
+}
+
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
+  total: count,
+  archived: count,
+  undecodable: count,
+  sha256OfRecords: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  checkpoint: Schema.String,
+}));
+
 export interface ArchiveFs {
+  summarize(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean): Promise<ArchiveSummary>;
   prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
@@ -92,6 +116,18 @@ export function createNodeArchiveFs(): ArchiveFs {
       const state = decodeArchiveState(checkpoint);
       if (!state || state.accountId !== accountId) throw new Error("Invalid archive checkpoint.");
       return { outputDir, state };
+    },
+    async summarize(dir, prior, active, archived, stopped) {
+      const result = execFileSync(join(checkout, "xsh/run"), [
+        join(checkout, "chatgpt/summarize.xsh"), dir, prior.accountId,
+      ], {
+        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
+        input: JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped }),
+      });
+      const { checkpoint, ...summary } = decodeSummary(JSON.parse(result));
+      const next = decodeArchiveState(checkpoint);
+      if (!next || next.accountId !== prior.accountId) throw new Error("Invalid archive checkpoint.");
+      return { ...summary, next };
     },
     mediaJobs,
     mkdir(path) {
