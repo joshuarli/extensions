@@ -37,6 +37,7 @@ function post(id: string, text: string, handle: string, authorId: string): Disco
 
 beforeEach(() => {
   directory = makeTempDir("x-discovery-cli-");
+  writeFileSync(join(directory, "node"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
   store = new DiscoveryStore(join(directory, "discovery.db"));
   const run = newRun("1725684628491739136", "home-for-you", 5);
   store.beginRun(run);
@@ -133,7 +134,7 @@ describe("deriveFindings", () => {
 
 const dl = join(import.meta.dirname, "../../dl");
 const native = (args: string[], env = {}) => spawnSync(dl, ["x", "discover", ...args, "--out", directory], {
-  encoding: "utf8", env: { ...process.env, PATH: "/usr/bin:/bin", ...env },
+  encoding: "utf8", env: { ...process.env, PATH: directory + ":" + process.env["PATH"], ...env },
 });
 
 it("renders the stored report and coordinates ledger writes with the Node lock", async () => {
