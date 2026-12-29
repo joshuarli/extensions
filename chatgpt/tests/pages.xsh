@@ -22,8 +22,8 @@ test normalizes_saved_pages_and_scans_past_known_chats { |ctx|
   assert second.pages == 2
   assert second.chats[1].updatedMs == first.chats[0].updatedMs
   let window = history.Window(field: history.Updated, since: null, until: null)
-  let selected = history.select_chats(resumed, second, empty(), window, null)?
-  assert selected.todo == [second.chats[1]]
+  let selected = history.select_chats(resumed.saved, second.chats, window, null)?
+  assert [second.chats[pick.index] for pick in selected.todo] == [second.chats[1]]
   assert selected.skipped == 1
   assert listing.add(second, {items: [], total: 2}, false) is Err(_)
   let stopped = listing.add(first, {items: [b], total: 2}, true)?

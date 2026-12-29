@@ -65,8 +65,8 @@ export proc jobs(path: Path) -> Result[List[Job], Error] {
   var all: Map[Bool] = {}
   var ordered: List[Ordered] = []
   return [] if !path.exists()?
-  for line in path.lines()? {
-    let saved = record.decode(line)
+  for raw in path.bytes_lines()? {
+    let saved = record.decode(raw.decode_lossy())
     continue when saved == null
     var pointers: Map[Pointer] = {}
     for pointer in visit(saved.record, null) {

@@ -126,7 +126,7 @@ derived from file ids and optional pointer file names only.
 - `src/backend.ts` — `createBackendResolver` configured for this CLI.
 - `src/browser.ts` — CDP attach/page discovery and the `ChatgptTransport`
   implementation backed by in-page `fetch`, including `getBytes` for media.
-- `src/download.ts` — selection, resume, append-only writes, progress phases
+- `src/download.ts` — listing, append-only writes, progress phases
   (`session`, `list active`, `list archived`, `records`, `media`, `manifest`)
   and the final summary.
 - `chatgpt/plan-media.xsh` reads the saved records line by line, keeps the
@@ -134,12 +134,21 @@ derived from file ids and optional pointer file names only.
   per line. The disk-backed store stops the planner on cancellation.
 - `src/media.ts` — bounded-concurrency downloads, atomic `.part` rename and
   failure collection.
-- `src/storage.ts` — small filesystem seam plus Web Crypto SHA-256.
+- `chatgpt/summarize.xsh` counts the latest valid records, computes coverage for
+  both scopes and hashes every byte in the history. This includes an interrupted
+  UTF-8 sequence, which previously hashed as a replacement character in Node.
+  If the file length changes during the scan, the command stops before publishing.
+  Run only one writer per account.
+- `src/storage.ts` validates native results and publishes the manifest and then
+  the checkpoint through the shared atomic writer.
 - `chatgpt/prepare.xsh` selects the account folder and checks the checkpoint and
   manifest before importing daily archives. A conflicting account ID stops the
   download even when both IDs map to the same folder. Only a missing checkpoint
   permits import. Repeating an interrupted import preserves existing records.
-- `src/state.ts` — account discovery, record indexing and checkpoint publication.
+- `chatgpt/select.xsh` indexes the latest saved metadata per ID and returns
+  positions in the active and archived listings, refresh flags and whether the
+  next append needs a newline. Only in-range entries participate in deduplication.
+- `src/state.ts` — account discovery and checkpoint publication.
 - `src/main.ts` — importable command entry point; `src/cli.ts` is the process wrapper.
 - Interrupt control and media size parsing are shared with the X CLI through
   `lib/cli.ts` and `lib/media.ts`.

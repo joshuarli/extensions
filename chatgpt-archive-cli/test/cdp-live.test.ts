@@ -8,7 +8,7 @@ import { createChatgptArchive } from "../../chatgpt-archive-core/src/index.ts";
 import type { DownloadOptions } from "../src/args.ts";
 import { connectChatgpt, type ChatgptClient } from "../../chatgpt-client-core/src/index.ts";
 import { runDownload } from "../src/download.ts";
-import { sha256Hex, splitLines } from "../src/storage.ts";
+import { sha256Hex, splitLines } from "./reference.ts";
 import { createMemoryFs, createReporter } from "./fakes.ts";
 
 const ACCOUNT_ID = "user-cdp-live";

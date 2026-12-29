@@ -15,15 +15,17 @@ export type Window = {field: Field, since: Int?, until: Int?}
 ## Listing data for one scope, including incomplete or disabled scopes.
 export type Listing = {chats: List[Chat], pages: Int, enumerated: Bool}
 ## An account verified against the existing state and manifest.
-export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Saved], undecodable: Int}
+export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Version], undecodable: Int}
+## Position in listing order and whether the record replaces an earlier version.
+export type Pick = {index: Int, refresh: Bool}
 ## Distinct eligible records and the count of previously seen listing entries.
-export type Selection = {todo: List[Chat], skipped: Int}
+export type Selection = {todo: List[Pick], skipped: Int}
 
 proc regular(file: Path) {
   if file.exists(follow_symlinks: false)? and !file.is_file()? { fail f"Expected a regular file at {file}" }
 }
 
-proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
+proc import_legacy(root: Path, target: Path, existing: Map[record.Version]) {
   var seen: Map[Bool] = {}
   for dir in root.glob("chatgpt-*")? |> sort {
     continue when !rx"^chatgpt-\d{4}-\d{2}-\d{2}$".matches(dir.name()) or !dir.is_dir()?
@@ -31,7 +33,8 @@ proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
     continue when !path.exists()? or !path.is_file()?
     var lines: Map[Str] = {}
     var order: List[Str] = []
-    for line in path.lines()? {
+    for raw in path.bytes_lines()? {
+      let line = raw.decode_lossy()
       let item = record.decode(line)
       continue when item == null
       continue when item.id in existing or item.id in seen
@@ -45,14 +48,17 @@ proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
   }
 }
 
-proc scan(path: Path) -> Result[record.Scan, Error] {
-  var by_id: Map[record.Saved] = {}
+## Index the last valid version of each conversation, ignoring torn lines.
+export proc scan(path: Path) -> Result[record.Scan, Error] {
+  regular(path)
+  var by_id: Map[record.Version] = {}
   var undecodable = 0
   if path.exists()? {
-    for line in path.lines()? {
+    for raw in path.bytes_lines()? {
+      let line = raw.decode_lossy()
       continue when line == ""
       let item = record.decode(line)
-      if item == null { undecodable += 1 } else { by_id[item.id] = item }
+      if item == null { undecodable += 1 } else { by_id[item.id] = record.version_of(item) }
     }
   }
   record.Scan(by_id:, undecodable:)
@@ -89,24 +95,25 @@ export proc resume(root: Path, expected: Str, current: Str) -> Result[History, E
   History(dir: account.dir, checkpoint: account.checkpoint, saved: index.by_id, undecodable: index.undecodable)
 }
 
-pure covered(chat: Chat, saved: Map[record.Saved]) -> Bool {
+pure covered(chat: Chat, saved: Map[record.Version]) -> Bool {
   chat.id in saved and !record.needs_fetch(saved[chat.id], chat.title, chat.updatedMs.float())
 }
 
 ## Examine all pages, including changes beyond fully covered pages.
-export pure select_chats(history: History, active: Listing, archived: Listing, window: Window, limit: Int?) -> Result[Selection, Error] {
+export pure select_chats(saved: Map[record.Version], chats: List[Chat], window: Window, limit: Int?) -> Result[Selection, Error] {
   var seen: Map[Bool] = {}
-  var todo: List[Chat] = []
+  var todo: List[Pick] = []
   var skipped = 0
-  for chat in active.chats + archived.chats {
-    if chat.id in history.saved { skipped += 1 }
+  for index in range(chats.len()) {
+    let chat = chats[index]
+    if chat.id in saved { skipped += 1 }
     let at = if window.field == Created { chat.createdMs } else { chat.updatedMs }
     continue when window.since != null and at < window.since
     continue when window.until != null and at > window.until
     continue when chat.id in seen
     seen[chat.id] = true
-    continue when covered(chat, history.saved)
-    if limit == null or todo.len() < limit { todo += [chat] }
+    continue when covered(chat, saved)
+    if limit == null or todo.len() < limit { todo += [Pick(index:, refresh: chat.id in saved)] }
   }
   Selection(todo:, skipped:)
 }
@@ -120,7 +127,7 @@ export proc append(history: History, current: Str, chat: Chat, body: Any) {
   store.append(history.dir / "records.jsonl", json.encode(envelope)?)
 }
 
-pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Saved], stopped: Bool) -> state.Checkpoint {
+pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Version], stopped: Bool) -> state.Checkpoint {
   var complete = listing.enumerated and !stopped
   for chat in listing.chats {
     if !covered(chat, saved) { complete = false; break }
@@ -132,20 +139,35 @@ pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.
 export type Failure = {id: Str, error: Str}
 ## Media outcomes for this run.
 export type Media = {downloaded: Int, failed: Int, skipped: Int, errors: List[Failure], oversized: List[Str]}
-## Finalize from stored versions, never the number of attempted downloads.
-export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
-  let prior = history.checkpoint
-  if prior.account_id != current { fail "The archive account changed." }
-  let path = history.dir / "records.jsonl"
+proc length(path: Path) -> Result[UInt?, Error] {
+  if !path.exists()? { return null }
+  with file = fs.open_file(path)? { file.size()? }
+}
+
+## Aggregate the saved history once for the manifest and both scope checkpoints.
+export type Summary = {index: record.Scan, archived: Int, digest: Str, next: state.State}
+
+## Include every record version and torn line in the digest, but only valid IDs in coverage.
+export proc summarize(dir: Path, prior: state.State, active: Listing, archived: Listing, stopped: Bool) -> Result[Summary, Error] {
+  let path = dir / "records.jsonl"
+  let before = length(path)?
   let index = scan(path)?
   var ids: Map[Bool] = {}
   for chat in archived.chats { if chat.id in index.by_id { ids[chat.id] = true } }
   let digest = if path.exists()? { hash.digest_file(path, "sha256")?.hex() } else { b"".sha256().hex() }
-  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: index.by_id.len(), archived: ids.len(), sha256OfRecords: digest, media}
+  if length(path)? != before { fail "Archive length changed during finalization." }
+  let next = state.State(account_id: prior.account_id, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
+  Summary(index:, archived: ids.len(), digest:, next:)
+}
+
+## Finalize from stored versions, never the number of attempted downloads.
+export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
+  if history.checkpoint.account_id != current { fail "The archive account changed." }
+  let summary = summarize(history.dir, history.checkpoint, active, archived, stopped)?
+  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: summary.index.by_id.len(), archived: summary.archived, sha256OfRecords: summary.digest, media}
   let root = fs.open_root(history.dir)?
   let name: RelPath = p"manifest.json".require()?
   root.write_atomic(name, json.encode(manifest, pretty: true)? + "\n", mode: 0o600.clear_bits(fs.umask()?))
-  let next = state.State(account_id: current, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
-  state.write(history.dir / "state.json", next)
-  index
+  state.write(history.dir / "state.json", summary.next)
+  summary.index
 }

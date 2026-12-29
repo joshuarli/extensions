@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatgptArchive } from "../../chatgpt-archive-core/src/index.ts";
 import type { DownloadOptions } from "../src/args.ts";
 import { runDownload } from "../src/download.ts";
-import { splitLines } from "../src/storage.ts";
+import { splitLines } from "./reference.ts";
 import { archiveDir, chat, createFakeArchive, createMemoryFs, createReporter, lineFor } from "./fakes.ts";
 
 const DAY_ONE = Date.parse("2026-11-22T10:30:00Z");

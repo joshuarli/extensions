@@ -1,15 +1,14 @@
 import { join } from "node:path";
 import type {
   ChatgptArchive,
-  ChatRef,
   MediaManifest,
   Session,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { recordAppender, scanRecordLines, writeArchiveState } from "./state.ts";
+import { writeArchiveState } from "./state.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { DownloadOptions } from "./args.ts";
 import { downloadMediaJobs } from "./media.ts";
-import { sha256Hex, type ArchiveFs } from "./storage.ts";
+import type { ArchiveFs, Listing } from "./storage.ts";
 
 export interface RunInput {
   readonly options: DownloadOptions;
@@ -39,12 +38,6 @@ export interface DownloadSummary {
   readonly stopped: boolean;
 }
 
-interface ListResult {
-  readonly chats: ChatRef[];
-  readonly pages: number;
-  readonly enumerated: boolean;
-}
-
 function timeframeText(input: RunInput): string {
   const { since, until, timeField } = input.options;
   if (since === null && until === null) return `${timeField}: any time`;
@@ -60,18 +53,6 @@ async function readSession(archive: ChatgptArchive): Promise<Session> {
   }
 }
 
-function needsRefresh(chat: ChatRef, line: string | undefined, archive: ChatgptArchive): boolean {
-  if (line === undefined) return false;
-  const saved = archive.decodeRecordLine(line);
-  return saved === null || saved.updatedMs < chat.updatedMs || saved.title !== chat.title;
-}
-
-function isCovered(chat: ChatRef, line: string | undefined, archive: ChatgptArchive): boolean {
-  if (line === undefined) return false;
-  const saved = archive.decodeRecordLine(line);
-  return saved !== null && saved.updatedMs >= chat.updatedMs && saved.title === chat.title;
-}
-
 export async function runDownload(input: RunInput, deps: RunDeps): Promise<DownloadSummary> {
   const { options } = input;
   const { archive, fs, reporter, signal } = deps;
@@ -81,15 +62,11 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
 
   const prepared = fs.prepare(options.outRoot, session.accountId, input.expectedAccountId);
   const { outputDir } = prepared;
-  let state = prepared.state;
   const recordsPath = join(outputDir, "records.jsonl");
   const manifestPath = join(outputDir, "manifest.json");
-  const existing = fs.readText(recordsPath) ?? "";
-  const saved = scanRecordLines(existing, archive).byId;
-  const append = recordAppender(fs, recordsPath, existing);
   let stopped = false;
 
-  async function listScope(scope: "active" | "archived"): Promise<ListResult> {
+  async function listScope(scope: "active" | "archived"): Promise<Listing> {
     let pages = 0;
     let listed = 0;
     let aborted = false;
@@ -108,8 +85,8 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     return { chats, pages, enumerated: !aborted };
   }
 
-  let active: ListResult = { chats: [], pages: 0, enumerated: false };
-  let archived: ListResult = { chats: [], pages: 0, enumerated: false };
+  let active: Listing = { chats: [], pages: 0, enumerated: false };
+  let archived: Listing = { chats: [], pages: 0, enumerated: false };
   try {
     active = await listScope("active");
     if (options.includeArchived) archived = await listScope("archived");
@@ -119,18 +96,10 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
     stopped = true;
   }
 
-  const seen = new Set<string>();
-  const candidates: ChatRef[] = [];
-  for (const chat of [...active.chats, ...archived.chats]) {
-    if (!archive.withinTimeframe(chat, options.sinceMs, options.untilMs, options.timeField)) continue;
-    if (seen.has(chat.id)) continue;
-    seen.add(chat.id);
-    const line = saved.get(chat.id);
-    if (line !== undefined && !needsRefresh(chat, line, archive)) continue;
-    candidates.push(chat);
-  }
-  const skipped = [...active.chats, ...archived.chats].filter((chat) => saved.has(chat.id)).length;
-  const todo = options.limit === null ? candidates : candidates.slice(0, options.limit);
+  const chats = [...active.chats, ...archived.chats];
+  const { todo, skipped, separator } = fs.select(recordsPath, chats, {
+    field: options.timeField, since: options.sinceMs, until: options.untilMs,
+  }, options.limit);
 
   let written = 0;
   let refreshed = 0;
@@ -141,15 +110,14 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
         stopped = true;
         break;
       }
-      const chat = todo[index]!;
+      const pick = todo[index]!;
+      const chat = chats[pick.index]!;
       reporter.update({ phase: "records", done: index, total: todo.length, note: chat.title });
-      const wasSaved = saved.has(chat.id);
       const record = await archive.record(chat.id);
       const archivedRecord = await archive.toArchivedRecord(chat, record);
       const line = archive.encodeRecordLine(archivedRecord);
-      append(line);
-      saved.set(chat.id, line);
-      if (wasSaved) refreshed++;
+      fs.appendText(recordsPath, (separator && written === 0 ? "\n" : "") + line + "\n");
+      if (pick.refresh) refreshed++;
       written++;
     }
   } catch (error) {
@@ -176,23 +144,15 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
   if (signal?.aborted) stopped = true;
 
-  // Append-only by design: every refresh appends a new line and earlier
-  // versions are never rewritten or dropped. The manifest hash therefore
-  // describes the complete history as stored.
-  const content = fs.readText(recordsPath) ?? "";
-  const sha256OfRecords = await sha256Hex(content);
-  const { byId: finalRecords, undecodable } = scanRecordLines(content, archive);
-  const archivedIds = new Set(archived.chats.map((chat) => chat.id));
-  const archivedCount = options.includeArchived
-    ? Array.from(finalRecords.keys()).filter((id) => archivedIds.has(id)).length
-    : 0;
+  const { total, archived: archivedCount, undecodable, sha256OfRecords, next } =
+    await fs.summarize(outputDir, prepared.state, active, archived, stopped);
   const manifest = archive.buildManifest({
     accountId: session.accountId,
     createdAt: new Date(deps.now()).toISOString(),
     since: options.since,
     until: options.until,
     timeField: options.timeField,
-    total: finalRecords.size,
+    total,
     archived: archivedCount,
     sha256OfRecords,
     media,
@@ -200,24 +160,13 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   fs.writeAtomicText(manifestPath, manifest);
   reporter.update({ phase: "manifest", done: 1, total: 1 });
 
-  const scopes = { ...state.scopes };
-  for (const scope of ["active", "archived"] as const) {
-    const result = scope === "active" ? active : archived;
-    const previous = scopes[scope];
-    const covered = result.chats.every((chat) => isCovered(chat, saved.get(chat.id), archive));
-    scopes[scope] = {
-      complete: result.enumerated && covered && !stopped,
-      scanned: previous.scanned + result.pages,
-    };
-  }
-  state = { ...state, scopes };
-  writeArchiveState(fs, outputDir, state);
+  writeArchiveState(fs, outputDir, next);
 
   const summary: DownloadSummary = {
     written,
     refreshed,
     skipped,
-    total: finalRecords.size,
+    total,
     undecodable,
     archived: archivedCount,
     timeframe: timeframeText(input),

@@ -14,7 +14,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
-import { decodeArchiveState, type ArchiveState, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
+import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob, type TimeField } from "../../chatgpt-archive-core/src/index.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";
 
 const checkout = join(import.meta.dirname, "../..");
@@ -63,7 +63,40 @@ const decodePrepared = Schema.decodeUnknownSync(Schema.Struct({
   checkpoint: Schema.String,
 }));
 
+export interface Listing {
+  readonly chats: ChatRef[];
+  readonly pages: number;
+  readonly enumerated: boolean;
+}
+
+interface ArchiveSummary {
+  total: number;
+  archived: number;
+  undecodable: number;
+  sha256OfRecords: string;
+  next: ArchiveState;
+}
+
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
+  total: count,
+  archived: count,
+  undecodable: count,
+  sha256OfRecords: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  checkpoint: Schema.String,
+}));
+
+const decodeSelection = Schema.decodeUnknownSync(Schema.Struct({
+  todo: Schema.Array(Schema.Struct({ index: count, refresh: Schema.Boolean })),
+  skipped: count,
+  separator: Schema.Boolean,
+}));
+
 export interface ArchiveFs {
+  select(path: string, chats: ChatRef[], window: {
+    field: TimeField; since: number | null; until: number | null;
+  }, limit: number | null): ReturnType<typeof decodeSelection>;
+  summarize(dir: string, prior: ArchiveState, active: Listing, archived: Listing, stopped: boolean): Promise<ArchiveSummary>;
   prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
@@ -92,6 +125,35 @@ export function createNodeArchiveFs(): ArchiveFs {
       const state = decodeArchiveState(checkpoint);
       if (!state || state.accountId !== accountId) throw new Error("Invalid archive checkpoint.");
       return { outputDir, state };
+    },
+    select(path, chats, window, limit) {
+      const input = JSON.stringify({ chats, window, limit });
+      const result = execFileSync(join(checkout, "xsh/run"), [
+        join(checkout, "chatgpt/select.xsh"), path,
+      ], {
+        encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
+        // Each selected position is shorter than its original listing row.
+        maxBuffer: Buffer.byteLength(input) + 1024,
+      });
+      const selection = decodeSelection(JSON.parse(result));
+      let previous = -1;
+      for (const { index } of selection.todo) {
+        if (index <= previous || index >= chats.length) throw new Error("Invalid conversation selection.");
+        previous = index;
+      }
+      return selection;
+    },
+    async summarize(dir, prior, active, archived, stopped) {
+      const result = execFileSync(join(checkout, "xsh/run"), [
+        join(checkout, "chatgpt/summarize.xsh"), dir, prior.accountId,
+      ], {
+        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
+        input: JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped }),
+      });
+      const { checkpoint, ...summary } = decodeSummary(JSON.parse(result));
+      const next = decodeArchiveState(checkpoint);
+      if (!next || next.accountId !== prior.accountId) throw new Error("Invalid archive checkpoint.");
+      return { ...summary, next };
     },
     mediaJobs,
     mkdir(path) {
@@ -167,16 +229,4 @@ export function createNodeArchiveFs(): ArchiveFs {
       }
     },
   };
-}
-
-export function splitLines(text: string): string[] {
-  if (text === "") return [];
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  return lines.filter((line) => line.length > 0);
-}
-
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

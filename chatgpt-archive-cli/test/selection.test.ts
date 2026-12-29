@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DownloadOptions } from "../src/args.ts";
 import { runDownload } from "../src/download.ts";
-import { splitLines } from "../src/storage.ts";
+import { splitLines } from "./reference.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter } from "./fakes.ts";
 
 const NOW = Date.parse("2026-11-22T10:30:00Z");
