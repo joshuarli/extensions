@@ -257,3 +257,43 @@ export class FsLikesStore extends Collection<LikesScanState> implements LikesSto
     return { archive: { ...header, likes: posts }, media };
   }
 }
+
+export type CollectionArchive = Awaited<ReturnType<FsBookmarksStore["archive"] | FsLikesStore["archive"]>>["archive"];
+type Manifest = Awaited<ReturnType<typeof buildMediaManifest>>;
+
+function frame(value: object, indent: string): string {
+  const json = JSON.stringify(value, null, 2).replaceAll("\n", "\n" + indent);
+  return Buffer.byteLength(json) + "\n" + json;
+}
+
+function* rows(values: readonly object[]) {
+  yield values.length + "\n";
+  for (const value of values) yield frame(value, "    ");
+}
+
+function* archiveFrames(archive: CollectionArchive, manifest?: Manifest) {
+  yield frame(archive.export_metadata, "  ");
+  if ("bookmarks" in archive) {
+    yield* rows(archive.folders);
+    yield* rows(archive.bookmarks);
+  } else {
+    yield* rows(archive.likes);
+  }
+  if (manifest) yield* rows(manifest);
+  yield "commit\n";
+}
+
+export async function publishArchive(dir: string, archive: CollectionArchive, manifest?: Manifest): Promise<string> {
+  const kind = "bookmarks" in archive ? "bookmarks" : "likes";
+  const args = [join(checkout, "x-archive/publish.xsh"), dir, kind, manifest ? "final" : "initial"];
+  // Finish the pending snapshot on cooperative Ctrl-C. A forced exit closes the pipe.
+  const child = spawn(join(checkout, "xsh/run"), args, { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+  const [closed, sent] = await Promise.allSettled([
+    once(child, "close"),
+    pipeline(archiveFrames(archive, manifest), child.stdin),
+  ]);
+  if (closed.status === "rejected") throw closed.reason;
+  if (sent.status === "rejected") throw sent.reason;
+  if (closed.value[0] !== 0) throw new Error("Could not publish " + kind + ".json.");
+  return kind + ".json";
+}

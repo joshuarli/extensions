@@ -1,5 +1,6 @@
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
 import { assembleBookmarkArchive, assembleLikesArchive } from "../../x-archive-core/test/reference-assembly.ts";
 import { buildMediaManifest as referenceManifest, collectMediaJobs } from "../../x-archive-core/test/reference-media.ts";
 import { collectTimeline } from "../../x-archive-core/src/collector.ts";
-import { buildMediaManifest, collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
+import { buildMediaManifest, publishArchive, collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { readJsonFile, writeJsonFile } from "../src/state.ts";
 
 const savedHome = process.env["X_ARCHIVE_STATE"];
@@ -55,7 +56,7 @@ describe("sqlite collection stores", () => {
     { keys: ["a", "A", "12", "10", "a", "a0"] },
     { keys: ["02", "zé", null, "É", "é", null] },
   ])("assembles cumulative exports like the reference for $keys", async ({ keys }) => {
-    useTempStateRoot();
+    const dir = useTempStateRoot();
     const bookmarks = new FsBookmarksStore("42");
     const likes = new FsLikesStore("42");
     const decode = Schema.decodeUnknownSync(BookmarkSchema);
@@ -78,6 +79,14 @@ describe("sqlite collection stores", () => {
     const { archive: liked, media: likeMedia } = await likes.archive();
     const expected = assembleBookmarkArchive(await bookmarks.allRecords(), await bookmarks.allFolders(), await bookmarks.loadState(), "42");
     const expectedLikes = assembleLikesArchive(await likes.allRecords(), await likes.loadState(), "42");
+    for (const [name, value] of [["bookmarks", saved], ["likes", liked]] as const) {
+      await publishArchive(dir, value);
+      const path = join(dir, name + ".json");
+      expect(readFileSync(path, "utf8")).toBe(JSON.stringify(value, null, 2) + "\n");
+      expect(statSync(path).mode & 0o777).toBe(0o644 & ~process.umask());
+      await publishArchive(dir, value, []);
+      expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ ...value, media_manifest: [] }, null, 2) + "\n");
+    }
     expect(bookmarkMedia).toEqual(collectMediaJobs(expected.bookmarks));
     expect(likeMedia).toEqual(collectMediaJobs(expectedLikes.likes));
     expect(saved).toEqual({ ...expected, export_metadata: { ...expected.export_metadata, exported_at: saved.export_metadata.exported_at } });
@@ -85,7 +94,7 @@ describe("sqlite collection stores", () => {
   });
 
   it("matches filenames, MP4 selection and outcomes in post and quoted order", async () => {
-    useTempStateRoot();
+    const dir = useTempStateRoot();
     const store = new FsLikesStore("42");
     const decode = Schema.decodeUnknownSync(BookmarkSchema);
     const mp4 = (url: string, bitrate: number) => ({ content_type: "video/mp4", url, bitrate });
@@ -111,8 +120,38 @@ describe("sqlite collection stores", () => {
       downloadedDetails: [{ filename: "ab_1.webp", bytes: 777, sha256: "abc" }],
     };
     const manifest = await buildMediaManifest(media.jobs, result);
+    await publishArchive(dir, archive, manifest);
+    expect(readFileSync(join(dir, "likes.json"), "utf8")).toBe(JSON.stringify({ ...archive, media_manifest: manifest }, null, 2) + "\n");
     expect(manifest).toEqual(referenceManifest(media.jobs, result));
     expect(manifest.map(entry => entry.status).sort()).toEqual(["downloaded", "failed", "present", "present", "skipped"]);
+  });
+
+  it("publishes a single post larger than 16 MiB with exact UTF-8 bytes", async () => {
+    const dir = useTempStateRoot();
+    const store = new FsLikesStore("42");
+    const { archive } = await store.archive();
+    await publishArchive(dir, archive);
+    const path = join(dir, "likes.json");
+    expect(readFileSync(path, "utf8")).toBe(JSON.stringify(archive, null, 2) + "\n");
+    const large = Schema.decodeUnknownSync(BookmarkSchema)({ ...post("1", "a".repeat(17 * 1024 * 1024) + "🌸") });
+    const value = { ...archive, likes: [large] };
+    await publishArchive(dir, value);
+    expect(readFileSync(path).equals(Buffer.from(JSON.stringify(value, null, 2) + "\n"))).toBe(true);
+  });
+
+  it("rejects interrupted or trailing frames without replacing the archive or leaving staging files", () => {
+    const dir = useTempStateRoot();
+    const path = join(dir, "likes.json");
+    writeFileSync(path, "previous");
+    const checkout = join(import.meta.dirname, "../..");
+    for (const input of ["2\n{}1\n8\n{}", "2\n{}0\n", "2\n{}0\ncommit\nextra"]) {
+      const result = spawnSync(join(checkout, "xsh/run"), [join(checkout, "x-archive/publish.xsh"), dir, "likes", "initial"], {
+        encoding: "utf8", input, timeout: 10000,
+      });
+      expect(result.status, result.stderr).toBe(1);
+      expect(readFileSync(path, "utf8")).toBe("previous");
+      expect(readdirSync(dir)).toEqual(["likes.json"]);
+    }
   });
 
   it("streams manifest entries beyond the default subprocess buffer in job order", async () => {

@@ -7,7 +7,10 @@ import { buildDebugReport } from "../../x-archive-core/src/debug.ts";
 import { RequestFailure } from "../../x-archive-core/src/api.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
 import type { Credentials } from "../../x-archive-core/src/capture.ts";
-import { archiveFolder, migrateFlatSelfFolders, buildMediaManifest, FsBookmarksStore, FsLikesStore, type MediaPlan } from "./fs-store.ts";
+import {
+  archiveFolder, migrateFlatSelfFolders, buildMediaManifest, publishArchive,
+  FsBookmarksStore, FsLikesStore, type CollectionArchive, type MediaPlan,
+} from "./fs-store.ts";
 import type { Backend } from "./backend.ts";
 import {
   buildDeps,
@@ -89,19 +92,15 @@ interface FinishExportInput {
   credentials: Credentials;
   options: RunOptions;
   status: StatusLog;
-  outDir: string;
   folder: string;
-  jsonFile: string;
-  archive: Record<string, unknown>;
-  posts: number;
+  archive: CollectionArchive;
   jobsAll: MediaPlan;
-  debugTool: string;
-  archiveMeta: unknown;
-  collectionReason: string;
 }
 
 async function finishExport(input: FinishExportInput): Promise<RunSummary> {
-  const { session, credentials, options, status, outDir, folder, jsonFile, archive, posts, jobsAll, debugTool, archiveMeta, collectionReason } = input;
+  const { session, credentials, options, status, folder, archive, jobsAll } = input;
+  const outDir = join(options.outRoot, folder);
+  await publishArchive(outDir, archive);
   const missingFromArchive = jobsAll.missing;
   const jobs = filterCompletedMedia(jobsAll.jobs, outDir);
   const limitText = formatSize(options.maxMediaBytes);
@@ -127,10 +126,7 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
     status.add("Media download stopped; saved media files are kept.");
   }
   const mediaDownloaded = jobsAll.jobs.length - jobs.length + media.downloaded;
-  // The archive is still in memory: augment and rewrite it directly instead
-  // of re-reading, parsing, and re-serializing the whole export.
-  const exportData: Record<string, unknown> = { ...archive, media_manifest: await buildMediaManifest(jobsAll.jobs, media) };
-  writeJsonFile(join(outDir, jsonFile), exportData, 0o644);
+  const jsonFile = await publishArchive(outDir, archive, await buildMediaManifest(jobsAll.jobs, media));
   const failures: string[] = [];
   const report = buildDebugReport(
     {
@@ -138,9 +134,9 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
       requestedProfile: undefined,
       exportFolder: folder,
       extensionVersion: EXTENSION_VERSION,
-      archive: archiveMeta,
+      archive: archive.export_metadata,
       media,
-      reportName: debugTool,
+      reportName: archive.export_metadata.tool + "-debug",
       statusLog: status.list(),
       failures,
     },
@@ -171,14 +167,14 @@ async function finishExport(input: FinishExportInput): Promise<RunSummary> {
   return {
     folder,
     jsonFile,
-    posts,
+    posts: "bookmarks" in archive ? archive.bookmarks.length : archive.likes.length,
     mediaTotal: jobsAll.jobs.length,
     mediaDownloaded,
     mediaFailed: media.failed.length + missingFromArchive,
     mediaSkipped: media.skipped.length,
     archiveHtml,
     failures,
-    collectionReason,
+    collectionReason: archive.export_metadata.collection.reason,
   };
 }
 
@@ -213,18 +209,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
     throw new Error("The local bookmarks archive is empty. Run `x download self` without --export-only.");
   }
   const folder = archiveFolder(options.outRoot, accountHandle, "bookmarks");
-  const outDir = join(options.outRoot, folder);
-  writeJsonFile(join(outDir, "bookmarks.json"), archive, 0o644);
-  return finishExport({
-    session, credentials, options, status, outDir, folder,
-    jsonFile: "bookmarks.json",
-    archive,
-    posts: archive.bookmarks.length,
-    jobsAll,
-    debugTool: "x-bookmarks-debug",
-    archiveMeta: archive.export_metadata,
-    collectionReason: archive.export_metadata.collection.reason,
-  });
+  return finishExport({ session, credentials, options, status, folder, archive, jobsAll });
 }
 
 async function downloadLikes(session: XSession, credentials: Credentials, options: RunOptions, status: StatusLog, accountHandle: string): Promise<RunSummary> {
@@ -258,18 +243,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
     throw new Error("The local likes archive is empty. Run `x download self` without --export-only.");
   }
   const folder = archiveFolder(options.outRoot, accountHandle, "likes");
-  const outDir = join(options.outRoot, folder);
-  writeJsonFile(join(outDir, "likes.json"), archive, 0o644);
-  return finishExport({
-    session, credentials, options, status, outDir, folder,
-    jsonFile: "likes.json",
-    archive,
-    posts: archive.likes.length,
-    jobsAll,
-    debugTool: "x-likes-debug",
-    archiveMeta: archive.export_metadata,
-    collectionReason: archive.export_metadata.collection.reason,
-  });
+  return finishExport({ session, credentials, options, status, folder, archive, jobsAll });
 }
 
 export async function downloadSelf(options: RunOptions): Promise<RunSummary[]> {
