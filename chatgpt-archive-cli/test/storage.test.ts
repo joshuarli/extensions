@@ -35,19 +35,20 @@ describe("native attachment planning", () => {
       const fs = createNodeArchiveFs();
       const marker = join(dir, "started");
       const driver = join(dir, "driver");
-      writeFileSync(driver, '#!/bin/sh\nprintf "%s" "$$" > "$3"\nexec sleep 20\n', { mode: 0o700 });
+      writeFileSync(driver, '#!/bin/sh\nsleep 20 &\nworker=$!\ntrap \'wait "$worker"; exit 0\' TERM\nprintf "%s %s" "$$" "$worker" > "$3"\nwait "$worker"\n', { mode: 0o700 });
       vi.stubEnv("DL_XSH", driver);
       expect(await fs.mediaJobs(marker, AbortSignal.abort())).toEqual([]);
       expect(readdirSync(dir)).toEqual(["driver"]);
       const result = fs.mediaJobs(marker, controller.signal);
       try {
-        await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toMatch(/^\d+$/u));
+        await vi.waitFor(() => expect(readFileSync(marker, "utf8")).toMatch(/^\d+ \d+$/u));
       } finally {
         controller.abort();
         expect(await result).toEqual([]);
       }
-      const pid = Number(readFileSync(marker, "utf8"));
-      expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      for (const pid of readFileSync(marker, "utf8").split(" ").map(Number)) {
+        expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      }
     } finally {
       vi.unstubAllEnvs();
       rmSync(dir, { recursive: true, force: true });

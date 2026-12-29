@@ -27,13 +27,19 @@ const decodeJob = Schema.decodeUnknownSync(Schema.Struct({
 async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]> {
   if (signal?.aborted) return [];
   const child = spawn(join(checkout, "xsh/run"), [join(checkout, "chatgpt/plan-media.xsh"), path], {
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "inherit"], detached: process.platform !== "win32",
   });
   const closed = new Promise<number | null | Error>(resolve => {
     child.once("error", resolve);
     child.once("close", resolve);
   });
-  const stop = () => { child.kill(); };
+  const stop = () => {
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    if (process.platform === "win32") { child.kill(); return; }
+    // A cold bootstrap can still be waiting on curl before it execs XSH.
+    try { process.kill(-child.pid, "SIGTERM"); }
+    catch { child.kill(); }
+  };
   signal?.addEventListener("abort", stop, { once: true });
   try {
     const jobs: MediaJob[] = [];
