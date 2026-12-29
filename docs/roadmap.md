@@ -126,71 +126,50 @@ justify keeping host code in TypeScript.
 
 ### Status
 
-**December 28, 2026.** The native host foundation and handoff are on `main` (#94 and
-#95). The foundation passed standards review against `29c48c4`. The shared runtime now includes HTML and
-in-memory compression. The next pin adds URL parsing.
+**December 29, 2026.** The native host foundation and handoff are on `main` (#94 and
+#95). The foundation passed standards review against `29c48c4`. The shared runtime includes HTML,
+in-memory compression and URL parsing.
 
 | Slice | State | Next |
 | --- | --- | --- |
 | Native `dl`, Buildlib tasks, pinned runtime, native suites and language policy in CI | On `main` | None |
 | Letterboxd, Instagram, Oedo, X profile | Native | First live run of the first three is the owner's |
 | HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) merged at `511c8aadd` | Pinned. Instagram and X profile use its escaping |
-| URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pin a descendant release |
+| URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pinned [745589464](https://github.com/laputa-systems/xsh/releases/tag/release-7455894643bc47e87b0b9a108772652d0dbc5203) |
 | Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
 | Letterboxd operations | [#101](https://github.com/joshuarli/extensions/pull/101) shipped XSH supervision, watchdog and snapshot commands | Full crawl remains on hold. Drive tests use a loopback service |
-| ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. The integration branch also tests selection, legacy import, append-only refreshes, checkpoints, media planning and bounded publication | Connect the remaining download workflow, including paging and interruption, before switching the launcher |
-| X bookmarks, likes, lists | The integration branch reads SQLite snapshots and compares merges and cumulative bookmark and like JSON with TypeScript | Collection, social lists, legacy import, media files, HTML and launcher |
-| X discovery | `bootstrap`, `derive`, `track` and `report` on `port/native-public` support existing ledgers and compressed pages | Collect, enrich, follow and observe still use TypeScript |
-| Onefile | Native save, explode and repack on `port/native-public` | Verify the released runtime and both archive layouts |
-| Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication on `port/native-public` | Verify the released runtime |
-| YouTube | Native public HTTP and all three output formats on `port/native-public` | Verify the released runtime with fixtures |
-| Apple Notes | Native HTML conversion, WebP and Tansu resume on `port/native-public` | Verify the released runtime with fixtures. Live Notes access remains untested |
+| ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. Native tests also cover selection, legacy import, append-only refreshes, checkpoints, media planning and bounded publication | Connect the remaining download workflow, including paging and interruption, before switching the launcher |
+| X bookmarks, likes, lists | Native code reads SQLite snapshots and compares merges and cumulative bookmark and like JSON with TypeScript | Collection, social lists, legacy import, media files, HTML and launcher |
+| X discovery | `bootstrap`, `derive`, `track` and `report` support existing ledgers and compressed pages | Collect, enrich, follow and observe still use TypeScript |
+| Onefile | Native save, explode and repack | Both layouts covered by round-trip tests |
+| Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication | Public item 1 smoke-tested |
+| YouTube | Native public HTTP and all three output formats | Live endpoints remain unqualified |
+| Apple Notes | Native HTML conversion, WebP and Tansu resume | Live Notes access remains untested |
 | Browser track | Capability inventory below and installed-suite baseline | Popup once XWeb has a browser compiler |
 
-The launcher dispatches each qualified subcommand independently. The main branch
-has 98 pending host exceptions and the integration branch has 72. Count them with
+The launcher dispatches each qualified subcommand independently. Count the
+remaining host exceptions with
 `jaq '[.[] | select(startswith("pending:"))] | length' host-policy.json`.
 
 ### Resume here
 
-1. **Work before release** on [`port/native-public`](https://github.com/joshuarli/extensions/tree/port/native-public).
-   Build XSH and xsht from the same source at or after `e1017cb0f`. Set `DL_XSH`
-   and `XSHT` to those absolute executable paths and clear `XSH_MODULE_PATH`.
-   Run the following from the Extensions root with dependencies installed.
-   The normal Buildlib native task always selects the published products.
+The public commands are on main. The remaining host work is ChatGPT download,
+X self and lists, and the online X discovery commands. Keep the browser track
+separate until XWeb can compile the popup. Run the following from the repository
+root with dependencies installed. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include
+Chromium and use macOS with `cwebp` for Notes.
 
-   ```sh
-   export DL_XSH XSHT XSH_MODULE_PATH=""
-   xsh/run scripts/boundary.xsh
-   git ls-files '*/xsht-config.ini' | while IFS= read -r config; do
-     (cd "${config%/*}" && "$XSHT" test .) || exit 1
-   done
-   bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
-   ```
+```sh
+unset DL_XSH XSHT
+xsh/run scripts/boundary.xsh &&
+  bootstrap/buildlib-tasks scripts/tasks.xsh run native &&
+  bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
+```
 
-   The verified source build used XSH `8d5fa4f3b`, which has the same Git tree as
-   the merged `e1017cb0f`. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include Chromium. Test Notes on macOS
-   with `cwebp`. See the requirements below for the remaining ChatGPT and X paths.
-2. **Publish the commands** after an XSH release includes URL parsing.
-   [The first follow-up build](https://github.com/laputa-systems/xsh/actions/runs/52428674466)
-   failed an arm64 Linux lslocks test. Use a published descendant, since queued
-   builds can be superseded. Set `RELEASE_SHA` to the full hash from the release
-   tag and `XSH_REPO` to an up-to-date XSH checkout. On the integration branch
-   merged with main, run the following checks before opening the command PR.
-
-   ```sh
-   unset DL_XSH XSHT
-   git -C "$XSH_REPO" merge-base --is-ancestor e1017cb0fb0a5de22b277884d3f37835256b8e20 "$RELEASE_SHA" &&
-     xsh/run scripts/pin-xsh.xsh "$RELEASE_SHA" &&
-     xsh/run scripts/boundary.xsh &&
-     bootstrap/buildlib-tasks scripts/tasks.xsh run native &&
-     bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
-   ```
-
-   The pin script checks all six release assets before updating the two products
-   and Buildlib's runtime rows. The module archive stays pinned. Keep origin and
-   credential policy in each caller. See [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795)
-   for URL conformance gaps and local gate limits.
+For future updates, `xsh/run scripts/pin-xsh.xsh "$RELEASE_SHA"` verifies the
+six published assets before updating both product locks and the Buildlib runtime
+rows. Keep origin and credential policy in each caller. See
+[XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) for URL conformance gaps.
 
 ### Port requirements
 
@@ -216,7 +195,7 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
   raw DEFLATE. Each reader must open the other's archives. The native README
   covers navigation and resource restrictions.
 - **Apple Notes** uses the HTML library for conversion. Compare against the TypeScript
-  converter in `apple-notes-cli/reference/` on the integration branch. Use the simulated
+  converter in `apple-notes-cli/reference/`. Use the simulated
   Notes and Tansu services in `apple-notes/tests/` for import and resume checks.
 - **Scripts** keep the Buildlib task names. `scripts/bench.test.ts` verifies workload
   selection, interruption, paired budgets and the 500-record export. Installation
