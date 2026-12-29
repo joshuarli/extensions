@@ -137,8 +137,9 @@ in-memory compression. The next pin adds URL parsing.
 | HTML library ([#1789](https://github.com/laputa-systems/xsh/issues/1789)) | [XSH #1794](https://github.com/laputa-systems/xsh/pull/1794) merged at `511c8aadd` | Pinned. Instagram and X profile use its escaping |
 | URL parsing ([#1790](https://github.com/laputa-systems/xsh/issues/1790)) | [XSH #1795](https://github.com/laputa-systems/xsh/pull/1795) merged at `e1017cb0f` with Lean exports and the xld lock check | Pin a descendant release |
 | Host scripts | [#99](https://github.com/joshuarli/extensions/pull/99) shipped installation, icons, benchmark selection and workloads | Keep the Vite and Playwright adapters |
-| ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. Native state, record and append tests run with the released tools | Download selection, paging, legacy import, checkpoints and media |
-| X bookmarks, likes, lists | Partial decoding and stored snapshots on `port/native-x-archive` | Paging, merge, media, export and launcher |
+| Letterboxd operations | [#101](https://github.com/joshuarli/extensions/pull/101) shipped XSH supervision, watchdog and snapshot commands | Full crawl remains on hold. Drive tests use a loopback service |
+| ChatGPT archive | Offline `dl chatgpt dedup` shipped in #99. The integration branch also tests selection, legacy import, append-only refreshes, checkpoints, media planning and bounded publication | Connect the remaining download workflow, including paging and interruption, before switching the launcher |
+| X bookmarks, likes, lists | The integration branch reads SQLite snapshots and compares merges and cumulative bookmark and like JSON with TypeScript | Collection, social lists, legacy import, media files, HTML and launcher |
 | X discovery | `bootstrap`, `derive`, `track` and `report` on `port/native-public` support existing ledgers and compressed pages | Collect, enrich, follow and observe still use TypeScript |
 | Onefile | Native save, explode and repack on `port/native-public` | Verify the released runtime and both archive layouts |
 | Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication on `port/native-public` | Verify the released runtime |
@@ -147,7 +148,8 @@ in-memory compression. The next pin adds URL parsing.
 | Browser track | Capability inventory below and installed-suite baseline | Popup once XWeb has a browser compiler |
 
 The launcher dispatches each qualified subcommand independently. The main branch
-has 101 pending host exceptions and the integration branch has 80.
+has 98 pending host exceptions and the integration branch has 72. Count them with
+`jaq '[.[] | select(startswith("pending:"))] | length' host-policy.json`.
 
 ### Resume here
 
@@ -166,7 +168,8 @@ has 101 pending host exceptions and the integration branch has 80.
    bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
    ```
 
-   Set `SHADOWDRIVER_CHROMIUM_BINARY` to include Chromium. Test Notes on macOS
+   The verified source build used XSH `8d5fa4f3b`, which has the same Git tree as
+   the merged `e1017cb0f`. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include Chromium. Test Notes on macOS
    with `cwebp`. See the requirements below for the remaining ChatGPT and X paths.
 2. **Publish the commands** after an XSH release includes URL parsing.
    [The first follow-up build](https://github.com/laputa-systems/xsh/actions/runs/52428674466)
@@ -198,7 +201,7 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
 `cli/main.xsh`, updates `host-policy.json` and deletes the TypeScript it replaces.
 
 - **ChatGPT** (reference `chatgpt-archive-cli`, `chatgpt-archive-core`, `chatgpt-client-core`):
-  selection and timeframe, paging with early stop, append-only archive with cross-day
+  selection and timeframe, paging that finds changes beyond a covered page, append-only archive with cross-day
   checkpoints and legacy import, media with the size cap. Refuse a changed account before
   any write. Tokens never reach disk, logs or errors.
 - **X bookmarks, likes, following, followers** (`x-archive-cli`, `x-archive-core`,
@@ -219,7 +222,7 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
   selection, interruption, paired budgets and the 500-record export. Installation
   retains the Playwright adapter for Chromium's unpacked-extension API.
 
-Test with the pinned `xsht` from `bootstrap/xsht-runtime.lock`, not the one on `PATH`. In a
+For release checks, use the pinned `xsht` from `bootstrap/xsht-runtime.lock`. In a
 test, `use NAME` finds `tests/NAME.xsh` before the source module, so give them different names.
 
 ### HTML library
