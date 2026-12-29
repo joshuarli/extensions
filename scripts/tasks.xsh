@@ -11,9 +11,9 @@ let steps = [
   task_runner.command("bundle", ["env", "NODE_ENV=production", "node", "scripts/build-extensions.mjs"], needs: ["typecheck"]),
   task_runner.command("dist", ["xsh/run", "scripts/assets.xsh"], needs: ["bundle"]),
   task_runner.command("install", ["xsh/run", "scripts/install-extension.xsh"], needs: ["dist"], network: true),
-  task_runner.command("bench", ["node", "scripts/bench.mjs", @args[2..]]),
-  task_runner.command("bench-check", ["node", "scripts/bench.mjs", "--check", @args[2..]]),
-  task_runner.command("bench-list", ["node", "scripts/bench.mjs", "--list"]),
+  task_runner.command("bench", ["xsh/run", "scripts/bench.xsh", @args[2..]]),
+  task_runner.command("bench-check", ["xsh/run", "scripts/bench.xsh", "--check", @args[2..]]),
+  task_runner.command("bench-list", ["xsh/run", "scripts/bench.xsh", "--list"]),
   task_runner.Step(name: "clean", needs: [], resources: [], effects: [.Delete], action: .Remove(["./build", "./dist"])),
 ]
 let catalog = task_runner.Catalog(steps:, tasks: [

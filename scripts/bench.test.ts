@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 function bench(...args: string[]) {
-  return spawnSync(process.execPath, ["scripts/bench.mjs", ...args], { encoding: "utf8" });
+  return spawnSync("xsh/run", ["scripts/bench.xsh", ...args], { encoding: "utf8" });
 }
 
 describe("performance entrypoint", () => {
@@ -42,11 +42,31 @@ describe("performance entrypoint", () => {
     const directory = mkdtempSync(join(".work", "tmp", "bench-test-"));
     const file = join(directory, "comparator.json");
     writeFileSync(file, JSON.stringify({ name: "single-file-core", version: "1.7.1", path: ".work/tmp/does-not-exist" }));
-    const result = spawnSync(process.execPath, ["scripts/bench.mjs", "--tier=scenario", "--workload=upstream-compare", "--check"], {
+    const result = spawnSync("xsh/run", ["scripts/bench.xsh", "--tier=scenario", "--workload=upstream-compare", "--check"], {
       encoding: "utf8",
       env: { ...process.env, BENCH_COMPARATOR_FILE: file },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("Nothing ran");
+  });
+});
+
+describe("paired CPU budgets", () => {
+  it.each([
+    ["regression", [1.2, 1.2, 1.2, 1.2, 1.2], 1],
+    ["within", [1.2, 1.2, 1.2, 1.2, 1.7], 0],
+    ["within", [1.1, 1.1, 1.1, 1.1, 1.1], 0],
+    ["inconclusive", [0, 1, 1, 1, 1], 0],
+  ] as const)("reports %s with candidate ratios %j", (verdict, ratios, status) => {
+    mkdirSync(join(".work", "tmp"), { recursive: true });
+    const dir = mkdtempSync(join(".work", "tmp", "bench-budget-"));
+    const base = join(dir, "base.json");
+    const candidate = join(dir, "candidate.json");
+    writeFileSync(base, JSON.stringify(ratios.map(() => ({ cpuSeconds: 2, work: 2 }))));
+    writeFileSync(candidate, JSON.stringify({ samples: ratios.map(cpuSeconds => ({ cpuSeconds, work: 1 })) }));
+    const result = bench(`--budget=${base},${candidate}`);
+    expect(result.status, result.stderr).toBe(status);
+    expect(result.stdout).toContain(`Budget: ${verdict} `);
+    expect(result.stdout).toContain(`"pairs":${ratios.filter(value => value > 0).length}`);
   });
 });
