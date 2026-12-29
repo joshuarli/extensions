@@ -1,6 +1,10 @@
 use arguments
 use explode
 use repack
+use save
+
+on SIGINT [io] { eprint "Interrupted; closing the capture tab."; exit 130 }
+on SIGTERM [io] { eprint "Interrupted; closing the capture tab."; exit 130 }
 
 proc start(argv: List[Str]) -> Int {
   if argv.is_empty() or "--help" in argv or "-h" in argv {
@@ -12,21 +16,36 @@ proc start(argv: List[Str]) -> Int {
     print "onefile 0.1.0"
     return 0
   }
-  if argv[0] == "save" {
-    eprint "onefile: native save is not implemented"
-    return 1
-  }
-  if argv[0] not in ["explode", "repack"] {
+  if argv[0] not in ["save", "explode", "repack"] {
     eprint f"onefile: Unknown command: {argv[0]}\nTry onefile --help."
     return 2
   }
-  let flags = if argv[0] == "repack" { ["portable"] } else { [] }
-  let parsed = arguments.parse(argv[1..], ["out"], flags)
+  let flags = if argv[0] != "explode" { ["portable"] } else { [] }
+  let values = if argv[0] == "save" { ["out", "backend", "session", "cdp-url"] } else { ["out"] }
+  let parsed = arguments.parse(argv[1..], values, flags)
   if let Err(e) = parsed {
     eprint f"onefile: {e.message}\nTry onefile --help."
     return 2
   }
   let options = parsed?
+  if argv[0] == "save" {
+    let address = if options.positional.is_empty() { "" } else { options.positional[0] }
+    let url = net.parse_url(address)
+    let backend = options.values.get("backend") ?? e"ONEFILE_BACKEND" ?? "helium"
+    if address == "" or url is Err(_) or url?.scheme not in ["http", "https"] or url?.username != "" or url?.password != "" {
+      let issue = if address == "" { "Missing URL for save" } else { f"Invalid HTTP(S) URL: {address}" }
+      eprint f"onefile: {issue}\nTry onefile --help."
+      return 2
+    }
+    if backend not in ["helium", "bctl"] {
+      eprint f"onefile: Unknown backend: {backend}\nTry onefile --help."
+      return 2
+    }
+    match save.write(url?.href, backend, options.values, "portable" in options.flags) {
+      Ok(page) => { print (page.display()); return 0 }
+      Err(e) => { eprint f"onefile: {e.message}"; return 1 }
+    }
+  }
   if options.positional.is_empty() {
     eprint f"onefile: Missing archive path for {argv[0]}\nTry onefile --help."
     return 2

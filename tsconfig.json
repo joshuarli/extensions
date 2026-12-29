@@ -50,7 +50,7 @@
     "x-discovery-cli/test/**/*.ts",
     "x-client-core/src/**/*.ts",
     "x-client-core/test/**/*.ts",
-    "onefile-cli/src/**/*.ts",
+    "onefile-cli/reference/**/*.ts",
     "onefile-cli/test/**/*.ts",
     "scripts/**/*.ts",
     "vite.config.ts",

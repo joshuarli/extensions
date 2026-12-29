@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { help as notesHelp } from "../../apple-notes-cli/reference/args.ts";
+import { help as onefileHelp } from "../../onefile-cli/reference/args.ts";
 import { help as hnHelp } from "../../hackernews-archive-cli/test/reference.ts";
 import { help as youtubeHelp } from "../../youtube-transcript-cli/test/reference.ts";
 import { describe, expect, it, vi } from "vitest";
@@ -46,6 +47,15 @@ describe.each([
   it("rejects a foreign URL before any request", () => {
     expect(run("https://example.org/item?id=7")).toMatchObject({ status: 2, stdout: "", stderr: expect.stringMatching(/^Expected /u) });
   });
+});
+
+it("preserves Onefile help and rejects invalid save options before opening a browser", () => {
+  const run = (...args: string[]) => spawnSync(join(import.meta.dirname, "../../dl"), ["onefile", ...args], { encoding: "utf8" });
+  expect(run("--help")).toMatchObject({ status: 0, stdout: onefileHelp, stderr: "" });
+  expect(run("--version")).toMatchObject({ status: 0, stdout: "onefile 0.1.0\n", stderr: "" });
+  for (const args of [[], ["file:///a"], ["https://example.com", "--out"], ["https://example.com", "--backend=invalid"]]) {
+    expect(run("save", ...args)).toMatchObject({ status: 2, stdout: "", stderr: expect.stringContaining("Try onefile --help.") });
+  }
 });
 
 it("preserves the Apple Notes help and examples through the launcher", () => {

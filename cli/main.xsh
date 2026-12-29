@@ -19,7 +19,7 @@ DL_ROOT sets the download root for chatgpt, ig, letterboxd, onefile, and x (defa
 
 Run `dl <command> --help` for a command's options.
 """
-const NATIVE: Map[Str] = {ig: "instagram", letterboxd: "letterboxd", oedo: "oedo-researcher", hn: "hn", youtube: "youtube", "apple-notes": "apple-notes"}
+const NATIVE: Map[Str] = {onefile: "onefile", ig: "instagram", letterboxd: "letterboxd", oedo: "oedo-researcher", hn: "hn", youtube: "youtube", "apple-notes": "apple-notes"}
 
 let root = process.script_path()?.resolve()?.parent().parent()
 if args.is_empty() or args[0] in ["", "help", "--help", "-h"] {

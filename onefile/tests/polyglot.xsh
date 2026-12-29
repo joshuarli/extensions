@@ -8,7 +8,7 @@ test reference_reads_rebuilt_layouts { |ctx|
   let repo = path.absolute(ctx.file)?.parent().parent().parent()
   let fixture = json.read(repo / "onefile/tests/archive.json")?.require(Fixture)?
   let original = onefile_archive.read(fixture.appended.base64_decode()?)?
-  let loader = repack.loader_source()?
+  let loader = repack.source("LOADER")?
   tempdir dir {
     let appended = dir / "appended.html"
     let inline = dir / "inline.html"
