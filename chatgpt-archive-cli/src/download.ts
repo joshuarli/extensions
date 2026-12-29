@@ -13,6 +13,7 @@ import { sha256Hex, type ArchiveFs } from "./storage.ts";
 
 export interface RunInput {
   readonly options: DownloadOptions;
+  readonly expectedAccountId?: string;
 }
 
 export interface RunDeps {
@@ -78,7 +79,7 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   const session = await readSession(archive);
   reporter.update({ phase: "session", done: 1, total: 1, note: `account ${session.accountId}` });
 
-  const prepared = fs.prepare(options.outRoot, session.accountId);
+  const prepared = fs.prepare(options.outRoot, session.accountId, input.expectedAccountId);
   const { outputDir } = prepared;
   let state = prepared.state;
   const recordsPath = join(outputDir, "records.jsonl");

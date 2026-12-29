@@ -64,7 +64,7 @@ const decodePrepared = Schema.decodeUnknownSync(Schema.Struct({
 }));
 
 export interface ArchiveFs {
-  prepare(root: string, accountId: string): { outputDir: string; state: ArchiveState };
+  prepare(root: string, accountId: string, expected?: string): { outputDir: string; state: ArchiveState };
   mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]>;
   mkdir(path: string): void;
   readText(path: string): string | null;
@@ -84,9 +84,9 @@ export interface ArchiveFs {
 
 export function createNodeArchiveFs(): ArchiveFs {
   return {
-    prepare(root, accountId) {
+    prepare(root, accountId, expected = accountId) {
       const result = execFileSync(join(checkout, "xsh/run"), [
-        join(checkout, "chatgpt/prepare.xsh"), root, accountId,
+        join(checkout, "chatgpt/prepare.xsh"), root, expected, accountId,
       ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       const { outputDir, checkpoint } = decodePrepared(JSON.parse(result));
       const state = decodeArchiveState(checkpoint);

@@ -62,8 +62,8 @@ proc scan(path: Path) -> Result[record.Scan, Error] {
 export type Prepared = {dir: Path, checkpoint: state.State}
 
 ## Validate the account before creating a directory or importing any legacy data.
-export proc prepare(root: Path, current: Str) -> Result[Prepared, Error] {
-  if current.trim() == "" { fail "The archive account changed." }
+export proc prepare(root: Path, expected: Str, current: Str) -> Result[Prepared, Error] {
+  if current.trim() == "" or current != expected { fail "The archive account changed." }
   let safe = rx"[^A-Za-z0-9_-]+".replace(current, with: "_")[..80]
   let dir = root / f"chatgpt-{safe}"
   if dir.exists(follow_symlinks: false)? and !dir.is_dir()? { fail "Invalid archive directory" }
@@ -84,8 +84,7 @@ export proc prepare(root: Path, current: Str) -> Result[Prepared, Error] {
 
 ## Load saved versions for local selection and checkpoint coverage.
 export proc resume(root: Path, expected: Str, current: Str) -> Result[History, Error] {
-  if current != expected { fail "The archive account changed." }
-  let account = prepare(root, current)?
+  let account = prepare(root, expected, current)?
   let index = scan(account.dir / "records.jsonl")?
   History(dir: account.dir, checkpoint: account.checkpoint, saved: index.by_id, undecodable: index.undecodable)
 }

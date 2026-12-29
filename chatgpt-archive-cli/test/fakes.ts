@@ -71,7 +71,8 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     bytes: bytesByName,
     renames,
     dirs,
-    prepare(root, accountId) {
+    prepare(root, accountId, expected = accountId) {
+      if (expected !== accountId) throw new Error("The archive account changed.");
       const outputDir = archiveDir(root, accountId);
       this.mkdir(outputDir);
       return { outputDir, state: readArchiveState(this, root, outputDir, accountId, createFakeArchive()) };

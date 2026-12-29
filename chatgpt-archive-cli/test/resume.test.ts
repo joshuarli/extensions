@@ -97,6 +97,17 @@ describe("append-only archive and resume", () => {
 });
 
 describe("real filesystem recovery", () => {
+  it("rejects a changed account before creating a new directory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-changed-"));
+    try {
+      await expect(runDownload(
+        { options: options({ outRoot: root }), expectedAccountId: "other" },
+        { archive: createFakeArchive(), fs: createNodeArchiveFs(), reporter: createReporter(), now: () => NOW },
+      )).rejects.toThrow(/account changed/);
+      expect(readdirSync(root)).toEqual([]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("matches the reference import across days and restarts before checkpoint publication", () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-import-"));
     const disk = createNodeArchiveFs();
