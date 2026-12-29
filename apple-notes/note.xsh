@@ -73,7 +73,8 @@ pure fence(value: Str, minimum: Int) -> Result[Str, Error] {
   "`".repeat(length)
 }
 
-pure escape(value: Str) -> Str {
+## Escape inline Markdown punctuation for a literal title or label.
+export pure escape(value: Str) -> Str {
   rx"[\\`*_\[\]<]".replace(value, with: "\\$0")
 }
 
