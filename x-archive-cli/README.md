@@ -54,6 +54,11 @@ including a dangling symlink, stops the move. Use ordinary directories for
 the handle and dated exports. Individual renames can be retried if a run stops
 partway through.
 
+XSH publishes the bookmarks and likes JSON files twice, first with saved posts
+and then with the media manifest. Each pass streams rows to a private staging
+directory beside the destination and replaces the previous file only after
+the complete stream has been received and synced.
+
 A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts
 newer than what is already archived and stops as soon as a timeline page is
