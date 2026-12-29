@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 import type { RawBookmark } from "../../x-archive-core/src/parser.ts";
-import { decodeBookmark, normalizedFields, restoreRawTweet, serializeRawTweet } from "../../x-archive-core/src/raw.ts";
+import { normalizedFields, restoreRawTweet, serializeRawTweet } from "../../x-archive-core/src/raw.ts";
 import { mergeBookmark } from "../../x-archive-core/src/merge.ts";
 import {
   ScanStateSchema,
@@ -15,31 +15,12 @@ import type {
   BookmarksStore,
   LikesStore,
 } from "../../x-archive-core/src/collector.ts";
-import { stateDir, storeDir, withStoreLock } from "./state.ts";
+import { storeDir, withStoreLock } from "./state.ts";
 
-const SCHEMA_VERSION = "1";
+const checkout = join(import.meta.dirname, "../..");
 
 export function collectionDbPath(userId: string, kind: "bookmarks" | "likes"): string {
   return join(storeDir(userId), kind + ".db");
-}
-
-function parseLegacyRecords(path: string): unknown[] {
-  let bytes: Buffer;
-  try {
-    bytes = readFileSync(path);
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
-    throw error;
-  }
-  const text = bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) ? bytes.subarray(3) : bytes;
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(text));
-  } catch (error) {
-    throw new Error(`Cannot parse archive ${path}`, { cause: error });
-  }
-  if (!Array.isArray(value)) throw new TypeError(`Archive ${path} must contain a JSON array`);
-  return value;
 }
 
 interface PreparedStatements {
@@ -54,65 +35,19 @@ interface PreparedStatements {
 
 class SqliteCollectionStore {
   readonly db: DatabaseSync;
-  readonly userId: string;
-  readonly kind: "bookmarks" | "likes";
   readonly dbPath: string;
-  readonly statePath: string;
-  readonly legacyPath: string;
-  readonly legacyFoldersPath: string;
   readonly statements: PreparedStatements;
 
   constructor(userId: string, kind: "bookmarks" | "likes") {
-    this.userId = userId;
-    this.kind = kind;
     this.dbPath = collectionDbPath(userId, kind);
-    this.statePath = join(stateDir(userId), kind === "bookmarks" ? "bookmarks-state.json" : "likes-state.json");
-    this.legacyPath = join(storeDir(userId), kind + ".json");
-    this.legacyFoldersPath = kind === "bookmarks" ? join(storeDir(userId), "folders.json") : "";
-    mkdirSync(dirname(this.dbPath), { recursive: true });
+    const init = spawnSync(join(checkout, "xsh/run"), [
+      join(checkout, "x-archive/initialize.xsh"), dirname(this.dbPath), kind,
+    ], { encoding: "utf8" });
+    if (init.error) throw init.error;
+    if (init.status !== 0) throw new Error(init.stderr.trim() || "Could not initialize " + kind + " archive.");
     this.db = new DatabaseSync(this.dbPath);
-    this.db.exec("PRAGMA journal_mode = WAL");
     this.db.exec("PRAGMA synchronous = NORMAL");
     this.db.exec("PRAGMA foreign_keys = ON");
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS posts (
-        tweet_id TEXT PRIMARY KEY,
-        json TEXT NOT NULL,
-        raw_tweet TEXT,
-        inserted INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS folders (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        inserted INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS scan_state (
-        key TEXT PRIMARY KEY,
-        json TEXT NOT NULL
-      );
-    `);
-    const version = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
-    if (version !== undefined && version.value !== SCHEMA_VERSION) {
-      this.db.close();
-      throw new Error("Unsupported " + kind + " archive schema version: " + version.value);
-    }
-    // Import first, then mark the schema in the same transaction. A crash
-    // before commit leaves no marker and no partial import; a crash after
-    // commit but before the legacy files are renamed leaves them in place,
-    // and the next open re-imports idempotently before renaming.
-    if (this.hasLegacyFiles()) this.migrateLegacy();
-    if (version === undefined) {
-      this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(SCHEMA_VERSION);
-    }
-    const columns = this.db.prepare("PRAGMA table_info(posts)").all() as Array<{ name: string }>;
-    if (!columns.some((column) => column.name === "inserted")) {
-      this.db.exec("ALTER TABLE posts ADD COLUMN inserted INTEGER NOT NULL DEFAULT 0");
-    }
-    const folderColumns = this.db.prepare("PRAGMA table_info(folders)").all() as Array<{ name: string }>;
-    if (!folderColumns.some((column) => column.name === "inserted")) {
-      this.db.exec("ALTER TABLE folders ADD COLUMN inserted INTEGER NOT NULL DEFAULT 0");
-    }
     this.statements = {
       get: this.db.prepare("SELECT json, raw_tweet FROM posts WHERE tweet_id = ?"),
       upsert: this.db.prepare(
@@ -130,55 +65,6 @@ class SqliteCollectionStore {
         "INSERT INTO scan_state (key, json) VALUES ('scan', ?) ON CONFLICT(key) DO UPDATE SET json = excluded.json",
       ),
     };
-  }
-
-  private hasLegacyFiles(): boolean {
-    return existsSync(this.legacyPath)
-      || (this.legacyFoldersPath !== "" && existsSync(this.legacyFoldersPath));
-  }
-
-  private migrateLegacy(): void {
-    const legacyExists = existsSync(this.legacyPath);
-    const foldersExist = this.legacyFoldersPath !== "" && existsSync(this.legacyFoldersPath);
-    if (!legacyExists && !foldersExist) return;
-    // Parse before opening the transaction: a corrupt legacy file must
-    // leave the database completely untouched.
-    const records = legacyExists ? parseLegacyRecords(this.legacyPath).map((record) => decodeBookmark(record)) : [];
-    const folders = foldersExist
-      ? parseLegacyRecords(this.legacyFoldersPath).filter(
-          (record): record is { id: string; name: string } =>
-            typeof (record as { id?: unknown }).id === "string"
-            && typeof (record as { name?: unknown }).name === "string",
-        )
-      : [];
-    const upsert = this.db.prepare(
-      "INSERT INTO posts (tweet_id, json, raw_tweet, inserted) VALUES (?, ?, ?, ?)"
-      + " ON CONFLICT(tweet_id) DO UPDATE SET json = excluded.json, raw_tweet = excluded.raw_tweet, inserted = posts.inserted",
-    );
-    const folderUpsert = this.db.prepare(
-      "INSERT INTO folders (id, name, inserted) VALUES (?, ?, ?)"
-      + " ON CONFLICT(id) DO UPDATE SET name = excluded.name, inserted = folders.inserted",
-    );
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      records.forEach((decoded, index) => {
-        upsert.run(decoded.tweet_id, JSON.stringify(normalizedFields(decoded)), serializeRawTweet(decoded), index);
-      });
-      folders.forEach((folder, index) => folderUpsert.run(folder.id, folder.name, index));
-      this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('legacy_migrated', '1')").run();
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try { this.db.exec("ROLLBACK"); } catch { /* primary error wins */ }
-      throw error;
-    }
-    // Only after the import is committed do we move the legacy files aside.
-    // A crash between commit and rename is safe: the next open sees the
-    // legacy files, re-imports idempotently, and renames them again.
-    try {
-      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    } catch { /* checkpoint is best-effort; the data is committed */ }
-    if (legacyExists) renameSync(this.legacyPath, this.legacyPath + ".migrated");
-    if (foldersExist) renameSync(this.legacyFoldersPath, this.legacyFoldersPath + ".migrated");
   }
 
   savePage(items: RawBookmark[], folderId?: string): void {
