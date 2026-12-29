@@ -29,18 +29,13 @@ export interface DownloadSummary {
   readonly total: number;
   readonly undecodable: number;
   readonly archived: number;
+  readonly message: string;
   readonly timeframe: string;
   readonly outputDir: string;
   readonly recordsPath: string;
   readonly manifestPath: string;
   readonly media: MediaManifest;
   readonly stopped: boolean;
-}
-
-function timeframeText(input: RunInput): string {
-  const { since, until, timeField } = input.options;
-  if (since === null && until === null) return `${timeField}: any time`;
-  return `${timeField}: ${since ?? "beginning"} .. ${until ?? "now"}`;
 }
 
 async function readSession(archive: ChatgptArchive): Promise<Session> {
@@ -146,45 +141,27 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
   if (signal?.aborted) stopped = true;
 
-  const { total, archived: archivedCount, undecodable } =
+  const { total, archived: archivedCount, undecodable, timeframe, message, progress } =
     await fs.publish(outputDir, prepared.state, active, archived, stopped, {
+      counts: { written, refreshed, skipped },
       createdAt: new Date(deps.now()).toISOString(),
       since: options.since, until: options.until, timeField: options.timeField, media,
     }, () => reporter.update({ phase: "manifest", done: 1, total: 1 }));
 
-  const summary: DownloadSummary = {
+  reporter.finish(progress);
+  return {
     written,
     refreshed,
     skipped,
     total,
     undecodable,
     archived: archivedCount,
-    timeframe: timeframeText(input),
+    timeframe,
+    message,
     outputDir,
     recordsPath,
     manifestPath,
     media,
     stopped,
   };
-  reporter.finish(
-    `archived ${summary.written}, refreshed ${summary.refreshed}, skipped ${summary.skipped}, `
-    + `media ${media.downloaded}/${media.failed}/${media.skipped}, output ${outputDir}`
-    + (summary.undecodable > 0 ? `, ${summary.undecodable} undecodable record line(s) kept` : "")
-    + (summary.stopped ? ", stopped" : ""),
-  );
-  return summary;
-}
-
-export function formatSummary(summary: DownloadSummary): string {
-  const { downloaded, failed, skipped, oversized, errors } = summary.media;
-  const shown = errors.slice(0, 2).map((failure) => `${failure.id} (${failure.error})`).join("; ");
-  const failures = errors.length === 0
-    ? ""
-    : ` Failed media: ${shown}${errors.length > 2 ? ` and ${errors.length - 2} more` : ""}. See manifest.json for all failures.`;
-  const capped = oversized.length === 0 ? "" : ` Oversized media: ${oversized.join(", ")}.`;
-  const stopped = summary.stopped ? " Stopped early; rerun to resume." : "";
-  const undecodable = summary.undecodable === 0 ? "" : ` ${summary.undecodable} undecodable record line(s) kept in records.jsonl.`;
-  return `Archived ${summary.written} conversation(s), refreshed ${summary.refreshed}, skipped ${summary.skipped} already saved. `
-    + `Media: ${downloaded} downloaded, ${failed} failed, ${skipped} skipped.${failures}${capped}`
-    + ` Timeframe: ${summary.timeframe}. Output: ${summary.outputDir}${undecodable}${stopped}`;
 }

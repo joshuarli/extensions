@@ -99,6 +99,7 @@ export interface Listing {
 }
 
 interface RunDetails {
+  counts: { written: number; refreshed: number; skipped: number };
   createdAt: string;
   since: string | null;
   until: string | null;
@@ -111,6 +112,9 @@ const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
   total: count,
   archived: count,
   undecodable: count,
+  timeframe: Schema.String,
+  progress: Schema.String,
+  message: Schema.String,
 }));
 
 const decodeSelection = Schema.decodeUnknownSync(Schema.Struct({
@@ -169,12 +173,13 @@ export function createNodeArchiveFs(): ArchiveFs {
       return selection;
     },
     async publish(dir, prior, active, archived, stopped, details, onManifest) {
-      const input = JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped, details });
+      const { counts, ...manifest } = details;
+      const input = JSON.stringify({ prior: encodeArchiveState(prior), active, archived, stopped, counts, details: manifest });
       const result = spawnSync(join(checkout, "xsh/run"), [
         join(checkout, "chatgpt/summarize.xsh"), dir, prior.accountId,
-      ], { encoding: "utf8", input });
+      ], { encoding: "utf8", input, maxBuffer: 1024 * 1024 + 2 * Buffer.byteLength(input) });
       if (result.error) throw result.error;
-      // The child emits counts after the manifest rename, even if the checkpoint then fails.
+      // The child emits the summary after the manifest rename, even if the checkpoint then fails.
       const summary = result.stdout ? decodeSummary(JSON.parse(result.stdout)) : null;
       if (summary) onManifest();
       if (result.status !== 0) throw new Error(result.stderr.trim() || "Archive publication failed.");

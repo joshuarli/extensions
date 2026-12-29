@@ -112,6 +112,7 @@ describe("native archive metadata", () => {
       const active = { chats: [], pages: 7, enumerated: true };
       const archived = { chats: [], pages: 2, enumerated: false };
       const details = {
+        counts: { written: 5, refreshed: 3, skipped: 1 },
         since: "2026-01-01", until: "2026-12-31", timeField: "created" as const,
         createdAt: "2026-12-29T00:00:00.000Z",
         media: {
@@ -223,9 +224,42 @@ describe("reference text publication", () => {
 describe("native publication order", () => {
   const listing = { chats: [], pages: 1, enumerated: true };
   const details = {
+    counts: { written: 0, refreshed: 0, skipped: 0 },
     since: null, until: null, timeField: "updated" as const, createdAt: "2026-12-29T00:00:00Z",
     media: { downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [] },
   };
+
+  it.each([
+    { since: null, until: null, failures: 0 },
+    { since: "2025-02-01", until: null, failures: 1 },
+    { since: null, until: "2025-04-01", failures: 4 },
+  ])("matches the terminal and progress summaries for $since to $until", async ({ since, until, failures }) => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-summary-"));
+    try {
+      const disk = createDiskFixture();
+      const { state, outputDir } = disk.prepare(root, "account-1");
+      const records = join(outputDir, "records.jsonl");
+      writeFileSync(records, "damaged\n");
+      const memory = createMemoryFs({ [records]: "damaged\n" });
+      const errors = Array.from({ length: failures }, (_, i) => ({ id: "file-" + i, error: "expired" }));
+      const input = { ...details, since, until, media: { ...details.media, failed: failures, errors } };
+      const actual = await disk.publish(outputDir, state, listing, listing, false, input, () => {});
+      expect(actual).toEqual(await memory.publish(outputDir, state, listing, listing, false, input, () => {}));
+      expect(actual.undecodable).toBe(1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("preserves summaries beyond the default subprocess output limit", async () => {
+    const root = mkdtempSync(join(tmpdir(), "chatgpt-long-summary-"));
+    try {
+      const disk = createDiskFixture();
+      const { state, outputDir } = disk.prepare(root, "account-1");
+      const oversized = Array.from({ length: 10000 }, (_, i) => "file-" + i + "-" + "x".repeat(100));
+      const input = { ...details, media: { ...details.media, skipped: oversized.length, oversized } };
+      const result = await disk.publish(outputDir, state, listing, listing, false, input, () => {});
+      expect(result.message.includes(oversized.join(", "))).toBe(true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 
   it.each(["manifest.json", "state.json"])("preserves existing data when %s cannot be replaced", async (blocked) => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-publish-"));
@@ -263,6 +297,8 @@ describe("native publication order", () => {
       const { state, outputDir } = disk.prepare(root, "account-1");
       const bad = { ...details, media: { ...details.media, failed: -1 } };
       await expect(disk.publish(outputDir, state, listing, listing, false, bad, () => {})).rejects.toThrow("Invalid archive media counts.");
+      const impossible = { ...details, counts: { ...details.counts, refreshed: 1 } };
+      await expect(disk.publish(outputDir, state, listing, listing, false, impossible, () => {})).rejects.toThrow("Invalid conversation counts.");
       expect(readdirSync(outputDir)).toEqual([]);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

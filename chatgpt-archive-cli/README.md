@@ -147,12 +147,14 @@ derived from file ids and optional pointer file names only.
   This includes an interrupted
   UTF-8 sequence, which previously hashed as a replacement character in Node.
   If the file length changes during the scan, the command stops before publishing.
-  XSH atomically replaces the private manifest first, reports counts, then
+  XSH atomically replaces the private manifest first, returns counts and the
+  final progress and terminal summaries, then
   atomically replaces the checkpoint. If the second write fails, the manifest
   stays published and the next run resumes from the previous checkpoint.
   Run only one writer per account.
 - `src/storage.ts` checks the returned counts and reports manifest progress
-  even if checkpoint publication fails.
+  even if checkpoint publication fails. The command prints the final summaries
+  only after both writes succeed.
 - `chatgpt/prepare.xsh` selects the account folder and checks the checkpoint and
   manifest before importing daily archives. A conflicting account ID stops the
   download even when both IDs map to the same folder. Only a missing checkpoint

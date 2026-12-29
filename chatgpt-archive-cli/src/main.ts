@@ -3,7 +3,7 @@ import { createInterruptController, UsageError } from "../../lib/cli.ts";
 import { createProgressReporter } from "../../lib/progress.ts";
 import { connectChatgpt } from "../../chatgpt-client-core/src/index.ts";
 import { decodeCommand, parseArgs, usage, type DownloadOptions } from "./args.ts";
-import { formatSummary, runDownload } from "./download.ts";
+import { runDownload } from "./download.ts";
 import { createNodeArchiveFs, knownAccountIds } from "./storage.ts";
 
 const INTERRUPT_MESSAGE = "Stopping after the current record or media file. Saved data is kept; re-running resumes. Ctrl-C again to force exit.";
@@ -38,7 +38,7 @@ async function download(options: DownloadOptions, signal: AbortSignal): Promise<
         signal,
       },
     );
-    process.stdout.write(formatSummary(summary) + "\n");
+    process.stdout.write(summary.message + "\n");
     return summary.stopped ? 130 : 0;
   } finally {
     await client.close().catch((error: unknown) => {
