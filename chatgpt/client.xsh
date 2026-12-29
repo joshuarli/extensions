@@ -46,3 +46,26 @@ export proc get(tab: browser.Tab, current: session.Session, path_: Str) -> Resul
   if response.status < 200 or response.status >= 300 { return Err(Failure.Transport("ChatGPT request failed.")) }
   Reply(response:, session: active)
 }
+
+## A downloaded body together with the current browser session.
+export type BytesReply = {bytes: Bytes, session: session.Session}
+
+pure detail(body: Str) -> Str {
+  let clean = rx"\s+".replace(body, with: " ").trim()
+  if clean == "" { "." } else { ": " + clean }
+}
+
+## Download bytes with one session refresh on authorization failure.
+export proc get_bytes(tab: browser.Tab, current: session.Session, path_: Str) -> Result[BytesReply, Error] {
+  var active = current
+  var result = request.fetch_bytes(tab, path_, active.token)?
+  if !result.ok and result.status in [401, 403] {
+    active = connect(tab, active.account_id)?
+    result = request.fetch_bytes(tab, path_, active.token)?
+  }
+  if !result.ok {
+    return Err(Failure.Transport(f"ChatGPT media request {path_} failed (HTTP {result.status}){detail(result.body)}"))
+  }
+  guard let bytes = result.bytes else { return Err(Failure.Transport(f"ChatGPT media request {path_} failed (HTTP {result.status}){detail(result.body)}")) }
+  BytesReply(bytes:, session: active)
+}
