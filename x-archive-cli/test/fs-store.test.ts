@@ -9,7 +9,7 @@ import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
 import { assembleBookmarkArchive, assembleLikesArchive } from "../../x-archive-core/test/reference-assembly.ts";
 import { buildMediaManifest as referenceManifest, collectMediaJobs } from "../../x-archive-core/test/reference-media.ts";
 import { collectTimeline } from "../../x-archive-core/src/collector.ts";
-import { buildMediaManifest, publishArchive, collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
+import { buildMediaManifest, publishArchive, publishSocialList, collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { readJsonFile, writeJsonFile } from "../src/state.ts";
 
 const savedHome = process.env["X_ARCHIVE_STATE"];
@@ -124,6 +124,38 @@ describe("sqlite collection stores", () => {
     expect(readFileSync(join(dir, "likes.json"), "utf8")).toBe(JSON.stringify({ ...archive, media_manifest: manifest }, null, 2) + "\n");
     expect(manifest).toEqual(referenceManifest(media.jobs, result));
     expect(manifest.map(entry => entry.status).sort()).toEqual(["downloaded", "failed", "present", "present", "skipped"]);
+  });
+
+  it("streams both social lists with exact JSON bytes, row order and empty replacements", async () => {
+    const dir = join(useTempStateRoot(), "me", "social-2026-11-25");
+    const captured = "2026-11-25T00:00:00.000Z";
+    const users = [
+      { user_id: "12", handle: "one", name: "日本語🌸\nquoted \"name\"", observed_at: captured },
+      { user_id: "10", handle: "two", name: null, observed_at: captured },
+    ];
+    for (const kind of ["following", "followers"] as const) {
+      for (const entries of [users, []]) {
+        const value = { account_id: "42", captured_at: captured, count: entries.length, users: entries };
+        await publishSocialList(dir, kind, "42", captured, entries);
+        const path = join(dir, kind + ".json");
+        expect(readFileSync(path, "utf8")).toBe(JSON.stringify(value, null, 2) + "\n");
+        expect(statSync(path).mode & 0o777).toBe(0o644 & ~process.umask());
+      }
+    }
+    expect(readdirSync(dir).sort()).toEqual(["followers.json", "following.json"]);
+  });
+
+  it("keeps the previous social list if the stream ends before its declared row count", () => {
+    const dir = useTempStateRoot();
+    const path = join(dir, "followers.json");
+    writeFileSync(path, "previous");
+    const checkout = join(import.meta.dirname, "../..");
+    const result = spawnSync(join(checkout, "xsh/run"), [join(checkout, "x-archive/publish.xsh"), dir, "followers", "initial"], {
+      encoding: "utf8", input: '4\n"42"3\n"t"2\n2\n{}', timeout: 10000,
+    });
+    expect(result.status, result.stderr).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe("previous");
+    expect(readdirSync(dir)).toEqual(["followers.json"]);
   });
 
   it("publishes a single post larger than 16 MiB with exact UTF-8 bytes", async () => {
