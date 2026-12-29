@@ -1,4 +1,8 @@
-import { readFileSync, rmSync } from "node:fs";
+import { spawnSync, execFile } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { promisify } from "node:util";
+import { lockArchiveFile } from "../../lib/archive-lock.ts";
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
@@ -33,6 +37,7 @@ function post(id: string, text: string, handle: string, authorId: string): Disco
 
 beforeEach(() => {
   directory = makeTempDir("x-discovery-cli-");
+  writeFileSync(join(directory, "node"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
   store = new DiscoveryStore(join(directory, "discovery.db"));
   const run = newRun("1725684628491739136", "home-for-you", 5);
   store.beginRun(run);
@@ -125,4 +130,80 @@ describe("deriveFindings", () => {
     expect(records.map((record) => record.tweet_id)).toContain("13");
     expect(records.find((record) => record.tweet_id === "13")?.links).toContain("https://drive.google.com/file/d/lower");
   });
+});
+
+const dl = join(import.meta.dirname, "../../dl");
+const native = (args: string[], env = {}) => spawnSync(dl, ["x", "discover", ...args, "--out", directory], {
+  encoding: "utf8", env: { ...process.env, PATH: directory + ":" + process.env["PATH"], ...env },
+});
+
+it("renders the stored report and coordinates ledger writes with the Node lock", async () => {
+  const project = loadProject("movies");
+  await deriveFindings({ outDir: directory, project });
+  const report = native(["report"]);
+  expect(report.status, report.stderr).toBe(0);
+  expect(report.stdout).toBe(buildReport(directory));
+  const path = join(directory, "finds.jsonl");
+  const unlock = lockArchiveFile(path + ".lock");
+  let pending;
+  try {
+    pending = promisify(execFile)(dl, ["x", "discover", "track", "--out", directory], { timeout: 12000 });
+    const first = await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve("waiting"), 450))]);
+    expect(first).toBe("waiting");
+  } finally {
+    unlock();
+  }
+  expect((await pending).stdout).toBe("added=1 duplicates=0 accounts=1\n");
+  expect(readLedger(path)[0]).toMatchObject({ tweet_id: "1", author_handle: "dave", status: "seen" });
+  expect(trackFinds({ outDir: directory, project })).toMatchObject({ added: 0, duplicates: 1 });
+  expect(native(["track"]).stdout).toBe("added=0 duplicates=1 accounts=1\n");
+  writeFileSync(path, "broken\n");
+  expect(native(["track"]).status).toBe(1);
+  expect(readFileSync(path, "utf8")).toBe("broken\n");
+});
+
+it("bootstraps one candidate from a bookmark and a like without Node", () => {
+  for (const source of ["likes", "bookmarks"]) {
+    const folder = join(directory, source + "-test");
+    mkdirSync(folder);
+    writeFileSync(join(folder, source + ".json"), JSON.stringify({
+      [source]: [{ tweet_id: "1", author: { user_id: "900", screen_name: "dave" }, full_text: source }],
+    }));
+  }
+  const result = native(["bootstrap"], { X_ARCHIVE_DOWNLOADS: directory });
+  expect(result.status, result.stderr).toBe(0);
+  expect(JSON.parse(readFileSync(join(directory, "candidates.json"), "utf8"))).toEqual([
+    { author_id: "900", handle: "dave", posts: 2, sources: ["bookmarks", "likes"], examples: ["bookmarks", "likes"] },
+  ]);
+});
+
+it("shares project judgments, rank order and cache keys across the native and reference commands", async () => {
+  const project = loadProject("movies");
+  const files = ["accounts", "topics", "links"];
+  const saved = () => files.map(name => JSON.parse(readFileSync(join(directory, name + ".json"), "utf8")));
+  const added = new DiscoveryStore(join(directory, "discovery.db"));
+  const run = newRun("1725684628491739136", "home-for-you", 5);
+  added.beginRun(run);
+  const posts: DiscoveredPost[] = [
+    { ...post("2", "Another film from MUBI", "dave", "900"), feed: "profile", urls: [], relationship: { kind: "repost", source_handle: "other", source_tweet_id: "3" } },
+    { ...post("3", "Festival https://mega.nz/a?z=4&a=hello+here#frag", "Dave", "901"), urls: [] },
+    { ...post("4", "A short film at Cannes", "alex", "902"), urls: [] },
+  ];
+  added.commitPage({
+    runId: run.runId, accountId: run.accountId, feed: run.feed, page: 2, data: {}, posts, cursor: null,
+    accounting: { total: 3, posts: 3, cursors: 0, nonPost: 0, unavailable: 0, unsupported: 0, postBearingUnsupported: 0, modulePosts: 0 },
+  });
+  added.close();
+  const first = native(["derive"]);
+  expect(first.status, first.stderr).toBe(0);
+  expect(first.stdout).toBe("posts=4 topics=4 links=2 accounts=3 cached=false\n");
+  const actual = saved();
+  expect(native(["derive"]).stdout).toContain("cached=true");
+  expect((await deriveFindings({ outDir: directory, project })).cached).toBe(true);
+  const db = new DatabaseSync(join(directory, "discovery.db"));
+  db.exec("DELETE FROM derivations");
+  db.close();
+  expect((await deriveFindings({ outDir: directory, project })).cached).toBe(false);
+  expect(saved()).toEqual(actual);
+  expect(native(["report"]).stdout).toBe(buildReport(directory));
 });

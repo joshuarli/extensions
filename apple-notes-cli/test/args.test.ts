@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { help, parseArgs, UsageError } from "../src/args.ts";
+import { help, parseArgs, UsageError } from "../reference/args.ts";
 
 describe("dl apple-notes arguments", () => {
   it("imports with a server and a token file", () => {

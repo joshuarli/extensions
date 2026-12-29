@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planBackend } from "../src/backend.ts";
+import { planBackend } from "../reference/backend.ts";
 
 const cleanEnv = { PATH: "/usr/bin" } as NodeJS.ProcessEnv;
 

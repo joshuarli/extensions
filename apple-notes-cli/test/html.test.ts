@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageSources, noteMarkdown, parseNote } from "../src/html.ts";
+import { imageSources, noteMarkdown, parseNote } from "../reference/html.ts";
 
 function convert(html: string, title = "Title"): string {
   return noteMarkdown(parseNote(html), title, (source) => `![](${source})`);

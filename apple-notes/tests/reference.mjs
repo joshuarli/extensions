@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { parseArgs } from "../../apple-notes-cli/src/args.ts";
+import { parseArgs } from "../../apple-notes-cli/reference/args.ts";
 
 const cases = JSON.parse(readFileSync(new URL("arguments.json", import.meta.url), "utf8"));
 for (const item of cases) {

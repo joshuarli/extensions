@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { explodeArchive } from "../../onefile-core/src/explode.ts";
 import { extractStoredEntry, readStoredArchive } from "../../onefile-core/src/zip.ts";
-import { help, outputDirectory, parseArgs } from "../src/args.ts";
-import { explode, explodedName } from "../src/explode.ts";
-import { main } from "../src/main.ts";
-import { repack, repackedFilename } from "../src/repack.ts";
-import { assembleCapture } from "../src/save.ts";
+import { help, outputDirectory, parseArgs } from "../reference/args.ts";
+import { explode, explodedName } from "../reference/explode.ts";
+import { main } from "../reference/main.ts";
+import { repack, repackedFilename } from "../reference/repack.ts";
+import { assembleCapture } from "../reference/save.ts";
 
 describe("onefile arguments", () => {
   it("parses both option forms and the documented example", () => {

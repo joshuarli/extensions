@@ -1,23 +1,22 @@
-import { main as appleNotesMain } from "../../apple-notes-cli/src/main.ts";
 import { main as chatgptMain } from "../../chatgpt-archive-cli/src/main.ts";
-import { main as hnMain } from "../../hackernews-archive-cli/src/main.ts";
 import { main as instagramMain } from "./instagram.ts";
 import { main as letterboxdMain } from "./letterboxd.ts";
 import { main as oedoMain } from "./oedo.ts";
-import { main as onefileMain } from "../../onefile-cli/src/main.ts";
 import { main as xMain } from "./x.ts";
-import { main as youtubeMain } from "../../youtube-transcript-cli/src/main.ts";
+import { exitAs, runXshTool } from "../../lib/xsh-tool.ts";
+
+const native = (script: string) => async (argv: readonly string[]) => exitAs(await runXshTool(script, argv));
 
 const COMMANDS: Record<string, { description: string; run: (argv: readonly string[]) => Promise<number> }> = {
   x: { description: "archive X bookmarks, likes and profiles", run: xMain },
-  onefile: { description: "save a page as a .u.zip.html archive", run: onefileMain },
-  youtube: { description: "fetch a YouTube transcript or SRT", run: youtubeMain },
+  onefile: { description: "save a page as a .u.zip.html archive", run: native("onefile/main.xsh") },
+  youtube: { description: "fetch a YouTube transcript or SRT", run: native("youtube/main.xsh") },
   chatgpt: { description: "archive ChatGPT conversations", run: chatgptMain },
   ig: { description: "archive Instagram posts, reels and saved collections", run: instagramMain },
   letterboxd: { description: "archive public Letterboxd film metadata", run: letterboxdMain },
   oedo: { description: "research Oedo Antique Market photos and vendors", run: oedoMain },
-  hn: { description: "archive a Hacker News discussion", run: hnMain },
-  "apple-notes": { description: "copy Apple Notes into Tansu once", run: appleNotesMain },
+  hn: { description: "archive a Hacker News discussion", run: native("hn/main.xsh") },
+  "apple-notes": { description: "copy Apple Notes into Tansu once", run: native("apple-notes/main.xsh") },
 };
 
 const USAGE = `dl — download and archive web content
