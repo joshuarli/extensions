@@ -118,7 +118,10 @@ either way.
   in insertion order. This preserves ties until XSH supports that comparison.
 - **Media**: `x-archive/media.xsh` keeps original attachment positions, chooses
   the highest-bitrate MP4 and gives quoted files distinct names. Node checks
-  for existing files and downloads missing ones. `x-archive/manifest.xsh`
+  for existing files and starts up to four `x-profile/download.xsh` workers.
+  They use the same public HTTP transfer code as profile archives. Each worker
+  stages one file at a time under `media/`. Node publishes verified files by
+  rename and maintains the hardlink index. `x-archive/manifest.xsh`
   matches results by filename and returns entries in export order.
 - **Seeding**: on each run the CLI seeds bookmarks and likes from any legacy
   extension IndexedDB archive still in the browser, by count, so earlier
