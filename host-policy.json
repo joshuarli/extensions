@@ -11,6 +11,8 @@
   "apple-notes-cli/test/import.test.ts": "test: apple-notes-cli fixtures and compatibility checks against JS behavior",
   "apple-notes-cli/test/notes-app.test.ts": "test: apple-notes-cli fixtures and compatibility checks against JS behavior",
   "apple-notes-cli/test/webp.test.ts": "test: apple-notes-cli fixtures and compatibility checks against JS behavior",
+  "apple-notes/tests/html.mjs": "test: compare HTML conversion with the Apple Notes reference",
+  "apple-notes/tests/import.mjs": "test: simulate the Notes app and local Tansu service for replay",
   "apple-notes/tests/reference.mjs": "test: apple-notes fixtures and compatibility checks against JS behavior",
   "bootstrap/buildlib-tasks": "bootstrap: upstream Buildlib verified tool acquisition",
   "bootstrap/xsh-products": "bootstrap: upstream Buildlib verified tool acquisition",

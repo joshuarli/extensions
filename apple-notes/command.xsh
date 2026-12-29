@@ -1,11 +1,33 @@
 ##! Apple Notes command arguments.
+use app
+use importer
+use tansu
+
+const HELP = """apple-notes — copy Apple Notes into Tansu once
+
+Usage:
+  dl apple-notes --list [--folder NAME]
+  dl apple-notes --server URL --token-file FILE [--folder NAME]
+
+Options:
+  --list             count the notes in each folder and import nothing
+  --server URL       the address of Tansu, such as https://notes.example.com
+  --token-file FILE  a file with a token from: tansu client add NAME --scopes save,import
+  --folder NAME      only the notes in this folder
+  --help, -h         show help
+
+Ctrl-C stops the import and ends the command with SIGINT (130 in a shell). A
+second Ctrl-C stops at once. Run the same command again to continue. Notes that
+were imported before are skipped. Apple Notes is only read, never changed.
+"""
+
 ## Command selected by the arguments.
 export enum Kind { Help, List, Import }
 type Options = {kind: Kind, folder: Str?, server: Str?, token_file: Str?}
 
 ## Parse command arguments.
 export pure parse(argv: List[Str]) -> Result[Options, Error] {
-  if argv.len() == 0 or "--help" in argv or "-h" in argv {
+  if argv.is_empty() or "--help" in argv or "-h" in argv {
     return Options(kind: .Help, folder: null, server: null, token_file: null)
   }
   var values: Map[Str] = {}
@@ -56,4 +78,49 @@ export pure parse(argv: List[Str]) -> Result[Options, Error] {
     fail "An import needs --server and --token-file. Use --list to see the folders first."
   }
   Options(kind: .Import, folder:, server:, token_file:)
+}
+
+proc execute(options: Options) -> Result[Int, Error] {
+  let system = run.text uname -s
+  guard system.trim() == "Darwin" else { fail "Apple Notes can only be read on a Mac." }
+  if options.kind == .List {
+    let notes = app.list_notes(options.folder)?
+    var counts: Map[Int] = {}
+    var locked: Map[Int] = {}
+    let folders: List[Str] = collect {
+      for ref in notes {
+        yield ref.folder when ref.folder not in counts
+        counts[ref.folder] = (counts.get(ref.folder) ?? 0) + 1
+        if ref.locked { locked[ref.folder] = (locked.get(ref.folder) ?? 0) + 1 }
+      }
+    }
+    for name in folders {
+      let detail = if name in locked { f" ({locked[name]} locked)" } else { "" }
+      print f"{counts[name]}\t{name}{detail}"
+    }
+    return 0
+  }
+  guard options.token_file != null and options.server != null else { fail "Missing import options." }
+  let path = options.token_file?
+  let token = fp"{path}".read_text()?
+  importer.run_import(tansu.connection(options.server?, token)?, options.folder)
+}
+
+proc usage(message: Str) -> Int {
+  eprint f"dl apple-notes: {message}\nSee: dl apple-notes --help"
+  2
+}
+
+## Dispatch an Apple Notes command and keep usage errors separate from import failures.
+export proc start(argv: List[Str]) -> Result[Int, Error] {
+  let options = parse(argv) ?? { return usage(.message) }
+  if options.kind == .Help { io.write_stdout(HELP); return 0 }
+  match execute(options) {
+    Ok(code) => code
+    Err(error) => {
+      if error is tansu.Failure.Usage { return usage("--server or --token-file cannot be used. " + error.message) }
+      eprint f"dl apple-notes: {error.message}"
+      1
+    }
+  }
 }
