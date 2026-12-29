@@ -1,6 +1,7 @@
 ##! Stream the cumulative export from one read-only collection snapshot.
 
 use assemble
+use media
 use migration
 use store
 
@@ -11,12 +12,12 @@ proc emit(path: Path, kind: migration.Kind, user_id: Str, exported_at: Str) -> R
     migration.Bookmarks => {
       let archive = assemble.bookmarks(snapshot, user_id, exported_at, defer_unsupported: true)?
       print (json.encode({export_metadata: archive.export_metadata, folders: archive.folders})?)
-      for post in archive.bookmarks { print (json.encode(post)?) }
+      for post in archive.bookmarks { print (json.encode({post, plan: media.plan(post)})?) }
     }
     migration.Likes => {
-      let archive = assemble.likes(snapshot, user_id, exported_at, defer_unsupported: true)?
-      print (json.encode({export_metadata: archive.export_metadata})?)
-      for post in archive.likes { print (json.encode(post)?) }
+      let result = assemble.likes(snapshot, user_id, exported_at, defer_unsupported: true)?
+      print (json.encode({export_metadata: result.archive.export_metadata})?)
+      for i, post in result.archive.likes { print (json.encode({post, plan: result.plans[i]})?) }
     }
   }
   Ok(())

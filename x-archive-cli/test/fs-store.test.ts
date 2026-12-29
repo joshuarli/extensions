@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
 import { assembleBookmarkArchive, assembleLikesArchive } from "../../x-archive-core/test/reference-assembly.ts";
+import { buildMediaManifest as referenceManifest, collectMediaJobs } from "../../x-archive-core/test/reference-media.ts";
 import { collectTimeline } from "../../x-archive-core/src/collector.ts";
-import { collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
+import { buildMediaManifest, collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { readJsonFile, writeJsonFile } from "../src/state.ts";
 
 const savedHome = process.env["X_ARCHIVE_STATE"];
@@ -73,12 +74,56 @@ describe("sqlite collection stores", () => {
     await bookmarks.saveFolders([{ id: "one", name: "日本語" }]);
     await bookmarks.saveState({ ...stamp, bookmarks: "partial", folders: "complete" });
     await likes.saveState({ ...stamp, likes: "partial" });
-    const saved = await bookmarks.archive();
-    const liked = await likes.archive();
+    const { archive: saved, media: bookmarkMedia } = await bookmarks.archive();
+    const { archive: liked, media: likeMedia } = await likes.archive();
     const expected = assembleBookmarkArchive(await bookmarks.allRecords(), await bookmarks.allFolders(), await bookmarks.loadState(), "42");
     const expectedLikes = assembleLikesArchive(await likes.allRecords(), await likes.loadState(), "42");
+    expect(bookmarkMedia).toEqual(collectMediaJobs(expected.bookmarks));
+    expect(likeMedia).toEqual(collectMediaJobs(expectedLikes.likes));
     expect(saved).toEqual({ ...expected, export_metadata: { ...expected.export_metadata, exported_at: saved.export_metadata.exported_at } });
     expect(liked).toEqual({ ...expectedLikes, export_metadata: { ...expectedLikes.export_metadata, exported_at: liked.export_metadata.exported_at } });
+  });
+
+  it("matches filenames, MP4 selection and outcomes in post and quoted order", async () => {
+    useTempStateRoot();
+    const store = new FsLikesStore("42");
+    const decode = Schema.decodeUnknownSync(BookmarkSchema);
+    const mp4 = (url: string, bitrate: number) => ({ content_type: "video/mp4", url, bitrate });
+    await store.savePage([
+      decode({
+        ...post("../a/b", "OK"), media: [
+          {}, { type: "photo", url: "https://example.org/Pic.WEBP?name=orig" },
+          { type: "animated_gif", variants: [mp4("low", 1), mp4("first", 2.5), mp4("tie", 2.5)] },
+          { type: "photo", url: "bogus.png" },
+        ],
+        quoted_tweet: { media: [null, { type: "photo", url: "https://example.org/a.png" }] },
+      }),
+      decode({ ...post("?", "another"), media: [{ type: "photo", url: "https://example.org/p.JPEG" }] }),
+      decode({ ...post("a", "ignored quote"), media: null, quoted_tweet: { status: "unavailable", media: [{}] } }),
+    ]);
+    const { archive, media } = await store.archive();
+    expect(media).toEqual(collectMediaJobs(archive.likes));
+    expect(media.missing).toBe(3);
+    const result = {
+      total: 4, downloaded: 1, stopped: false,
+      failed: [{ filename: "ab_1.webp", error: "superseded" }, { filename: "ab_3.jpg", error: "unavailable 日本語" }],
+      skipped: [{ filename: "ab_2.mp4", bytes: 1000 }],
+      downloadedDetails: [{ filename: "ab_1.webp", bytes: 777, sha256: "abc" }],
+    };
+    const manifest = await buildMediaManifest(media.jobs, result);
+    expect(manifest).toEqual(referenceManifest(media.jobs, result));
+    expect(manifest.map(entry => entry.status).sort()).toEqual(["downloaded", "failed", "present", "present", "skipped"]);
+  });
+
+  it("streams manifest entries beyond the default subprocess buffer in job order", async () => {
+    const jobs = Array.from({ length: 1800 }, (_, index) => ({
+      tweet_id: "42", index, filename: "42_" + index + ".jpg", kind: "photo" as const,
+      url: "https://example.org/" + "a".repeat(600) + "/" + index,
+    }));
+    const outcome = {
+      total: jobs.length, downloaded: 0, stopped: true, failed: [], skipped: [], downloadedDetails: [],
+    };
+    expect(await buildMediaManifest(jobs, outcome)).toEqual(referenceManifest(jobs, outcome));
   });
 
   it("keeps missing or invalid scan state distinct from corrupt post data", async () => {
@@ -91,7 +136,7 @@ describe("sqlite collection stores", () => {
         started_at: "a", updated_at: "b", likes: "complete", reason: "done", cursors: { next: 2 },
       })]) {
         update.run(state);
-        expect((await store.archive()).export_metadata.collection).toEqual({ likes: "not_checked", reason: "not_scanned" });
+        expect((await store.archive()).archive.export_metadata.collection).toEqual({ likes: "not_checked", reason: "not_scanned" });
       }
       db.exec("INSERT INTO posts (tweet_id, json) VALUES ('1', 'broken')");
       await expect(store.archive()).rejects.toThrow(/archive export/);
@@ -107,7 +152,7 @@ describe("sqlite collection stores", () => {
       const raw = JSON.stringify({ future: "x".repeat(1024 * 1024) });
       for (let i = 0; i < 17; i++) insert.run(String(i), JSON.stringify(post(String(i), "saved")), raw);
     } finally { db.close(); }
-    const result = await store.archive();
+    const { archive: result } = await store.archive();
     expect(result.likes).toHaveLength(17);
     expect(result.likes[16]?.raw_tweet).toEqual({ future: "x".repeat(1024 * 1024) });
   }, 15000);

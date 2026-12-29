@@ -1,4 +1,4 @@
-import type { MediaExportResult } from "./export-types.ts";
+import type { MediaExportResult } from "../src/export-types.ts";
 
 type MediaKind = "photo" | "video";
 

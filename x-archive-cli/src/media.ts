@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type MediaJob } from "../../x-archive-core/src/media.ts";
+import { type MediaJob } from "./fs-store.ts";
 import { type MediaExportResult, type MediaExportProgress } from "../../x-archive-core/src/export-types.ts";
 import { formatMediaSize, isErrorContentType } from "../../lib/media.ts";
 import { writeAtomicFile } from "../../lib/storage.ts";

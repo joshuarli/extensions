@@ -311,7 +311,7 @@
   "x-archive-core/src/debug.ts": "pending: x-archive-core host implementation until native differential parity",
   "x-archive-core/src/export-paths.ts": "pending: x-archive-core host implementation until native differential parity",
   "x-archive-core/src/export-types.ts": "pending: media export types used by the X CLI and debug report",
-  "x-archive-core/src/media.ts": "pending: X CLI media jobs and download manifest",
+  "x-archive-core/test/reference-media.ts": "test: original media plan and manifest for XSH differential tests",
   "x-archive-core/test/reference-assembly.ts": "test: original cumulative export and raw payload derivation for differential tests",
   "x-archive-core/test/reference-merge.ts": "test: original merge behavior for bookmark and like differential tests",
   "x-archive-core/src/parser.ts": "browser: imported by x-archive-core/src/collector.ts",

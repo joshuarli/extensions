@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { MediaJob } from "../../x-archive-core/src/media.ts";
+import type { MediaJob } from "../src/fs-store.ts";
 import { downloadPostsMedia } from "../src/media.ts";
 
 const job = (filename: string, path: string): MediaJob => ({

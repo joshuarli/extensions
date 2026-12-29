@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMediaManifest, type MediaJob } from "../src/media.ts";
+import { buildMediaManifest, type MediaJob } from "./reference-media.ts";
 
 const job: MediaJob = { tweet_id: "1", index: 0, kind: "photo", url: "https://pbs.twimg.com/media/a.jpg", filename: "1_0.jpg" };
 
