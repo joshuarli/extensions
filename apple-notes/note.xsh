@@ -4,9 +4,33 @@ use stdlib.html
 
 type Style = {bold: Bool, italic: Bool, strike: Bool, code: Bool, href: Str?}
 const PLAIN = Style(bold: false, italic: false, strike: false, code: false, href: null)
-const HEADINGS: Map[Str] = {h1: "##", h2: "###", h3: "####", h4: "#####", h5: "######", h6: "######"}
-const LISTS = ["ul", "ol"]
-const BLOCKS = ["div", "p", "blockquote", "table", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6"]
+enum Tag { Heading(Str), Numbered, Bullets, Item, Table, Container, Bold, Italic, Strike, Mono, Link, Picture, Newline, OtherTag }
+
+pure tag(node: html.Node) -> Tag {
+  match node.name {
+    "h1" => Heading("##")
+    "h2" => Heading("###")
+    "h3" => Heading("####")
+    "h4" => Heading("#####")
+    "h5" | "h6" => Heading("######")
+    "ol" => Numbered
+    "ul" => Bullets
+    "li" => Item
+    "table" => Table
+    "div" | "p" | "blockquote" => Container
+    "strong" | "b" => Bold
+    "em" | "i" => Italic
+    "strike" | "del" | "s" => Strike
+    "tt" | "code" | "pre" => Mono
+    "a" => Link
+    "img" => Picture
+    "br" => Newline
+    else => OtherTag
+  }
+}
+
+pure is_list(value: Tag) -> Bool { value == .Numbered or value == .Bullets }
+
 type Note = {tree: html.Tree, embeds: Map[Str]}
 enum Inline { Text(Str, Style), Image(Str), Break }
 enum Kind { Blank, Line, Code, Other }
@@ -28,11 +52,14 @@ export pure image_sources(tree: html.Tree) -> List[Str] {
 
 pure styled(node: html.Node, inherited: Style) -> Style {
   var style = inherited
-  if node.name in ["strong", "b"] { style.bold = true }
-  if node.name in ["em", "i"] { style.italic = true }
-  if node.name in ["strike", "del", "s"] { style.strike = true }
-  if node.name in ["tt", "code", "pre"] { style.code = true }
-  if node.name == "a" { style.href = html.attribute(node, "href") }
+  match tag(node) {
+    Bold => { style.bold = true }
+    Italic => { style.italic = true }
+    Strike => { style.strike = true }
+    Mono => { style.code = true }
+    Link => { style.href = html.attribute(node, "href") }
+    else => ()
+  }
   style
 }
 
@@ -134,15 +161,22 @@ pure lines(parts: List[Inline], standalone: Bool) -> Result[List[Block], Error] 
 
 pure is_block(tree: html.Tree, index: Int) -> Bool {
   let node = tree.nodes[index]
-  node.kind == .Element and (node.name in BLOCKS or !html.elements(tree, BLOCKS, index).is_empty())
+  return false when node.kind != .Element
+  for i in range(index, node.end) {
+    match tag(tree.nodes[i]) {
+      Heading(_) | Numbered | Bullets | Item | Table | Container => return true
+      else => ()
+    }
+  }
+  false
 }
 
 pure inline(note: Note, index: Int, style: Style, omit_lists: Bool) -> List[Inline] {
   let node = note.tree.nodes[index]
   return [Text(node.text, style)] when node.kind == .Text
-  return [] when node.kind != .Element or (omit_lists and node.name in LISTS)
-  return [Break] when node.name == "br"
-  if node.name == "img" {
+  return [] when node.kind != .Element or (omit_lists and is_list(tag(node)))
+  return [Break] when tag(node) == .Newline
+  if tag(node) == .Picture {
     let address = html.attribute(node, "src") ?? ""
     return [Image(note.embeds.get(address) ?? "")]
   }
@@ -152,7 +186,7 @@ pure inline(note: Note, index: Int, style: Style, omit_lists: Bool) -> List[Inli
 pure children(note: Note, parent: Int, style: Style, omit_lists: Bool) -> List[Inline] {
   var parts: List[Inline] = []
   for i in note.tree.nodes[parent].children {
-    continue when omit_lists and note.tree.nodes[i].name in LISTS
+    continue when omit_lists and is_list(tag(note.tree.nodes[i]))
     let block = is_block(note.tree, i)
     if block and !parts.is_empty() and parts[-1] != .Break { parts += [Break] }
     parts += inline(note, i, style, omit_lists)
@@ -173,21 +207,21 @@ pure indent(text: Str, width: Int) -> Result[Str, Error] {
 
 pure list_items(note: Note, parent: Int) -> Result[Str, Error] {
   let tree = note.tree
-  let ordered = tree.nodes[parent].name == "ol"
+  let ordered = tag(tree.nodes[parent]) == .Numbered
   var number = 0
   var items = []
   for i in tree.nodes[parent].children {
     let node = tree.nodes[i]
     continue when node.kind != .Element
-    if node.name in LISTS {
+    if is_list(tag(node)) {
       let nested = list_items(note, i)?
       if nested != "" { items += [indent(nested, if ordered { 3 } else { 2 })?] }
       continue
     }
     var parts = rendered_lines(note, i, true)?
-    for child in html.elements(tree, LISTS, i) {
+    for child in html.elements(tree, ["ol", "ul"], i) {
       var ancestor = tree.nodes[child].parent
-      while ancestor != i and tree.nodes[ancestor].name not in ["ul", "ol", "li"] { ancestor = tree.nodes[ancestor].parent }
+      while ancestor != i and tag(tree.nodes[ancestor]) not in [Numbered, Bullets, Item] { ancestor = tree.nodes[ancestor].parent }
       if ancestor == i {
         let nested = list_items(note, child)?
         if nested != "" { parts += [nested] }
@@ -246,12 +280,12 @@ pure read_blocks(note: Note, parent: Int, style: Style) -> Result[List[Block], E
       yield @flush(parts)?
       parts = []
       let node = note.tree.nodes[i]
-      if node.name in HEADINGS {
+      if let Heading(prefix) = tag(node) {
         let title = rendered_lines(note, i, false)?.join(" ")
         let text = squash(html.text(note.tree, i))
-        yield if title == "" { BLANK } else { Block(kind: .Other, text:, markdown: HEADINGS[node.name] + " " + title) }
-      } else if node.name in LISTS or node.name == "table" {
-        let markdown = if node.name == "table" { table(note, i)? } else { list_items(note, i)? }
+        yield if title == "" { BLANK } else { Block(kind: .Other, text:, markdown: prefix + " " + title) }
+      } else if is_list(tag(node)) or tag(node) == .Table {
+        let markdown = if tag(node) == .Table { table(note, i)? } else { list_items(note, i)? }
         yield Block(kind: .Other, text: "", markdown:) when markdown != ""
       } else {
         let nested = read_blocks(note, i, styled(node, style))?
