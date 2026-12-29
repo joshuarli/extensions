@@ -62,35 +62,56 @@ proc notes(folder: Path, meta: Any) -> Result[Str, Error] {
   feed.esc(parts.join(" · "))
 }
 
+# A whole archive can exceed the JSON decoder's four million events. Decode
+# each post independently and leave unrelated top-level fields in SQLite.
+proc post_at(db: SqliteDb, index: Int) -> Result[Map[Any], Error] {
+  let row = db.query("SELECT body FROM posts WHERE n=?", [index])?.rows[0]
+  json.decode(row[0].require(Str)?)?.require(Map[Any])?
+}
+
 proc render(folder: Path, output: Path, mode: Mode) -> Result[Unit, Error] {
   let path = if (folder / "likes.json").exists()? { folder / "likes.json" } else { folder / "bookmarks.json" }
   guard path.exists()? else { fail f"no likes.json or bookmarks.json in {folder}" }
-  let data = json.read(path)?.require(Map[Any])?
-  let kind = if "likes" in data { "likes" } else { "bookmarks" }
-  guard kind in data else { fail f"{path} carries no likes or bookmarks array" }
-  let posts = data[kind].require(List[Any])?
-  let meta = json.get(data, ["export_metadata"], null)
+  let db = sqlite.memory()?
+  defer { db.close() }
+  let data = path.read_text()?
+  let header = db.query("""
+    SELECT CASE WHEN json_type(?1, '$.likes') IS NULL THEN 'bookmarks' ELSE 'likes' END,
+           coalesce(json_type(?1, '$.likes'), json_type(?1, '$.bookmarks'), ''),
+           ?1 -> '$.export_metadata', ?1 -> '$.media_manifest'
+    WHERE json_valid(?1)
+  """, [data])?.rows
+  guard !header.is_empty() else { fail f"invalid JSON in {path}" }
+  let kind = header[0][0].require(Str)?
+  guard header[0][1] == "array" else { fail f"{path} carries no likes or bookmarks array" }
+  let meta = json.decode(header[0][2].require(Str?)? ?? "{}")?
+  let entries = json.decode(header[0][3].require(Str?)? ?? "[]")?.require(List[Any]) ?? []
+  let _ = db.execute("CREATE TABLE posts (n INTEGER PRIMARY KEY, body TEXT NOT NULL)")?
+  let _ = db.execute("INSERT INTO posts SELECT key, value FROM json_each(?, ?)", [data, f"$.{kind}"])?
+  let size = db.query("SELECT COUNT(*) FROM posts")?.rows[0][0].require(Int)?
   let assets = json.read(process.script_path()?.resolve()?.parent() / "../x-archive-core/src/render-assets.json")?.require(feed.Assets)?
   var manifest: Manifest = {}
-  for item in model.items(data, ["media_manifest"]) {
+  for item in entries {
     let name = html.field(item, ["filename"])
     if name != "" { manifest[rx"\.[^.]+$".replace(name, with: "")] = item.require(Map[Any])? }
   }
   var conversations: Map[Int] = {}
   var visible = 0
-  for post in posts {
+  for index in range(size) {
+    let post = post_at(db, index)?
     let id = html.field(post, ["conversation_id"])
     conversations[id] = (conversations.get(id) ?? 0) + 1
     if html.field(post, ["status"]) != "unavailable" { visible += 1 }
   }
   let page = feed.Page(assets:, handle: "", picture: "", conversations:, text_only: mode == TextOnly)
   let count = model.count(meta, ["stats", "total_posts"]) ?? 0
-  let total = html.number(if count == 0 { posts.len() } else { count })
+  let total = html.number(if count == 0 { size } else { count })
   let available = model.count(meta, ["stats", "available_posts"]) ?? visible
-  let unavailable = model.count(meta, ["stats", "unavailable_posts"]) ?? (posts.len() - available)
+  let unavailable = model.count(meta, ["stats", "unavailable_posts"]) ?? (size - available)
   let exported = feed.esc(feed.or_else(html.field(meta, ["exported_at"]), "unknown date"))
   let articles: List[Str] = collect {
-    for post in posts {
+    for index in range(size) {
+      let post = post_at(db, index)?
       let id = feed.or_else(html.field(post, ["tweet_id"]), "?")
       let media: Map[feed.File] = if page.text_only { {} } else { files(folder, manifest, post, id)? }
       yield feed.article(page, post, id, media, false)
@@ -107,7 +128,7 @@ proc render(folder: Path, output: Path, mode: Mode) -> Result[Unit, Error] {
     assets.lightbox_html.join("\n"), assets.thread_html.join("\n"), "</body>\n</html>\n",
   ].join("")
   output.write_atomic(body)?
-  print (json.encode({posts: posts.len(), bytes: body.byte_len()})?)
+  print (json.encode({posts: size, bytes: body.byte_len()})?)
 }
 
 if args.len() != 3 { eprint "Usage: render.xsh FOLDER OUTPUT media|text-only"; exit 2 }
