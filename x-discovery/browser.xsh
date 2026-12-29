@@ -12,7 +12,7 @@ export type Tab = {handle: ProcessHandle, viewer: Str, signals: SqliteDb, hint: 
 export type Reply = {body: Any, at: Str, remaining: Int?, reset: Int?}
 type Raw = {status: Int, at: Str, body: Str, detail: Str?, remaining: Str?, reset: Str?, retry: Str?, viewer: Str?}
 ## One captured GraphQL response.
-export type Captured = {url: Str, status: Int, body: Str, headers: Map[Str]}
+export type Captured = {url: Str, status: Int, body: Str, headers: Map[Str], request_body: Str?}
 
 const LIMITS = ["x-rate-limit-remaining", "x-rate-limit-reset", "retry-after"]
 const LINE = 40 * 1024 * 1024
@@ -167,7 +167,7 @@ proc accept(tab: Tab, raw: Raw) -> Result[Reply, Error] {
     let rate_limited = errors |> any { model.count(., ["code"]) == 88 }
     let detail = messages(body)
     if rate_limited { return Err(Failure.RateLimit(message: "X GraphQL rate limit reached.", wait_ms: quota_wait(raw.retry, raw.reset)?)) }
-    return Err(Failure.Query(message: "X GraphQL returned an error" + if detail == "" { "; the private API may have changed." } else { ": " + detail }, transient: true))
+    return Err(Failure.Query(message: "X GraphQL returned an error" + (if detail == "" { "; the private API may have changed." } else { ": " + detail }), transient: true))
   }
   if raw.viewer != tab.viewer { return Err(Failure.Auth("X account switched during the request. The response was discarded.")) }
   Reply(body:, at: raw.at, remaining: whole(raw.remaining), reset: whole(raw.reset))
@@ -337,7 +337,7 @@ export proc scroll(tab: Tab) -> Result[Unit, Error] {
 
 ## The next captured response for an operation, when the page has sent one.
 export proc next_capture(tab: Tab, operation: Str) -> Result[Captured?, Error] {
-  match call(tab, {op: "response", path: "/" + operation, headers: LIMITS}, 3000) {
+  match call(tab, {op: "response", path: "/" + operation, headers: LIMITS, request_body: true}, 3000) {
     Ok(found) => found.require(Captured)
     Err(e) => {
       match e {

@@ -1,8 +1,7 @@
 # X Archive
 
 This package holds everything the suite does on [x.com](https://x.com): saving
-the open thread or profile, and capturing the GraphQL credentials that
-`x-archive-cli` needs. The terminal tools own bookmarks, likes and archives that
+the open thread or profile and capturing GraphQL request metadata. The terminal tools own bookmarks, likes and archives that
 update in place.
 
 ## Save a thread
@@ -62,11 +61,17 @@ account id comes from the `twid` cookie. Capture is serialized and concurrent
 with page requests; it never records post content or writes secrets into an
 export.
 
-`x-archive-cli` reads that storage key from the extension service worker over
-CDP to authenticate its GraphQL calls for bookmarks, likes and lists (see `x-archive-cli/src/deps.ts`).
-It reads cookies itself over CDP and keeps a 30-day credential cache when no
-extension or signed-in browser is available.
+## Terminal archives
 
-Bookmarks and likes previously collected into the extension's IndexedDB are still read
-by the CLI's legacy seeding path (`x-archive-cli/src/seed.ts`); the extension
-no longer writes those databases and no migration is required.
+Run `./dl x download --help` for the command options. The
+[native browser client](../x-archive/browser.xsh) uses a signed-in Shadowdriver
+tab for X requests. The terminal tools keep bookmarks and likes in separate
+SQLite databases.
+
+On Helium, `./dl x download self` checks the suite over CDP and can load
+`dist/extension-suite` if it is missing. The [importer](../x-archive/seed.xsh)
+reads the account's legacy IndexedDB stores from the extension worker.
+Each collection commits its posts, folders and initial checkpoint together.
+An existing local checkpoint wins. The extension no longer writes these stores.
+If the worker is unavailable the summary records the failure and collection
+continues locally. The bctl backend skips this import.

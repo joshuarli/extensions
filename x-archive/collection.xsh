@@ -4,7 +4,7 @@ use bookmark
 use migration
 use store
 
-enum Action: Str { Init = "init", SavePage = "save-page", SaveFolders = "save-folders", SaveState = "save-state", Posts = "posts", Folders = "folders", State = "state" }
+enum Action: Str { Init = "init", Seed = "seed", SavePage = "save-page", SaveFolders = "save-folders", SaveState = "save-state", Posts = "posts", Folders = "folders", State = "state" }
 type Page = {items: List[Any], folder: Str?}
 
 proc save_page(db: SqliteDb, page: Page) {
@@ -49,7 +49,7 @@ proc run_action(dir: Path, kind: migration.Kind, action: Action) -> Result[Unit,
   if action == Init { return migration.initialize(dir, kind) }
   let path = dir / (if kind == migration.Bookmarks { "bookmarks.db" } else { "likes.db" })
   guard path.is_file()? else { fail "Expected a regular archive database" }
-  let write = action in [SavePage, SaveFolders, SaveState]
+  let write = action in [Seed, SavePage, SaveFolders, SaveState]
   let input = if write { json.decode(io.stdin_text()?)? } else { null }
   with db = sqlite.open(path, mode: if write { .ReadWrite } else { .ReadOnly }, busy_timeout: 5s)? {
     if write { db.begin(.Immediate)? } else { db.begin()? }
@@ -57,6 +57,21 @@ proc run_action(dir: Path, kind: migration.Kind, action: Action) -> Result[Unit,
     guard versions.len() == 1 and versions[0][0] == "1" else { fail "Unsupported self archive schema version" }
     match action {
       Init => fail "Invalid store action"
+      Seed => {
+        let records = json.get(input, ["records"])?.require(List[Any])?
+        let before = db.query("SELECT count(*) FROM posts")?.rows[0][0].require(Int)?
+        save_page(db, Page(items: records, folder: null))?
+        if kind == migration.Bookmarks {
+          save_folders(db, json.get(input, ["folders"])?.require(List[store.Folder])?)?
+        }
+        let state = json.get(input, ["state"], null)
+        if state != null {
+          let _ = db.execute("INSERT OR IGNORE INTO scan_state (key, json) VALUES ('scan', ?)", [json.encode(state)?])?
+        }
+        let after = db.query("SELECT count(*) FROM posts")?.rows[0][0].require(Int)?
+        let added = after - before
+        print (json.encode({records: after, added, updated: records.len() - added})?)
+      }
       SavePage => save_page(db, input.require(Page)?)?
       SaveFolders => save_folders(db, input.require(List[store.Folder])?)?
       SaveState => {

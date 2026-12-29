@@ -17,11 +17,11 @@ proc scenario(dir: Path, file: Path) -> Result[Unit, Error] {
   Ok(())
 }
 
-proc capture_file(queue: Path, name: Str, variables: Str, cursor: Str) {
+proc capture_file(queue: Path, name: Str, variables: Str, cursor: Str, request_body: Str? = null) {
   let body = "{\"data\":{\"home\":{\"home_timeline_urt\":{\"instructions\":[{\"type\":\"TimelinePinEntry\"},{\"type\":\"TimelineAddEntries\",\"entries\":[{\"content\":{\"entryType\":\"TimelineTimelineCursor\",\"cursorType\":\"Bottom\",\"value\":\"" + cursor + "\"}}]}]}}}}"
   let encoded = variables.replace("%", with: "%25").replace("{", with: "%7B").replace("}", with: "%7D").replace("\"", with: "%22").replace(",", with: "%2C").replace(":", with: "%3A")
-  let url = "https://x.com/i/api/graphql/qid/HomeTimeline?variables=" + encoded
-  let row = json.encode({url: url, status: 200, body: body, headers: {authorization: "Bearer x"}})?
+  let url = "https://x.com/i/api/graphql/qid/HomeTimeline" + (if request_body == null { "?variables=" + encoded } else { "" })
+  let row = json.encode({url: url, status: 200, body: body, headers: {authorization: "Bearer x"}, request_body: request_body})?
   (queue / name).write(row)
 }
 
@@ -155,4 +155,33 @@ test observe_home_derives_recipe { |ctx|
   assert "\"cursor\"" in recipe
   let saved = (out / "observations/HomeTimeline.json").read_text()?
   assert "\"continuation\"" in saved, saved
+}
+
+test observe_post_variables_derives_recipe { |ctx|
+  let dir = test.temp_dir(ctx)?
+  scenario(dir, path.absolute(ctx.file)?)?
+  let queue = dir / "queue/HomeTimeline"
+  queue.mkdir(parents: true)?
+  post_capture(queue, "1-initial.json", "{\"count\":20}", "CURSOR1")
+  post_capture(queue, "2-cont.json", "{\"count\":20,\"cursor\":\"CURSOR1\"}", "CURSOR2")
+  post_capture(queue, "3-fresh.json", "{\"count\":20}", "CURSOR3")
+  let tab = open_tab(dir)?
+  defer browser.close(tab)
+  let out = dir / "post-out"
+  let signals = interruption.open()?
+  let result = observe.observe(tab, "HomeTimeline", "42", out, signals)?
+  assert result.observations == 3
+  let recipe = json.read(out / "recipes/HomeTimeline.json")?.require(observe.Recipe)?
+  assert recipe.method == observe.Post
+  assert "cursor" in recipe.response_dependencies
+  let saved = json.read(out / "observations/HomeTimeline.json")?.require(List[observe.Observation])?
+  assert saved[0].method == observe.Post
+  assert saved[0].values["count"] == 20
+  assert saved[0].values["queryId"] == "qid"
+  assert saved[0].values["variables"] == json.decode("{\"count\":20}")?
+}
+
+proc post_capture(queue: Path, name: Str, variables: Str, cursor: Str) {
+  let request_body = json.encode({queryId: "qid", variables: json.decode(variables)?})?
+  capture_file(queue, name, variables, cursor, request_body)
 }

@@ -11,7 +11,7 @@ for file in tracked {
 }
 for file in policy.keys() {
   let reason = policy.get(file)?
-  if file not in tracked or !rx"^(browser|test|adapter|bootstrap|pending): .+".matches(reason) {
+  if file not in tracked or !rx"^(browser|test|adapter|bootstrap): .+".matches(reason) {
     errors += [f"stale or unjustified exception: {file}"]
   }
 }

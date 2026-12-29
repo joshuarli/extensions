@@ -8,31 +8,43 @@ type Item = {chat: history.Chat, archived: Bool}
 ## A null offset ends the scope, even if a stale total implies more pages.
 export type Decoded = {items: List[Item], total: Float, nextOffset: Int?}
 
-## Parse calendar dates and ISO timestamps, truncating fractional seconds to milliseconds.
+## Parse ISO calendar dates and timestamps as Date.parse does, truncating fractions to milliseconds.
 export proc timestamp(text: Str) -> Result[Int, Error] {
-  let parts = rx"^([0-9]{4})-([0-9]{2})-([0-9]{2})(T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?|)(Z|[+-][0-9]{2}:?[0-9]{2}|)$".captures(text)
-  guard parts.len() == 6 else { fail "Invalid conversation timestamp" }
-  let clock = if parts[4] == "" { "00:00:00" } else { parts[4][1..] }
-  let fields = clock.split(":")
-  let seconds = if fields.len() == 3 { fields[2].split(".") } else { ["00"] }
-  let fraction = if seconds.len() == 2 { (seconds[1] + "000")[..3].parse_int()? } else { 0 }
-  let zone = parts[5]
+  let parts = rx"^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?(Z|z|[+-][0-9]{2}:?[0-9]{2})?)?)?)?$".captures(text)
+  guard parts.len() == 9 else { fail "Invalid conversation timestamp" }
+  let clock = parts[4] != ""
+  let year = parts[1].parse_int()?
+  let month = if parts[2] == "" { 1 } else { parts[2].parse_int()? }
+  let day = if parts[3] == "" { 1 } else { parts[3].parse_int()? }
+  let hour = if parts[4] == "" { 0 } else { parts[4].parse_int()? }
+  let minute = if parts[5] == "" { 0 } else { parts[5].parse_int()? }
+  let second = if parts[6] == "" { 0 } else { parts[6].parse_int()? }
+  let fraction = if parts[7] == "" { 0 } else { (parts[7] + "000")[..3].parse_int()? }
+  let zone = parts[8]
   var offset = 0
-  if zone != "" and zone != "Z" {
+  if zone != "" and zone != "Z" and zone != "z" {
     let digits = zone[1..].replace(":", with: "")
     let hours = digits[..2].parse_int()?
     let minutes = digits[2..].parse_int()?
     guard hours < 24 and minutes < 60 else { fail "Invalid conversation offset" }
     offset = (hours * 60 + minutes) * (if zone.starts_with("-") { -60000 } else { 60000 })
   }
-  let ns = time.from_calendar(year: parts[1].parse_int()?, month: parts[2].parse_int()?, day: parts[3].parse_int()?, hour: fields[0].parse_int()?, minute: fields[1].parse_int()?, second: seconds[0].parse_int()?, utc: parts[4] == "" or zone != "")?
+  if hour == 24 and minute == 0 and second == 0 and fraction == 0 {
+    let date = time.from_calendar(year: year, month: month, day: day, utc: true)?
+    let tomorrow = time.format_ms(date / 1000000 + 86400000, "%Y-%m-%d", utc: true)?
+    return timestamp(tomorrow + "T00:00" + zone)
+  }
+  let ns = if clock and zone == "" {
+    time.from_calendar(year: year, month: month, day: day, hour: hour, minute: minute, second: second, normalize: true)?
+  } else {
+    time.from_calendar(year: year, month: month, day: day, hour: hour, minute: minute, second: second, utc: true)?
+  }
   ns / 1000000 + fraction - offset
 }
 
-## Leave local wall times and dates outside the native calendar to Date.parse.
+## Parse a timestamp bound natively when it is a supported ISO form.
 export proc bound(text: Str?) -> Int? {
   guard let value = text else { return null }
-  if value.byte_len() != 10 and !rx"T.*(Z|[+-][0-9]{2}:?[0-9]{2})$".matches(value) { return null }
   timestamp(value) ?? null
 }
 

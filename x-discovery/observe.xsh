@@ -5,10 +5,12 @@ use collation
 use interruption
 use model
 
+## HTTP methods captured for GraphQL observations.
+export enum Method: Str { Get = "GET", Post = "POST" }
 ## One recorded exchange summary.
-export type Observation = {label: Str, method: Str, path: Str, values: Map[Any], responseKeys: List[Str], headers: Map[Str], continuationOf: Str?}
+export type Observation = {label: Str, method: Method, path: Str, values: Map[Any], responseKeys: List[Str], headers: Map[Str], continuationOf: Str?}
 ## The derived operation recipe.
-export type Recipe = {operation: Str, semantic_name: Str, description: Str, method: Str, path: Str, caller_inputs: List[Str], response_dependencies: List[Str], captured_config: List[Str], session_material: List[Str], app_generated: List[Str], observation_recipe: List[Str], verification_cases: List[Str], fixtures: List[Str]}
+export type Recipe = {operation: Str, semantic_name: Str, description: Str, method: Method, path: Str, caller_inputs: List[Str], response_dependencies: List[Str], captured_config: List[Str], session_material: List[Str], app_generated: List[Str], observation_recipe: List[Str], verification_cases: List[Str], fixtures: List[Str]}
 
 type PageSpec = {url: Str?, label: Str, scroll: Bool, reuse: Bool}
 
@@ -167,7 +169,7 @@ export proc derive_recipe(operation: Str, observations: List[Observation]) -> Re
     operation:,
     semantic_name: semantic_name(operation),
     description: f"Descriptive request recipe derived from {observations.len()} browser observations. Caller inputs are explicit; continuation values must come from the previous response; session material comes from the live browser. This JSON is documentation and a fixture, not an executable client; the handwritten client refreshes captured home operations when X rejects them.",
-    method: if first.method.upper() == "POST" { "POST" } else { "GET" },
+    method: first.method,
     path: first.path,
     caller_inputs: caller,
     response_dependencies: dependencies,
@@ -211,30 +213,45 @@ proc cursors_in(body: Any) -> Result[List[Str], Error] {
   walk(body, [])
 }
 
-proc exchange_of(operation: Str, captured: browser.Captured) -> Result[Exchange, Error] {
-  var values: Map[Any] = {}
-  let url = captured.url
-  if "variables=" in url {
-    let raw = url.split("variables=")[1].split("&")[0]
-    match raw.percent_decode() {
-      Ok(text) => {
-        match json.decode(text) {
-          Ok(parsed) => {
-            if parsed.require(Map[Any]) is Ok(_) { values = parsed.require(Map[Any])? }
-          }
-          Err(_) => ()
-        }
-      }
-      Err(_) => ()
+type Query = {method: Method, values: Map[Any]}
+
+proc variables_from(text: Str) -> Map[Any] {
+  let parsed = json.decode(text) ?? null
+  parsed.require(Map[Any]) ?? {}
+}
+
+proc query_variables(captured: browser.Captured) -> Query {
+  let method: Method = if captured.request_body == null { .Get } else { .Post }
+  if let body = captured.request_body {
+    let fields = variables_from(body)
+    if !fields.is_empty() {
+      var values = json.get(fields, ["variables"], null).require(Map[Any]) ?? {}
+      for key in fields.keys() { values[key] = fields[key] }
+      return Query(method:, values:)
     }
   }
+  let parts = captured.url.split("?")
+  if parts.len() > 1 {
+    for field in parts[1].split("&") {
+      if field.starts_with("variables=") {
+        let raw = field[10..].replace("+", with: " ").percent_decode() ?? ""
+        return Query(method:, values: variables_from(raw))
+      }
+    }
+  }
+  Query(method:, values: {})
+}
+
+proc exchange_of(operation: Str, captured: browser.Captured) -> Result[Exchange, Error] {
+  let query = query_variables(captured)
+  let url = captured.url
   let body = json.decode(captured.body) ?? null
   let shape = if json.get(body, ["data"], null) != null { json.get(body, ["data"], null) } else { body }
   var response_keys: List[Str] = []
   if shape.require(Map[Any]) is Ok(_) { response_keys = keys_of(shape.require(Map[Any])?) }
   var headers: Map[Str] = {}
   for name in keys_of_str(captured.headers) { headers[name] = "<present>" }
-  Exchange(exchange: Observation(label: "", method: "GET", path: "/" + url.split("?")[0].split("/")[3..].join("/"), values:, responseKeys: response_keys, headers:, continuationOf: null), cursors: cursors_in(body)?)
+  Exchange(exchange: Observation(label: "", method: query.method, path: "/" + url.split("?")[0].split("/")[3..].join("/"), values: query.values, responseKeys: response_keys, headers:, continuationOf: null), cursors: cursors_in(body)?)
 }
 
 type Exchange = {exchange: Observation, cursors: List[Str]}
@@ -285,7 +302,7 @@ proc observe_steps(tab: browser.Tab, operation: Str, account_id: Str, specs: Lis
           browser.rest(tab, 500)?
         }
         found => {
-          let capture = found ?? browser.Captured(url: "", status: 0, body: "", headers: {})
+          let capture = found ?? browser.Captured(url: "", status: 0, body: "", headers: {}, request_body: null)
           let decoded = exchange_of(operation, capture)?
           if spec.reuse {
             var matches = false
@@ -306,7 +323,7 @@ proc observe_steps(tab: browser.Tab, operation: Str, account_id: Str, specs: Lis
       exchange = Observation(label: spec.label, method: exchange.method, path: exchange.path, values: exchange.values, responseKeys: exchange.responseKeys, headers: exchange.headers, continuationOf: if spec.reuse { "initial" } else { null })
       observations += [exchange]
     } else {
-      fail "Incomplete observation: no " + operation + " request on " + spec.label + if spec.reuse { " used a cursor from the preceding response. Pagination was not observed." } else { "." }
+      fail "Incomplete observation: no " + operation + " request on " + spec.label + (if spec.reuse { " used a cursor from the preceding response. Pagination was not observed." } else { "." })
     }
   }
   observations

@@ -21,6 +21,7 @@
   "chatgpt-archive-core/src/types.ts": "browser: imported by chatgpt-archive-core/src/schema.ts",
   "chatgpt-archive-core/test/nodes.test.ts": "test: chatgpt-archive-core fixtures and compatibility checks against JS behavior",
   "chatgpt/tests/checkpoints.test.mjs": "test: verify checkpoint fixtures against TypeScript",
+  "chatgpt/tests/fixtures/date-parse.mjs": "test: Date.parse oracle for native ChatGPT timestamp differential fixtures",
   "cli/test/import-direction.test.ts": "test: cli fixtures and compatibility checks against JS behavior",
   "cli/test/main.test.ts": "test: cli fixtures and compatibility checks against JS behavior",
   "cli/test/x-routing-process.test.ts": "test: cli fixtures and compatibility checks against JS behavior",

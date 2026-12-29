@@ -166,7 +166,7 @@ proc accept(tab: Tab, raw: Raw) -> Result[Reply, Error] {
     let rate_limited = errors |> any { model.count(., ["code"]) == 88 }
     let detail = messages(body)
     if rate_limited { return Err(Failure.RateLimit(message: "X GraphQL rate limit reached.", wait_ms: quota_wait(raw.retry, raw.reset)?)) }
-    return Err(Failure.Query(message: "X GraphQL returned an error" + if detail == "" { "; the private API may have changed." } else { ": " + detail }, transient: true))
+    return Err(Failure.Query(message: "X GraphQL returned an error" + (if detail == "" { "; the private API may have changed." } else { ": " + detail }), transient: true))
   }
   if raw.viewer != tab.viewer { return Err(Failure.Auth("X account switched during the request. The response was discarded.")) }
   Reply(body:, at: raw.at, remaining: whole(raw.remaining), reset: whole(raw.reset))

@@ -29,8 +29,8 @@ proc ordered(snapshot: store.Snapshot, folders: Bool, defer_unsupported: Bool) -
     let item = bookmark.restore(saved)?
     var fields = bookmark.view(item)?
     let key = fields["sort_index"].require(Str?)?
-    if defer_unsupported and (key == null or rx"[^ -~]".matches(key)) { defer_sort = true }
-    let index = if defer_sort { "" } else { collation.key(key ?? "")? }
+    if defer_unsupported and key != null and rx"[^ -~]".matches(key) { defer_sort = true }
+    let index = if defer_sort or key == null { "" } else { collation.key(key)? }
     if folders {
       let ids = fields["folder_ids"].require(List[Str])?
       fields["folders"] = [names.get(id) ?? id for id in ids]

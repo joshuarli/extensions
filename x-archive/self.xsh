@@ -11,6 +11,7 @@ use media
 use media_download
 use progress
 use publish_run
+use seed
 use social
 use status
 use store
@@ -267,9 +268,15 @@ proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summar
   if resolved.kind == "bctl" {
     ctx = say(ctx, "session", "Seeding needs the Helium extension, which the bctl appliance does not have; continuing with the local store.")?
   } else {
-    let detail = "native seeding is not available"
-    self_failures += ["Helium seeding unavailable: " + detail]
-    ctx = say(ctx, "session", "Helium seeding unavailable: " + detail + ". Continuing with the local store.")?
+    match seed.seed_from_helium(ctx.root, resolved.endpoint, ctx.user_id) {
+      Ok(report) => {
+        ctx = say(ctx, "session", f"Seeded from Helium: {report.bookmarks.added} new and {report.bookmarks.updated} updated bookmarks, {report.likes.added} new and {report.likes.updated} updated likes.")?
+      }
+      Err(e) => {
+        self_failures += ["Helium seeding unavailable: " + e.message]
+        ctx = say(ctx, "session", "Helium seeding unavailable: " + e.message + ". Continuing with the local store.")?
+      }
+    }
   }
   var summaries: List[summary.Summary] = []
   var stopped_now = is_stopped(ctx)?

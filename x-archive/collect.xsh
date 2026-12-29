@@ -3,6 +3,7 @@
 use browser
 use interruption
 use lists
+use migration
 use model
 use progress
 use status
@@ -37,6 +38,16 @@ proc run_store(root: Path, dir: Path, kind: Str, action: Str, input: Str) -> Res
 proc initialize(root: Path, dir: Path, kind: Str) -> Result[Unit, Error] {
   let _ = run_store(root, dir, kind, "init", "")?
   Ok(())
+}
+
+## Counts from one committed legacy collection import.
+export type SeedCounts = {records: Int, added: Int, updated: Int}
+
+## Merge legacy rows and folders without replacing a newer local checkpoint.
+export proc seed_collection(root: Path, dir: Path, collection: migration.Kind, input: Str) -> Result[SeedCounts, Error] {
+  let kind = if collection == migration.Bookmarks { "bookmarks" } else { "likes" }
+  initialize(root, dir, kind)?
+  json.decode(run_store(root, dir, kind, "seed", input)?)?.require(SeedCounts)
 }
 
 proc load_bookmarks(root: Path, dir: Path) -> Result[ScanState?, Error] {
@@ -123,7 +134,7 @@ proc scan_timeline(tab: browser.Tab, root: Path, dir: Path, kind: Str, operation
       if valid != true {
         let detail = model.text(page, ["detail"])
         let message = if operation == "Bookmarks" or operation == "BookmarkFolderTimeline" { "X changed its timeline response. Partial results were preserved." } else { "X changed its likes timeline response. Partial results were preserved." }
-        fail message + if let text = detail { f" Details: {text}" } else { "" }
+        fail message + (if let text = detail { f" Details: {text}" } else { "" })
       }
       let items = model.items(page, ["bookmarks"])
       pages += 1
@@ -136,7 +147,7 @@ proc scan_timeline(tab: browser.Tab, root: Path, dir: Path, kind: Str, operation
       }
       status.report(log, f"{label}: {total} posts across {pages} pages saved.")?
       let phase = if operation == "Likes" { "likes" } else { "bookmarks" }
-      reporter = progress.update(reporter, phase, total, null, f"{pages}" + if pages == 1 { " page" } else { " pages" })
+      reporter = progress.update(reporter, phase, total, null, f"{pages}" + (if pages == 1 { " page" } else { " pages" }))
       var next: Str? = null
       let terminated = json.get(page, ["terminated"], null) == true
       if !terminated { next = model.text(page, ["nextCursor"]) }
