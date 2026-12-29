@@ -352,6 +352,7 @@
   "x-discovery-cli/src/cli.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/enrich.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/follow.ts": "pending: x-discovery-cli host implementation until native differential parity",
+  "x-discovery-cli/src/home.ts": "pending: native timeline decoder adapter until the discovery host runs in XSH",
   "x-discovery-cli/src/main.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/observe.ts": "pending: x-discovery-cli host implementation until native differential parity",
   "x-discovery-cli/src/run.ts": "pending: x-discovery-cli host implementation until native differential parity",

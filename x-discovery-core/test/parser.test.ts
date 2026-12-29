@@ -1,12 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseUserList } from "../../x-archive-core/src/parser.ts";
-import { parseHomeTimeline, type ParsedHomeTimeline } from "../src/parser.ts";
+import { decodeHomePage } from "../../x-discovery-cli/src/home.ts";
+import { parseHomeTimeline as reference, type ParsedHomeTimeline } from "../src/parser.ts";
 
 const fixture: unknown = JSON.parse(
   readFileSync(new URL("./fixtures/home-timeline.json", import.meta.url), "utf8"),
 );
 const now = "2026-11-24T00:00:00.000Z";
+
+function parseHomeTimeline(data: unknown, observedAt: string): ParsedHomeTimeline {
+  const parsed = decodeHomePage(data, observedAt);
+  expect(parsed).toEqual(reference(data, observedAt));
+  return parsed;
+}
 
 function valid(result: ParsedHomeTimeline) {
   if (!result.valid) throw new Error(result.detail);
@@ -14,6 +21,45 @@ function valid(result: ParsedHomeTimeline) {
 }
 
 describe("parseHomeTimeline", () => {
+  const page = (entries: unknown[]) => ({
+    data: { home: { home_timeline_urt: { instructions: [{ type: "TimelineAddEntries", entries }] } } },
+  });
+  const item = (result: unknown) => ({
+    content: { entryType: "TimelineTimelineItem", itemContent: { tweet_results: { result } } },
+  });
+  const tweet = (id: string) => ({
+    rest_id: id,
+    core: { user_results: { result: { legacy: { id_str: "2", screen_name: "name" + id } } } },
+    legacy: { full_text: "post " + id, in_reply_to_status_id_str: "0", entities: { urls: [{ url: "https://t.co/a" }] } },
+  });
+
+  it("matches relationship priority and preserves the outer tweet ID for reposts", () => {
+    const quote = { ...tweet("2"), legacy: { ...tweet("2").legacy, favorite_count: 2.5 }, quoted_status_result: { result: tweet("3") } };
+    const repost = { ...tweet("4"), retweeted_status_result: { result: quote } };
+    const parsed = valid(parseHomeTimeline(page([
+      item(tweet("1")), item(quote), item(repost), item({ __typename: "TweetPreviewDisplay", tweet: tweet("5") }),
+      item({ __typename: "TweetTombstone" }), item({ __typename: "TweetWithVisibilityResults" }),
+      item({ core: { user_results: { result: { __typename: "UserUnavailable" } } } }),
+    ]), now));
+    expect(parsed.posts.map(post => post.relationship?.kind)).toEqual(["reply", "quote", "repost", "reply"]);
+    expect(parsed.accounting.unavailable).toBe(3);
+    expect(parsed.posts[2]?.favorite_count).toBe(2.5);
+  });
+
+  it("keeps exact failure diagnostics and counts for malformed entries", () => {
+    for (const entries of [
+      [item(tweet("1")), null], [item(7)], [{ content: { entryType: "TimelineTimelineModule" } }],
+      [item({ rest_id: "1" }), item({})],
+    ]) expect(parseHomeTimeline(page(entries), now).valid).toBe(false);
+  });
+
+  it("retains SDK decoding for documents outside the XSH JSON limits", () => {
+    for (const payload of ["x".repeat(17 * 1024 * 1024), 1e20]) {
+      const result = valid(parseHomeTimeline({ ...page([item(tweet("1"))]), payload }, now));
+      expect(result.posts).toHaveLength(1);
+    }
+  });
+
   it("extracts organic posts, expanded links, relationship and the bottom cursor", () => {
     const parsed = valid(parseHomeTimeline(fixture, now));
     expect(parsed.nextCursor).toBe("cursor-bottom");

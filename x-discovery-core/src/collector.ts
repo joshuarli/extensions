@@ -18,6 +18,7 @@ export interface PageFailure {
 }
 
 export interface HomeTimelineDeps {
+  parsePage?: typeof parseHomeTimeline;
   request(variables: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   savePosts(posts: DiscoveredPost[]): Promise<void>;
   readCursor(): Promise<string | null>;
@@ -68,7 +69,7 @@ export async function collectHomeTimeline(deps: HomeTimelineDeps): Promise<Colle
     await deps.onPageStart?.();
     pages++;
     const data = await deps.request(homeVariables(cursor), deps.signal);
-    const parsed = parseHomeTimeline(data, new Date().toISOString());
+    const parsed = (deps.parsePage ?? parseHomeTimeline)(data, new Date().toISOString());
     if (!parsed.valid) {
       if (deps.commitFailure) {
         await deps.commitFailure({ page: pages, data, detail: parsed.detail, accounting: parsed.accounting });
