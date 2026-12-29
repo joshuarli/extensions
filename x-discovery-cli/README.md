@@ -2,6 +2,11 @@
 
 `x-discover` turns browser behavior into durable observations, then turns those observations into an explainable list of accounts posting about arthouse film and sharing download links. It reads your signed-in session over CDP and reuses the X Archive extension for captured GraphQL configuration. Every command also runs as `pnpm dl x discover <command>`.
 
+XSH handles dispatch, help and flag parsing for all commands. The local commands
+`bootstrap`, `derive`, `report` and `track` run directly in XSH. The remaining
+commands pass parsed options to Node, which converts page limits and splits the
+handle list with the original JavaScript rules.
+
 ```sh
 pnpm dl x discover collect --feed=home-for-you --max-pages=5
 pnpm dl x discover bootstrap

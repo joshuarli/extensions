@@ -15,6 +15,7 @@ vi.mock("../src/run.ts", () => ({ collectFeed: unexpected }));
 vi.mock("../src/observe.ts", () => ({ observeOperation: unexpected }));
 vi.mock("../src/enrich.ts", () => ({ enrichCandidates: unexpected }));
 
+import { nativeOptions } from "./args.ts";
 import { main } from "../src/main.ts";
 
 let directory: string;
@@ -64,7 +65,7 @@ describe("discovery follow CLI exit status", () => {
     connect.mockResolvedValueOnce(fake);
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(await main(["follow", "--handles=dave,erin", "--ledger", ledgerPath, "--out", directory])).toBe(expected);
+    expect(await main(nativeOptions(["follow", "--handles=dave,erin", "--ledger", ledgerPath, "--out", directory]))).toBe(expected);
     expect(stdout).toHaveBeenCalledWith("followed=" + followed.join(",") + " already= dry= failures=" + failures + "\n");
     if (failures > 0) expect(stderr).toHaveBeenCalledWith(expect.stringContaining("reported not following"));
     expect(fake.follow).toHaveBeenCalledTimes(2);
@@ -77,7 +78,7 @@ describe("discovery follow CLI exit status", () => {
     connect.mockResolvedValueOnce(fake);
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(await main(["follow", "--handles=dave,erin", "--dry-run", "--ledger", ledgerPath, "--out", directory])).toBe(0);
+    expect(await main(nativeOptions(["follow", "--handles=dave,erin", "--dry-run", "--ledger", ledgerPath, "--out", directory]))).toBe(0);
     expect(stdout).toHaveBeenCalledWith("followed= already= dry=dave,erin failures=0\n");
     expect(fake.follow).not.toHaveBeenCalled();
     expect(readLedger(ledgerPath).map((record) => record.status)).toEqual(["seen", "seen"]);

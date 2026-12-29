@@ -37,24 +37,12 @@ proc launch(dir: Str, words: List[Str]) -> Result[Unit, Error] {
   unix.exec(process.command_argv(runner, [runner.display(), (root / dir / "main.xsh").display(), @words]))?
 }
 
-proc node_cli(script: Str, words: List[Str]) -> Result[Unit, Error] {
-  let node = process.which("node")?
-  unix.exec(process.command_argv(node, [node.display(), (root / script).display(), @words]))?
-}
-
 let words = args[1..]
 if let Ok(dir) = NATIVE.get(name) { launch(dir, words)? }
 let command = if words.is_empty() { "" } else { words[0] }
 let help = "--help" in words or "-h" in words
 if name == "x" {
-  if command == "discover" {
-    let discovery = words[1..]
-    if !discovery.is_empty() and discovery[0] in ["collect", "enrich", "follow", "observe"] {
-      if help { launch("x-discovery", ["--help"])? }
-      node_cli("x-discovery-cli/src/cli.ts", discovery)?
-    }
-    launch("x-discovery", discovery)?
-  }
+  if command == "discover" { launch("x-discovery", words[1..])? }
   if !help and command == "download" and words.len() > 1 and "self" not in words {
     launch("x-profile", words[1..])?
   }
