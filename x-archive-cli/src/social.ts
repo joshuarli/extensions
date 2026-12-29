@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { join } from "node:path";
+import { archiveFolder } from "./fs-store.ts";
 import { Schema } from "effect";
 import type { Backend } from "../../lib/cli.ts";
 import {
@@ -192,7 +193,7 @@ export async function downloadSocialLists(
     writeJsonFile(credentialsCachePath(), { ...credentials, cached_at: new Date().toISOString() });
     return credentials;
   };
-  const folder = join(screenName, "social-" + new Date().toISOString().slice(0, 10));
+  const folder = archiveFolder(options.outRoot, screenName, "social");
   const outDir = join(options.outRoot, folder);
   const reasons: string[] = [];
   const counts = { following: 0, followers: 0 };

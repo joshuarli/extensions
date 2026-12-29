@@ -68,6 +68,27 @@ const decodeWithFolders = Schema.decodeUnknownSync(Schema.Struct({
 type Kind = "bookmarks" | "likes";
 type Action = "init" | "state" | "save-page" | "save-folders" | "save-state";
 
+function layout(args: string[]): unknown {
+  const result = spawnSync(join(checkout, "xsh/run"), [join(checkout, "x-archive/folders.xsh"), ...args], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr.trim() || "Archive folder operation failed.");
+  return JSON.parse(result.stdout);
+}
+
+export function migrateFlatSelfFolders(root: string, handle: string): number {
+  return Schema.decodeUnknownSync(count)(layout([root, handle, "migrate"]));
+}
+
+const decodeFolderPath = Schema.decodeUnknownSync(Schema.String.check(
+  Schema.isPattern(/^[a-zA-Z0-9_]+\/(bookmarks|likes|social)-\d{4}-\d{2}-\d{2}$/u),
+));
+
+export function archiveFolder(root: string, handle: string, kind: Kind | "social"): string {
+  const path = decodeFolderPath(layout([root, handle, kind, String(Date.now())]));
+  if (!path.startsWith(handle + "/" + kind + "-")) throw new Error("Unexpected archive folder.");
+  return path;
+}
+
 export function collectionDbPath(userId: string, kind: Kind): string {
   return join(storeDir(userId), kind + ".db");
 }
