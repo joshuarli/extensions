@@ -18,6 +18,20 @@ The root package owns dependencies and scripts for the unified extension. Node.j
 
 Vite writes development and production bundles to separate generated trees. Load `build/extension-suite` or `dist/extension-suite` as an unpacked extension.
 
+### Chromium on macOS
+
+Build both bundles before running the whole browser suite. The Onefile hardening
+fixtures read `build/`, and installed extension tests read `dist/`. If Chromium
+reports `Target crashed` on the 3,000-level DOM fixture, run the suite in a
+subshell with a 32 MiB stack. With the default 8 MiB stack on Apple Silicon,
+even reading the bare fixture's layout can crash the renderer before injection.
+The subshell leaves the parent shell's limit unchanged.
+
+```sh
+pnpm run build && pnpm run dist
+(ulimit -s 32768 && pnpm run test:browser)
+```
+
 ## Project structure and bundle boundaries
 
 Each `extension-*/` directory is a feature package with its own source and package-local tests. [extension-suite](../extension-suite) is the composition root: it owns the single manifest, service worker, popup, options page, icons, and the per-tab action status. Feature packages expose background handlers and `manifest.fragment.ts` files; they do not register global Chrome listeners themselves.
