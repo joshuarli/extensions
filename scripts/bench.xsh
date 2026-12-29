@@ -11,17 +11,19 @@ on SIGINT [fs, process, error] { interruption.stop(signals, "INT") }
 on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
 
 type Comparator = {name: Str, version: Str, path: Str}
-type Workload = {name: Str, area: Str, tier: Str, purpose: Str, fixture: Str?}
+enum Area: Str { Onefile = "onefile", Assembly = "onefile-cli", Extension = "extension", Export = "x-archive" }
+enum Tier: Str { Change = "change", Scenario = "scenario" }
+type Workload = {name: Str, area: Area, tier: Tier, purpose: Str, fixture: Str?}
 
 pure registry() -> List[Workload] {
   let fixtures = ["text-unicode.html", "article.html", "resources.html", "styles.html"]
   let names = ["small", "article", "image-heavy", "css-heavy"]
-  let pages = [Workload(name: names[i], area: "onefile", tier: "change", purpose: f"browser save of {names[i]} page", fixture: fixtures[i]) for i in range(names.len())]
+  let pages = [Workload(name: names[i], area: Onefile, tier: Change, purpose: f"browser save of {names[i]} page", fixture: fixtures[i]) for i in range(names.len())]
   pages + [
-    Workload(name: "onefile-assemble", area: "onefile-cli", tier: "change", purpose: "CLI archive assembly from a real article fixture", fixture: null),
-    Workload(name: "x-export", area: "x-archive", tier: "change", purpose: "X conversation parse and 500-record export re-read", fixture: null),
-    Workload(name: "extension-startup", area: "extension", tier: "change", purpose: "installed service-worker startup in a fresh Chromium profile", fixture: null),
-    Workload(name: "upstream-compare", area: "onefile", tier: "scenario", purpose: "interleaved comparison against the pinned upstream build", fixture: null),
+    Workload(name: "onefile-assemble", area: Assembly, tier: Change, purpose: "CLI archive assembly from a real article fixture", fixture: null),
+    Workload(name: "x-export", area: Export, tier: Change, purpose: "X conversation parse and 500-record export re-read", fixture: null),
+    Workload(name: "extension-startup", area: Extension, tier: Change, purpose: "installed service-worker startup in a fresh Chromium profile", fixture: null),
+    Workload(name: "upstream-compare", area: Onefile, tier: Scenario, purpose: "interleaved comparison against the pinned upstream build", fixture: null),
   ]
 }
 
@@ -35,9 +37,10 @@ pure select(all: List[Workload], tier: Str, names: List[Str], areas: List[Str], 
   if tier not in ["change", "scenario"] { fail "Unknown tier." }
   let known = [w.name for w in all]
   for name in names { if name not in known { fail "Unknown workload." } }
-  for area in areas { if area not in [w.area for w in all] { fail "Unknown area." } }
+  let filters = areas.require(List[Area])
+  if filters is Err(_) { fail "Unknown area." }
   for name in skips { if name not in known { fail "Unknown skip name." } }
-  let selected = [w for w in all if (tier == "scenario" or w.tier == "change") and (names.is_empty() or w.name in names) and (areas.is_empty() or w.area in areas) and w.name not in skips]
+  let selected = [w for w in all if (tier == "scenario" or w.tier == Change) and (names.is_empty() or w.name in names) and (areas.is_empty() or w.area in filters?) and w.name not in skips]
   if selected.is_empty() { fail "Selection matches no workload." }
   selected
 }
@@ -75,7 +78,7 @@ proc preflight(selected: List[Workload], comparator: Comparator) -> Result[Str, 
   let areas = [w.area for w in selected]
   var problems: List[Str] = []
   var warnings: List[Str] = []
-  if "onefile" in areas or "onefile-cli" in areas {
+  if Onefile in areas or Assembly in areas {
     for kind in ["capture", "loader"] {
       let bundle = fp"dist/extension-suite/inject/onefile/{kind}.js"
       let source = if kind == "capture" { p"onefile-core/src/inject/capture.ts" } else { p"extension-onefile/src/inject/loader.ts" }
@@ -88,19 +91,19 @@ proc preflight(selected: List[Workload], comparator: Comparator) -> Result[Str, 
       if !path.exists()? { problems += [f"{path} missing: fixture not pinned in this checkout"] }
     }
   }
-  if "x-archive" in areas and !p"x-archive-cli/test/fixtures/conversation-page.html".exists()? {
+  if Export in areas and !p"x-archive-cli/test/fixtures/conversation-page.html".exists()? {
     problems += ["x-archive-cli/test/fixtures/conversation-page.html missing: fixture not pinned in this checkout"]
   }
-  if "extension" in areas and !p"dist/extension-suite/manifest.json".exists()? {
+  if Extension in areas and !p"dist/extension-suite/manifest.json".exists()? {
     problems += ["dist/extension-suite/manifest.json missing: run pnpm run dist"]
   }
-  if "extension" in areas or "onefile" in areas {
+  if Extension in areas or Onefile in areas {
     let browser = run.capture --text node -e "import('playwright').then(m=>process.stdout.write(m.chromium.executablePath()))"
     if !browser.status.ok or browser.stdout == "" or !fp"{browser.stdout}".exists()? {
       problems += ["Chromium missing: install the Playwright browser before browser workloads"]
     }
   }
-  if "scenario" in [w.tier for w in selected] {
+  if Scenario in [w.tier for w in selected] {
     let dir = fp"{comparator.path}"
     if !dir.exists()? {
       problems += [f"{comparator.name}@{comparator.version} missing at {dir}: provision the pinned comparator"]
@@ -128,14 +131,14 @@ proc preflight(selected: List[Workload], comparator: Comparator) -> Result[Str, 
 
 proc browser(w: Workload, output: Path) -> Result[attribution.Outcome, Error] {
   let command = ["pnpm", "exec", "playwright", "test", "--config", "extension-onefile/playwright.perf.config.ts", "--workers=1"]
-  let plan = if w.tier == "scenario" { process.command_argv("pnpm", command) } else {
+  let plan = if w.tier == Scenario { process.command_argv("pnpm", command) } else {
     process.command_argv("pnpm", command + ["-g", f"perf {w.name}:"], env: {BENCH_ONEFILE_ONLY: "1"})
   }
   let started = time.now()
   let result = process.capture(plan)?
   (output / f"{w.name}.log").write_atomic(bytes.concat([result.stdout, result.stderr]))?
   var samples: List[Any] = []
-  let names = if w.tier == "scenario" { [page.name for page in registry() if page.fixture != null] } else { [w.name] }
+  let names = if w.tier == Scenario { [page.name for page in registry() if page.fixture != null] } else { [w.name] }
   for name in names {
     let source = fp".work/tmp/perf-results/{name}.json"
     if source.exists()? and fs.stat(source)?.mtime_ns / 1000000 >= started {
@@ -160,7 +163,7 @@ proc execute(selected: List[Workload], skips: List[Str], tier: Str, host: Str, p
   for w in selected {
     let started = time.now()
     let file = output / f"{w.name}.json"
-    let result = if w.area == "onefile" { browser(w, output)? } else {
+    let result = if w.area == Onefile { browser(w, output)? } else {
       attribution.run_workload(w.name, output, driver(w.name, file.display()))?
     }
     if result.status != 0 { failed = true }
@@ -172,7 +175,7 @@ proc execute(selected: List[Workload], skips: List[Str], tier: Str, host: Str, p
   let fraction = f"{1000 + now % 1000}"[1..]
   let generatedAt = time.format_ms(now, "%Y-%m-%dT%H:%M:%S", utc: true)? + f".{fraction}Z"
   let timingValidity = if host == "quiet" { "quiet host" } else { "busy host: ratios only" }
-  let comparator = if "scenario" in [w.tier for w in selected] { pin } else { null }
+  let comparator = if Scenario in [w.tier for w in selected] { pin } else { null }
   let exclusions = ["Full (manual only)"] + [f"skip {name}" for name in skips]
   let summary = {generatedAt, tier, host, timingValidity, comparator, workloads, exclusions}
   (output / "summary.json").write_atomic(json.encode(summary)? + "\n")?
@@ -217,16 +220,16 @@ proc start(argv: List[Str]) -> Result[Int, Error] {
   let selected = selection?
   if "--dry-run" in argv {
     for w in selected {
-      if w.area == "onefile" {
-        let prefix = if w.tier == "scenario" { "" } else { "BENCH_ONEFILE_ONLY=1 " }
-        let filter = if w.tier == "scenario" { "" } else { f" -g 'perf {w.name}:'" }
+      if w.area == Onefile {
+        let prefix = if w.tier == Scenario { "" } else { "BENCH_ONEFILE_ONLY=1 " }
+        let filter = if w.tier == Scenario { "" } else { f" -g 'perf {w.name}:'" }
         print f"{prefix}pnpm exec playwright test --config extension-onefile/playwright.perf.config.ts --workers=1{filter}"
       } else {
         print (driver(w.name, f".work/tmp/bench-<date>/{w.name}.json").join(" "))
       }
     }
     var excluded = ["Full (manual only)"]
-    if "scenario" not in [w.tier for w in selected] { excluded += [f"upstream comparison ({label})"] }
+    if Scenario not in [w.tier for w in selected] { excluded += [f"upstream comparison ({label})"] }
     excluded += [f"skip {name}" for name in skips]
     print f"Excluded: {excluded.join(", ")}"
     return 0
