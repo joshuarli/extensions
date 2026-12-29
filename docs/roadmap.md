@@ -151,26 +151,32 @@ native one passes the same recorded inputs.
 
 ### Resume here
 
-1. **Pin URL support on `port/native-public`.** This branch combines `port/native-hn`
-   with `port/native-youtube` and `port/native-apple-notes` and routes all three through `dl`. Use a published XSH descendant
+1. **Pin URL support on [`port/native-public`](https://github.com/joshuarli/extensions/tree/port/native-public).**
+   This branch combines `port/native-hn`, `port/native-youtube` and `port/native-apple-notes`
+   and routes all three through `dl`. The three commands passed local fixture tests
+   with a source build of XSH. The runtime pinned on main lacks `net.parse_url`.
+   Before merging the commands, use a published XSH descendant
    of `e1017cb0fb0a5de22b277884d3f37835256b8e20`. The release for that merge was
    superseded by [the next packaging run](https://github.com/laputa-systems/xsh/actions/runs/52428674466).
    With the integration branch up to date with main, run these commands from the root.
 
    ```sh
+   unset DL_XSH
    xsh/run scripts/pin-xsh.xsh dab860e792f35a7572ea62bf17bb08c4e81aa46e
    xsh/run scripts/boundary.xsh
    bootstrap/buildlib-tasks scripts/tasks.xsh run native
-   pnpm run check
+   bootstrap/buildlib-tasks scripts/tasks.xsh run test --maxWorkers=1
    ```
 
    If that release is superseded too, check ancestry in XSH with
    `git merge-base --is-ancestor e1017cb0f RELEASE_SHA`. The pin script checks all six
    assets before updating the two products and Buildlib's runtime rows. The Buildlib
-   module archive stays pinned. Remove any local `DL_XSH` override for release checks.
+   module archive stays pinned. Set `SHADOWDRIVER_CHROMIUM_BINARY` to include
+   Chromium in native tests. Run on macOS with `cwebp` for the Notes picture tests.
    Keep origin and credential policy in each caller. XSH's URL conformance gaps and
    local gate limits are recorded in [#1795](https://github.com/laputa-systems/xsh/pull/1795).
-2. **Continue the independent commands.** ChatGPT, X bookmarks, X discovery and Onefile can progress with the published HTML library. See the port requirements
+2. **Continue the independent commands.** ChatGPT, X bookmarks, X discovery and
+   Onefile can progress with the published HTML library. See the port requirements
    below. Keep using the pinned checker for replay tests.
 3. **Finish the remaining host scripts and browser work.** Review shared TypeScript
    cores module by module. The public command integration reduces the number of
@@ -199,8 +205,9 @@ output. `x-profile/` and `instagram/` are finished examples. Then the same chang
 - **Onefile** (`onefile-cli`, `onefile-core`, `extension-onefile/FORMAT.md`): implement
   `save` with the embedded capture script from `lib/generated`. The ZIP writer uses in-memory raw DEFLATE.
   Each reader must open the other's archives.
-- **Apple Notes** (`apple-notes-cli/reference/html.ts` and its tests): the first user of the HTML
-  library.
+- **Apple Notes** uses the HTML library for conversion. Compare against the TypeScript
+  converter in `apple-notes-cli/reference/` on the integration branch. Use the simulated
+  Notes and Tansu services in `apple-notes/tests/` for import and resume checks.
 - **Scripts:** keep command names, flags and output. `scripts/bench.test.ts` is the reference
   for benchmark selection and budgets. Use Shadowdriver to install the extension if it can
   load an unpacked one.
