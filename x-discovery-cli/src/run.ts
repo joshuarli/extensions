@@ -1,3 +1,4 @@
+import { decodeHomePage } from "./home.ts";
 import { CollectionStore } from "./store.ts";
 import { connectX, operationForFeed } from "../../x-client-core/src/client.ts";
 import { collectHomeTimeline } from "../../x-discovery-core/src/collector.ts";
@@ -65,6 +66,7 @@ export async function collectFeed(options: DiscoverOptions): Promise<CollectSumm
     });
     started = true;
     const result = await collectHomeTimeline({
+      parsePage: decodeHomePage,
       request: (variables, signal) => client.request(operationForFeed(client.feed), variables, signal),
       savePosts: async () => {},
       readCursor: async () => store.readCheckpoint(runId),

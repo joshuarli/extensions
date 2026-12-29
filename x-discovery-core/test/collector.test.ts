@@ -1,3 +1,4 @@
+import { decodeHomePage } from "../../x-discovery-cli/src/home.ts";
 import { describe, expect, it, vi } from "vitest";
 import { collectHomeTimeline, type HomeTimelineDeps } from "../src/collector.ts";
 import type { DiscoveredPost } from "../src/post.ts";
@@ -58,6 +59,16 @@ function deps(responses: unknown[], options: { maxPages?: number; cursor?: strin
 }
 
 describe("collectHomeTimeline", () => {
+  it("uses the native page decoder and retains the last good cursor on malformed data", async () => {
+    const collected = deps([page("next", "1"), { data: null }]);
+    const parsePage = vi.fn(decodeHomePage);
+    const result = await collectHomeTimeline({ ...collected, parsePage });
+    expect(parsePage).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ pages: 2, posts: 1, cursor: "next", reason: "unexpected_shape" });
+    expect(collected.writes).toEqual([["1"]]);
+    expect(collected.cursors).toEqual(["next"]);
+  });
+
   it("pages until the feed ends and clears the cursor", async () => {
     const collected = deps([page("cursor-2", "1"), page(null, "2")]);
     const result = await collectHomeTimeline(collected);

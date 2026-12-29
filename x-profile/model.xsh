@@ -32,9 +32,11 @@ pure first_text(value: Any, choices: List[List[Any]]) -> Str? {
   null
 }
 
-pure tombstone(tweet: Any) -> Bool { (text(tweet, ["__typename"]) ?? "") in ["TweetTombstone", "TweetUnavailable"] }
+## Recognize unavailable results before deciding whether a missing id is an error.
+export pure tombstone(tweet: Any) -> Bool { (text(tweet, ["__typename"]) ?? "") in ["TweetTombstone", "TweetUnavailable"] }
 
-pure unwrap(result: Any) -> Any {
+## Unwrap a single visibility or preview container.
+export pure unwrap(result: Any) -> Any {
   if (text(result, ["__typename"]) ?? "") in ["TweetWithVisibilityResults", "TweetPreviewDisplay"] {
     json.get(result, ["tweet"], null)
   } else { result }
@@ -122,7 +124,8 @@ pure author(user: Any) -> Any {
   }
 }
 
-pure reposted_result(tweet: Any) -> Any {
+## The unwrapped post may store its repost source under legacy or at the top level.
+export pure reposted_result(tweet: Any) -> Any {
   first(tweet, [["legacy","retweeted_status_result","result"], ["retweeted_status_result","result"]])
 }
 

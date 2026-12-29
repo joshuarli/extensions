@@ -5,7 +5,7 @@ use database
 type Link = {url: Str, display_url: Str}
 type Relationship = {kind: Str, source_tweet_id: Str?, source_handle: Str?}
 ## Fields used in the feed and profile views.
-export type Post = {tweet_id: Str, author_id: Str, author_handle: Str, author_name: Str?, created_at: Str, full_text: Str, lang: Str, urls: List[Link], favorite_count: Int, retweet_count: Int, relationship: Relationship?, entry_id: Str?, feed: Str?, observed_at: Str}
+export type Post = {tweet_id: Str, author_id: Str, author_handle: Str, author_name: Str?, created_at: Str, full_text: Str, lang: Str, urls: List[Link], favorite_count: Union[Int, Float], retweet_count: Union[Int, Float], relationship: Relationship?, entry_id: Str?, feed: Str?, observed_at: Str}
 ## Persisted topic classifications.
 export enum Verdict: Str { Relevant = "relevant", Unrelated = "unrelated", Insufficient = "insufficient_evidence" }
 ## Persisted topic evidence.

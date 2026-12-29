@@ -22,6 +22,13 @@ Both `dl x discover` and the standalone Node entry point run `bootstrap`, `deriv
 
 Every command takes `--project=NAME` (default `movies`). Each project has its own topic terms, resource hosts, output directory, and ledger, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (override with `--ledger`); `follow` marks that ledger after X confirms a follow. Real ledgers stay in local state and are never committed; `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the record shape.
 
+The CLI decodes home timelines in `x-discovery/home.xsh` with the profile
+archiver’s tweet normalizer. Unrecognized post-bearing entries stop collection
+before the cursor advances. If the pinned XSH JSON decoder cannot represent a
+document (for example a 17 MiB string or an integer outside the signed 64-bit
+range), the host uses the SDK parser for that page. Remove this fallback once
+the native decoder accepts those inputs. Other native failures propagate.
+
 The CLI uses `x-discovery/collection.xsh` for run metadata, leases, page and
 failure transactions, and checkpoint reads. Each operation opens and closes its
 own connection. The TypeScript SDK uses `x-discovery/initialize.xsh` to prepare
