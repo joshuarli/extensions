@@ -1,3 +1,4 @@
+import { runXshMediaBatch } from "../../lib/xsh-tool.ts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -102,60 +103,27 @@ export async function downloadPostsMedia(
 
 async function coordinate(tempDir: string, jobs: readonly MediaJob[], options: MediaDownloadOptions): Promise<MediaExportResult> {
   const { signal } = options;
-  const child = spawn(join(checkout, "xsh/run"), [
-    join(checkout, "x-profile/publish.xsh"), tempDir, options.resume ? "resume" : "all",
-  ], { stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
-  const closed = new Promise<number | null | Error>(resolve => {
-    child.once("error", resolve);
-    child.once("close", resolve);
-  });
-  let problem = "";
-  child.stderr.setEncoding("utf8").on("data", (line: string) => { problem += line; });
-  child.stdin.once("error", () => child.kill());
-  const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const results = replies[Symbol.asyncIterator]();
-  async function read(): Promise<unknown> {
-    const reply = await results.next();
-    if (reply.done) {
-      const status = await closed;
-      if (status instanceof Error) throw status;
-      throw new Error(problem.trim() || "Media publisher ended without a result.");
-    }
-    return JSON.parse(reply.value);
+  const { plan, summary: raw } = await runXshMediaBatch(
+    "x-profile/publish.xsh", [tempDir, options.resume ? "resume" : "all"], jobs.map(job => job.filename), decodePlan,
+    (plan, send) => {
+      options.onPlan?.(plan.total);
+      async function publish(slot: number, result: string): Promise<number | null> {
+        const receipt = decodeReceipt(await send(result));
+        if (receipt.slot !== slot) throw new Error("Unexpected media publication result.");
+        options.onProgress?.(receipt.progress);
+        return receipt.next;
+      }
+      return plan.slots.map((first, slot) => transferWorker(tempDir, slot, options, jobs, first, publish));
+    },
+  );
+  const summary = decodeSummary(raw);
+  const finished = summary.downloaded + summary.failed.length + summary.skipped.length;
+  if (summary.total !== plan.total || summary.downloaded !== summary.downloadedDetails.length
+      || finished > plan.total || (!signal.aborted && finished !== plan.total)) {
+    throw new Error("Inconsistent media publication counts.");
   }
-  async function publish(slot: number, result: string): Promise<number | null> {
-    // Replies are ordered by submission. The worker cannot reuse its stage until acknowledged.
-    child.stdin.write(result + "\n");
-    const receipt = decodeReceipt(await read());
-    if (receipt.slot !== slot) throw new Error("Unexpected media publication result.");
-    options.onProgress?.(receipt.progress);
-    return receipt.next;
-  }
-  try {
-    child.stdin.write(JSON.stringify(jobs.map(job => job.filename)) + "\n");
-    const plan = decodePlan(await read());
-    options.onPlan?.(plan.total);
-    const workers = plan.slots.map((first, slot) => transferWorker(tempDir, slot, options, jobs, first, publish));
-    const settled = await Promise.allSettled(workers);
-    const failure = settled.find(result => result.status === "rejected");
-    if (failure?.status === "rejected") throw failure.reason;
-    child.stdin.end();
-    const summary = decodeSummary(await read());
-    const status = await closed;
-    if (status instanceof Error) throw status;
-    if (status !== 0) throw new Error(problem.trim() || "Media publisher failed.");
-    const finished = summary.downloaded + summary.failed.length + summary.skipped.length;
-    if (summary.total !== plan.total || summary.downloaded !== summary.downloadedDetails.length
-        || finished > plan.total || (!signal.aborted && finished !== plan.total)) {
-      throw new Error("Inconsistent media publication counts.");
-    }
-    return {
-      ...summary, stopped: signal.aborted, skipped: [...summary.skipped], downloadedDetails: [...summary.downloadedDetails],
-      failed: summary.failed.map(({ filename, error, publication }) => ({ filename, error: publication ? error.slice(0, 160) : error })),
-    };
-  } finally {
-    replies.close();
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
-  }
+  return {
+    ...summary, stopped: signal.aborted, skipped: [...summary.skipped], downloadedDetails: [...summary.downloadedDetails],
+    failed: summary.failed.map(({ filename, error, publication }) => ({ filename, error: publication ? error.slice(0, 160) : error })),
+  };
 }

@@ -1,7 +1,8 @@
+import { runXshMediaBatch, type SendMediaResult } from "../../lib/xsh-tool.ts";
+import { Schema } from "effect";
 import { join } from "node:path";
 import {
   type ChatgptArchive,
-  type MediaFailure,
   type MediaJob,
   type MediaManifest,
 } from "../../chatgpt-archive-core/src/index.ts";
@@ -9,12 +10,6 @@ import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "./storage.ts";
 
 export const MEDIA_DIRECTORY = "media";
-const MAX_CONCURRENCY = 4;
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export interface MediaDownloadDeps {
   readonly fs: ArchiveFs;
   readonly archive: ChatgptArchive;
@@ -26,57 +21,63 @@ export interface MediaDownloadDeps {
 }
 
 export async function downloadMediaJobs(deps: MediaDownloadDeps): Promise<MediaManifest> {
-  const { fs, archive, reporter, jobs, maxMediaBytes, signal } = deps;
+  const { fs, reporter, jobs } = deps;
   const mediaDir = join(deps.outputDir, MEDIA_DIRECTORY);
   fs.mkdir(mediaDir);
   reporter.update({ phase: "media", done: 0, total: jobs.length });
 
-  let cursor = 0;
-  let done = 0;
-  let downloaded = 0;
-  let skipped = 0;
-  let failed = 0;
-  const errors: MediaFailure[] = [];
-  const oversized: string[] = [];
+  return fs.runMediaBatch(mediaDir, deps);
+}
 
-  const worker = async (): Promise<void> => {
-    for (;;) {
-      if (signal?.aborted) return;
-      const index = cursor++;
-      if (index >= jobs.length) return;
-      const job = jobs[index]!;
-      const target = join(mediaDir, job.filename);
-      if (fs.exists(target)) {
-        skipped++;
-      } else {
-        try {
-          const bytes = await archive.getMediaBytes(job.path);
-          if (signal?.aborted) return;
-          const outcome = fs.saveAttachment(mediaDir, job.filename, bytes, maxMediaBytes);
-          if (outcome === "saved") downloaded++;
-          else {
-            if (outcome === "oversized") oversized.push(job.id);
-            skipped++;
-          }
-        } catch (error) {
-          if (signal?.aborted) return;
-          if (fs.exists(target)) {
-            skipped++;
-          } else {
-            failed++;
-            errors.push({ id: job.id, error: describeError(error) });
-          }
-        }
+const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const assignment = Schema.Struct({ index: count, exists: Schema.Boolean });
+const decodeStart = Schema.decodeUnknownSync(Schema.Array(assignment));
+const decodeReceipt = Schema.decodeUnknownSync(Schema.Struct({
+  index: count, done: count, next: Schema.NullOr(assignment),
+}));
+const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
+  downloaded: count, skipped: count, failed: count,
+  errors: Schema.Array(Schema.Struct({ id: Schema.String, error: Schema.String, preview: Schema.Boolean })),
+  oversized: Schema.Array(Schema.String),
+}));
+
+export async function runMediaBatch(mediaDir: string, deps: MediaDownloadDeps): Promise<MediaManifest> {
+  const { jobs, signal, maxMediaBytes, archive, reporter } = deps;
+  async function worker(first: typeof assignment.Type, send: SendMediaResult) {
+    let task: typeof assignment.Type | null = first;
+    while (task && !signal?.aborted) {
+      const { index } = task;
+      const job = jobs[index];
+      if (!job) throw new Error("Invalid attachment assignment.");
+      let data: Uint8Array | null = null;
+      let error: string | null = null;
+      if (!task.exists) {
+        try { data = await archive.getMediaBytes(job.path); }
+        catch (failure) { error = failure instanceof Error ? failure.message : String(failure); }
+        if (signal?.aborted) return;
       }
-      done++;
-      reporter.update({ phase: "media", done, total: jobs.length, note: job.filename });
+      const header = JSON.stringify({ index, length: data?.length ?? null, error });
+      const body = data && maxMediaBytes > 0 && data.length > maxMediaBytes ? data.subarray(0, 2048) : data;
+      const receipt = decodeReceipt(await send(header, body ?? undefined));
+      if (receipt.index !== index) throw new Error("Unexpected attachment receipt.");
+      reporter.update({ phase: "media", done: receipt.done, total: jobs.length, note: job.filename });
+      task = receipt.next;
     }
+  }
+  const { summary: raw } = await runXshMediaBatch(
+    "chatgpt/batch-media.xsh", [mediaDir, String(maxMediaBytes)], jobs.map(({ id, filename }) => ({ id, filename })),
+    decodeStart, (plan, send) => plan.map(task => worker(task, send)),
+  );
+  const summary = decodeSummary(raw);
+  const done = summary.downloaded + summary.failed + summary.skipped;
+  if (summary.failed !== summary.errors.length || done > jobs.length || (!signal?.aborted && done !== jobs.length)) {
+    throw new Error("Inconsistent attachment counts.");
+  }
+  return {
+    ...summary,
+    errors: summary.errors.map(({ id, error, preview }) => ({
+      id, error: preview ? "media response is an error: " + error.slice(0, 200) : error,
+    })),
+    oversized: [...summary.oversized],
   };
-
-  const workers = Array.from({ length: Math.min(MAX_CONCURRENCY, jobs.length) }, () => worker());
-  await Promise.all(workers);
-  const byId = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
-  errors.sort((left, right) => byId(left.id, right.id));
-  oversized.sort(byId);
-  return { downloaded, failed, skipped, errors, oversized };
 }

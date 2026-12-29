@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -211,6 +212,73 @@ describe("native attachment publication", () => {
     expect(readFileSync(target).equals(bytes)).toBe(true);
     expect(readFileSync(target + ".part", "utf8")).toBe("foreign stage");
     expect(readdirSync(dir).sort()).toEqual([IMAGE_FILE, IMAGE_FILE + ".part"]);
+  });
+
+  it("keeps four slots busy while preserving error order and response bytes", async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "media-batch-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const ids = ["z", "😀", "a", "b", "\ue000", "c", "d", "e"];
+    const jobs = ids.map(id => ({ id, filename: sanitizeMediaFilename(id), path: id }));
+    const gate = Promise.withResolvers<void>();
+    const large = Buffer.alloc(17 * 1024 * 1024, 0xab);
+    let active = 0, peak = 0;
+    const reporter = createReporter();
+    const result = await downloadMediaJobs({
+      fs: createNodeArchiveFs(), outputDir: root, maxMediaBytes: 0, jobs, reporter,
+      archive: createFakeArchive({ mediaHandler: async id => {
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          await Promise.resolve();
+          if (id === "z") await gate.promise;
+          if (id === "e") gate.resolve();
+          if (id === "😀" || id === "\ue000" || id === "z") throw new Error("missing " + id);
+          return id === "c" ? large : Buffer.from(id + "\n\0");
+        } finally { active--; }
+      } }),
+    });
+    expect(peak).toBe(4);
+    expect(result.errors.map(error => error.id)).toEqual(["z", "😀", "\ue000"]);
+    expect(result.downloaded).toBe(5);
+    expect(reporter.reports.map(report => report.done)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      const saved = readFileSync(join(root, MEDIA_DIRECTORY, sanitizeMediaFilename(id)));
+      expect(saved.equals(id === "c" ? large : Buffer.from(id + "\n\0"))).toBe(true);
+    }
+  });
+
+  it("leaves cancelled bodies unpublished and can resume them", async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "media-stop-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const controller = new AbortController();
+    const deps = {
+      outputDir: root, reporter: createReporter(), fs: createNodeArchiveFs(),
+      maxMediaBytes: 0, jobs: extractMediaJobs(imageRecord),
+    };
+    const stopped = await downloadMediaJobs({
+      ...deps, signal: controller.signal,
+      archive: createFakeArchive({ mediaHandler: async () => {
+        controller.abort();
+        return Buffer.from("cancelled");
+      } }),
+    });
+    expect(stopped).toEqual({ downloaded: 0, skipped: 0, failed: 0, errors: [], oversized: [] });
+    expect(readdirSync(join(root, MEDIA_DIRECTORY))).toEqual([]);
+    expect((await downloadMediaJobs({ ...deps, archive: archive() })).downloaded).toBe(1);
+  });
+
+  it("rejects truncated body frames without publishing partial bytes", ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "media-short-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const checkout = join(import.meta.dirname, "../..");
+    const plan = JSON.stringify([{ id: "img", filename: IMAGE_FILE }]);
+    const header = JSON.stringify({ index: 0, length: 10, error: null });
+    const result = spawnSync(join(checkout, "xsh/run"), [join(checkout, "chatgpt/batch-media.xsh"), root, "0"], {
+      encoding: "utf8", input: plan + "\n" + header + "\nshort",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Incomplete attachment body");
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("matches a full run and resume on disk against the in-memory archive", async ({ onTestFinished }) => {
