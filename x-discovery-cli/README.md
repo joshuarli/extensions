@@ -22,10 +22,16 @@ Both `dl x discover` and the standalone Node entry point run `bootstrap`, `deriv
 
 Every command takes `--project=NAME` (default `movies`). Each project has its own topic terms, resource hosts, output directory, and ledger, so a second discovery category can be added as another JSON file under `x-discovery-core/projects`. `track` appends notable finds to the local ledger at `$DL_ROOT/x/discovery/<project>/finds.jsonl` (override with `--ledger`); `follow` marks that ledger after X confirms a follow. Real ledgers stay in local state and are never committed; `docs/x-discover/movies/finds.synthetic.jsonl` is a synthetic fixture showing the record shape.
 
-The collection store runs `x-discovery/initialize.xsh` before opening a file
-database in Node. XSH upgrades legacy observations to page zero and compresses
+The CLI uses `x-discovery/collection.xsh` for run metadata, leases, page and
+failure transactions, and checkpoint reads. Each operation opens and closes its
+own connection. The TypeScript SDK uses `x-discovery/initialize.xsh` to prepare
+the same file format. XSH upgrades legacy observations to page zero and compresses
 raw text pages in one transaction. Existing compressed pages retain their exact
 bytes. If either upgrade fails, both legacy tables remain available for retry.
+The CLI passes the serialized raw response separately from the parsed posts.
+XSH checks its byte length before compressing it and checks lease ownership
+inside the transaction that advances the cursor.
+
 Offline commands share the run, post and derivation tables and leave legacy
 collection data untouched.
 

@@ -1,9 +1,10 @@
-import { join } from "node:path";
+import { CollectionStore } from "./store.ts";
 import { connectX } from "../../x-client-core/src/client.ts";
 import { PROFILE_OPERATIONS, type Operation } from "../../x-archive-core/src/capture.ts";
 import { extractLookupUserId, delay } from "../../x-archive-core/src/collector.ts";
 import { parseProfileTimeline, type Bookmark } from "../../x-archive-core/src/parser.ts";
-import { DiscoveryStore, newRun, type DiscoveredPost } from "../../x-discovery-core/src/index.ts";
+import { newRun } from "../../x-discovery-core/src/observation.ts";
+import type { DiscoveredPost } from "../../x-discovery-core/src/post.ts";
 
 export interface EnrichOptions {
   outDir: string;
@@ -66,76 +67,72 @@ export async function enrichCandidates(options: EnrichOptions): Promise<{
   if (!profileOperation) {
     throw new Error("No captured profile timeline operation can serve enrichment. Open a profile on X and retry.");
   }
-  const store = new DiscoveryStore(join(options.outDir, "discovery.db"));
+  const store = new CollectionStore(options.outDir);
   const failures: string[] = [];
   let posts = 0;
-  try {
-    for (const handle of options.handles) {
-      if (options.signal.aborted) break;
-      options.onStatus?.("Sampling @" + handle + "…");
+  for (const handle of options.handles) {
+    if (options.signal.aborted) break;
+    options.onStatus?.("Sampling @" + handle + "…");
+    try {
+      const lookup = await client.request("UserByScreenName", { screen_name: handle.replace(/^@/u, "") }, options.signal);
+      const authorId = extractLookupUserId(lookup);
+      if (!authorId) throw new Error("profile id not found");
+      const run = newRun(client.accountId, "profile", options.maxPages);
+      store.beginRun(run);
+      let cursor: string | null = null;
+      let page = 0;
+      let runReason = "budget_reached";
       try {
-        const lookup = await client.request("UserByScreenName", { screen_name: handle.replace(/^@/u, "") }, options.signal);
-        const authorId = extractLookupUserId(lookup);
-        if (!authorId) throw new Error("profile id not found");
-        const run = newRun(client.accountId, "profile", options.maxPages);
-        store.beginRun(run);
-        let cursor: string | null = null;
-        let page = 0;
-        let runReason = "budget_reached";
-        try {
-        while (page < options.maxPages) {
-          if (options.signal.aborted) break;
-          const data = await client.request(profileOperation, {
-            userId: authorId,
-            count: 20,
-            includePromotedContent: false,
-            ...(cursor === null ? {} : { cursor }),
-          }, options.signal);
-          const observedAt = new Date().toISOString();
-          const parsed = parseProfileTimeline(data, observedAt, authorId);
-          if (!parsed.valid) throw new Error(parsed.detail ?? "X returned an unreadable profile timeline");
-          const sampled = parsed.posts.map((bookmark) => toPost(bookmark, authorId, handle, observedAt));
-          store.commitPage({
-            runId: run.runId,
-            accountId: client.accountId,
-            feed: "profile",
-            page: ++page,
-            data,
-            posts: sampled,
-            cursor: parsed.nextCursor ?? null,
-            accounting: {
-              total: parsed.posts.length,
-              posts: sampled.length,
-              cursors: parsed.nextCursor ? 1 : 0,
-              nonPost: 0,
-              unavailable: 0,
-              unsupported: 0,
-              postBearingUnsupported: 0,
-              modulePosts: 0,
-            },
-          });
-          posts += sampled.length;
-          if (parsed.nextCursor === null || parsed.nextCursor === cursor) break;
-          cursor = parsed.nextCursor;
-          await delay(1500, options.signal);
-        }
-        } catch (error) {
-          runReason = "failed";
-          throw error;
-        } finally {
-          try {
-            store.finishRun(run.runId, options.signal.aborted ? "stopped" : runReason);
-          } catch (error) {
-            options.onStatus?.("Could not finish the profile run record: "
-              + (error instanceof Error ? error.message : String(error)));
-          }
-        }
-      } catch (error) {
-        failures.push(handle + ": " + (error instanceof Error ? error.message : String(error)));
+      while (page < options.maxPages) {
+        if (options.signal.aborted) break;
+        const data = await client.request(profileOperation, {
+          userId: authorId,
+          count: 20,
+          includePromotedContent: false,
+          ...(cursor === null ? {} : { cursor }),
+        }, options.signal);
+        const observedAt = new Date().toISOString();
+        const parsed = parseProfileTimeline(data, observedAt, authorId);
+        if (!parsed.valid) throw new Error(parsed.detail ?? "X returned an unreadable profile timeline");
+        const sampled = parsed.posts.map((bookmark) => toPost(bookmark, authorId, handle, observedAt));
+        store.commitPage({
+          runId: run.runId,
+          accountId: client.accountId,
+          feed: "profile",
+          page: ++page,
+          data,
+          posts: sampled,
+          cursor: parsed.nextCursor ?? null,
+          accounting: {
+            total: parsed.posts.length,
+            posts: sampled.length,
+            cursors: parsed.nextCursor ? 1 : 0,
+            nonPost: 0,
+            unavailable: 0,
+            unsupported: 0,
+            postBearingUnsupported: 0,
+            modulePosts: 0,
+          },
+        });
+        posts += sampled.length;
+        if (parsed.nextCursor === null || parsed.nextCursor === cursor) break;
+        cursor = parsed.nextCursor;
+        await delay(1500, options.signal);
       }
+      } catch (error) {
+        runReason = "failed";
+        throw error;
+      } finally {
+        try {
+          store.finishRun(run.runId, options.signal.aborted ? "stopped" : runReason);
+        } catch (error) {
+          options.onStatus?.("Could not finish the profile run record: "
+            + (error instanceof Error ? error.message : String(error)));
+        }
+      }
+    } catch (error) {
+      failures.push(handle + ": " + (error instanceof Error ? error.message : String(error)));
     }
-    return { handles: options.handles.length - failures.length, posts, failures };
-  } finally {
-    store.close();
   }
+  return { handles: options.handles.length - failures.length, posts, failures };
 }
