@@ -30,13 +30,15 @@ export proc targets(endpoint: Str) -> Result[List[Target], Error] {
 }
 
 proc read_exact(socket: TcpConnection, size: Int) -> Result[Bytes, Error] {
-  var out = b""
-  while out.len() < size {
-    let chunk = socket.recv(size - out.len(), timeout: 15s)?
+  var chunks: List[Bytes] = []
+  var remaining = size
+  while remaining > 0 {
+    let chunk = socket.recv(remaining, timeout: 15s)?
     guard chunk != b"" else { fail "CDP socket closed before the frame finished" }
-    out = bytes.concat([out, chunk])
+    chunks += [chunk]
+    remaining -= chunk.len()
   }
-  Ok(out)
+  Ok(bytes.concat(chunks))
 }
 
 proc frame(socket: TcpConnection, opcode: Int, payload: Bytes) -> Result[Unit, Error] {
@@ -60,13 +62,15 @@ proc frame(socket: TcpConnection, opcode: Int, payload: Bytes) -> Result[Unit, E
 }
 
 proc read_frame(socket: TcpConnection) -> Result[Bytes, Error] {
-  var data = b""
+  var data: List[Bytes] = []
   while true {
     let head = read_exact(socket, 2)?
     let first = head.byte_at(0) ?? 0
     let second = head.byte_at(1) ?? 0
     let opcode = low7(first)
-    let masked = high_bit(second)
+    guard !high_bit(second) and first.word_and(112) == 0 else { fail "Invalid CDP frame flags" }
+    guard opcode in [0, 1, 8, 9, 10] else { fail "Unexpected CDP frame type" }
+    if opcode in [0, 1] and (opcode == 1) != data.is_empty() { fail "Invalid CDP frame sequence" }
     var size = low7(second)
     if size == 126 {
       let ext = read_exact(socket, 2)?
@@ -76,15 +80,12 @@ proc read_frame(socket: TcpConnection) -> Result[Bytes, Error] {
       size = 0
       for i in range(8) { size = size * 256 + (ext.byte_at(i) ?? 0) }
     }
-    let key = if masked { read_exact(socket, 4)? } else { b"" }
-    let raw = read_exact(socket, size)?
-    let payload = if masked {
-      bytes.from_ints([(raw.byte_at(i) ?? 0).word_xor(key.byte_at(i % 4) ?? 0) for i in range(size)])?
-    } else { raw }
+    if opcode >= 8 and (!high_bit(first) or size > 125) { fail "Invalid CDP control frame" }
+    let payload = read_exact(socket, size)?
     if opcode == 8 { fail "CDP socket closed by the browser" }
     if opcode == 9 { frame(socket, 10, payload)? }
-    if opcode == 1 or opcode == 0 { data = bytes.concat([data, payload]) }
-    if high_bit(first) and opcode in [0, 1] { return Ok(data) }
+    if opcode == 1 or opcode == 0 { data += [payload] }
+    if high_bit(first) and opcode in [0, 1] { return Ok(bytes.concat(data)) }
   }
 }
 
@@ -95,6 +96,8 @@ export proc dial(ws_url: Str) -> Result[Session, Error] {
   guard let port = address.port else { fail "CDP debugger URL has no port" }
   guard let host_name = address.host else { fail "CDP debugger URL has no host" }
   let socket = net.connect(host_name, port, timeout: 5s)?
+  var opened = false
+  defer { if !opened { let _ = socket.close() } }
   let key = random.bytes(16)?.base64()
   let host = if port == 80 { host_name } else { f"{host_name}:{port}" }
   let request = "GET " + address.path + " HTTP/1.1\r\nHost: " + host
@@ -111,9 +114,9 @@ export proc dial(ws_url: Str) -> Result[Session, Error] {
   guard text.starts_with("HTTP/1.1 101") else { fail "CDP WebSocket upgrade was refused" }
   let expected = (hash.sha1(bytes.from_text(key + WS_GUID))).base64()
   guard ("Sec-WebSocket-Accept: " + expected) in text or ("sec-websocket-accept: " + expected) in text else {
-    let _ = socket.close()
     fail "CDP WebSocket upgrade returned an invalid accept key"
   }
+  opened = true
   Session(socket:)
 }
 
@@ -125,7 +128,7 @@ export proc call(session: Session, method: Str, params: Map[Any] = {}, limit_ms:
   let deadline = time.now() + limit_ms * 1000000
   while true {
     guard time.now() < deadline else { fail f"CDP command {method} timed out" }
-    let reply = json.decode(read_frame(session.socket).utf8()?) ?? null
+    let reply = json.decode(read_frame(session.socket)?.utf8()?)?
     if json.get(reply, ["id"], null) == id {
       let failure = json.get(reply, ["error"], null)
       if failure != null {

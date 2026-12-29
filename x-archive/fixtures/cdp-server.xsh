@@ -31,16 +31,15 @@ proc respond(socket: TcpConnection, status: Str, body: Str, upgrade: Str? = null
 
 proc send_frame(socket: TcpConnection, payload: Bytes) -> Result[Unit, Error] {
   let size = payload.len()
-  let header = if size < 126 {
-    bytes.from_ints([129, size])?
+  guard size > 0 and size < 65536 else { fail "Invalid fixture reply size" }
+  let rest = size - 1
+  let header = if rest < 126 {
+    bytes.from_ints([128, rest])?
   } else {
-    bytes.concat([bytes.from_ints([129, 126, size / 256, size % 256])?, payload])
+    bytes.from_ints([128, 126, rest / 256, rest % 256])?
   }
-  if size < 126 {
-    let _ = socket.send(bytes.concat([header, payload]), timeout: 5s)?
-  } else {
-    let _ = socket.send(header, timeout: 5s)?
-  }
+  let start = bytes.from_ints([1, 1, payload.byte_at(0) ?? 0, 137, 0])?
+  let _ = socket.send(bytes.concat([start, header, payload.slice(1)]), timeout: 5s)?
   Ok(())
 }
 
