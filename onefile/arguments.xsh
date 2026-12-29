@@ -1,11 +1,11 @@
-##! Parsing of Onefile command options.
+##! Option parsing shared by Onefile, ChatGPT and X discovery.
 
 error Usage = Invalid
 
 type Parsed = {values: Map[Str], flags: List[Str], positional: List[Str]}
 
-## Parse the options accepted by a Onefile subcommand.
-export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: List[Str]) -> Result[Parsed, Error] {
+## Parse the options accepted by a subcommand.
+export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: List[Str], max_positionals: Int = 1) -> Result[Parsed, Error] {
   var values: Map[Str] = {}
   var flags: List[Str] = []
   var positional: List[Str] = []
@@ -39,7 +39,7 @@ export pure parse(argv: List[Str], values_allowed: List[Str], flags_allowed: Lis
         return Err(Usage.Invalid(f"Unknown option: {arg}"))
       }
     } else {
-      if positional.len() >= 1 { return Err(Usage.Invalid(f"Unexpected argument: {arg}")) }
+      if positional.len() >= max_positionals { return Err(Usage.Invalid(f"Unexpected argument: {arg}")) }
       positional += [arg]
     }
   }

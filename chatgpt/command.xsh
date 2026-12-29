@@ -1,0 +1,123 @@
+##! Validate ChatGPT download flags before starting the host.
+
+use arguments
+
+type Option = {name: Str, value: Str, description: Str}
+const DEFAULT_FIELD = "updated"
+const DEFAULT_SIZE = "16MB"
+
+pure options() -> List[Option] {
+  [
+    Option(name: "since", value: "ISO", description: "only archive chats at or after this ISO-8601 timestamp"),
+    Option(name: "until", value: "ISO", description: "only archive chats at or before this ISO-8601 timestamp"),
+    Option(name: "time-field", value: "FIELD", description: f"created or updated (default: {DEFAULT_FIELD})"),
+    Option(name: "out", value: "DIR", description: "downloads root (default: $DL_ROOT/chatgpt,\n                         or CHATGPT_ARCHIVE_DOWNLOADS)"),
+    Option(name: "include-archived", value: "", description: "include the Archived section as well as active chats"),
+    Option(name: "no-media", value: "", description: "do not download media referenced by conversations"),
+    Option(name: "max-media-size", value: "SIZE", description: f"largest media file to save (default {DEFAULT_SIZE}; 0 disables).\n                         SIZE is bytes or B/KB/MB/GB, e.g. 16MB or 500KB.\n                         Oversized media stays in the records but is not written."),
+    Option(name: "limit", value: "N", description: "write at most N new records in this run"),
+    Option(name: "backend", value: "NAME", description: "helium (default) or bctl"),
+    Option(name: "session", value: "NAME", description: "bctl session to launch or attach to (default: chatgpt-archive,\n                         or CHATGPT_ARCHIVE_SESSION)"),
+    Option(name: "cdp-url", value: "URL", description: "attach to an existing CDP endpoint instead of launching\n                         Helium (http://127.0.0.1:9222) or a bctl session"),
+  ]
+}
+
+## The public launcher includes an example. The direct CLI omits it.
+export pure usage(with_example: Bool) -> Result[Str, Error] {
+  let example = if with_example { "\nExample:\n  dl chatgpt download --limit 10 --no-media\n" } else { "" }
+  var rows: List[Str] = []
+  for option in options() {
+    let label = "--" + option.name + (if option.value == "" { "" } else { " " + option.value })
+    rows += ["  " + label + " ".repeat(23 - label.count_chars())? + option.description]
+  }
+  f"""dl chatgpt — download ChatGPT conversations to your machine
+
+Usage:
+  dl chatgpt download [options]
+  dl chatgpt dedup [--out DIR]
+{example}
+Dedup rebuilds the derived indexes from saved records offline; it does not
+modify records.jsonl or connect to the browser.
+
+Options:
+{rows.join("\n")}
+  --help, -h             show this help
+  --version, -v          print the version
+
+Browser and sign-in:
+  The default backend attaches to Helium's debugging port on 127.0.0.1:9222.
+  Start Helium with remote debugging enabled and sign in to chatgpt.com once
+  in that browser. The run reuses an open https://chatgpt.com/* tab, or opens
+  one if needed. Use --cdp-url to attach to another endpoint, or
+  --backend bctl to use a dedicated session. ChatGPT traffic goes through
+  that page; no cookies or access tokens are written to disk.
+
+Timeframe:
+  --since and --until are inclusive ISO-8601 timestamps compared against the
+  field selected by --time-field (default: updated). A chat created before
+  --since is still archived when its update time falls inside the range.
+  The filter is applied to conversation metadata before full conversations
+  are fetched.
+
+Resume:
+  Each account archives to DIR/chatgpt-<account-id>/: records.jsonl,
+  media/, state.json and manifest.json. The records file is append-only: a
+  rerun skips saved ids, appends missing ones and appends a new line for any
+  chat updated since it was saved. state.json checkpoints the conversation
+  lists, so a completed archive stops listing at the first page already
+  covered by saved records. Use --limit for a timeboxed run and rerun to
+  continue on any later day. manifest.json is rewritten at the end of every
+  run from what was saved, including a stopped run.
+
+  Press Ctrl-C once to stop after the current record or media file; saved
+  data is kept and re-running resumes. Press it again to force exit. The
+  interrupted run exits 130.
+
+Media:
+  Referenced images, files and other media are downloaded into the account's
+  media/ folder and counted in manifest.json. Files already on disk are
+  skipped; oversized files stay referenced in records.jsonl and are listed
+  under media.oversized so a later run with a larger limit can fetch them.
+  Downloads are best-effort: a missing library file, an expired link or a
+  non-2xx body is reported as a failure without failing the archive. Use
+  --no-media to skip media entirely. No cookies, tokens or headers are
+  written to disk.
+"""
+}
+
+pure media_size(text: Str) -> Result[Int, Error] {
+  let parts = rx"^([0-9]+)(b|k|kb|m|mb|g|gb)?$".captures(text.lower())
+  if parts.is_empty() {
+    fail f"--max-media-size must be a non-negative integer with an optional B/KB/MB/GB suffix, got \"{text}\"."
+  }
+  let units: Map[Int] = {"": 1, b: 1, k: 1024, kb: 1024, m: 1048576, mb: 1048576, g: 1073741824, gb: 1073741824}
+  let factor = units[parts[2]]
+  let amount = parts[1].parse_int() ?? -1
+  if amount < 0 or amount > 9007199254740991 / factor { fail f"--max-media-size is too large, got \"{text}\"." }
+  amount * factor
+}
+
+## Encode the download flags for the host that converts timestamps and limits.
+export pure download(words: List[Str]) -> Result[Str, Error] {
+  let values = [option.name for option in options() if option.value != ""]
+  let flags = [option.name for option in options() if option.value == ""]
+  let parsed = arguments.parse(words, values, flags, max_positionals: 0)?
+  let v = parsed.values
+  let field = v.get("time-field") ?? DEFAULT_FIELD
+  if field not in ["created", "updated"] {
+    return json.encode({kind: "usage", message: f"--time-field must be \"created\" or \"updated\", got \"{field}\"."})?
+  }
+  # The host reports an invalid timestamp before an invalid media size.
+  let size = media_size(v.get("max-media-size") ?? DEFAULT_SIZE)
+  let since = v.get("since") ?? null
+  let end = v.get("until") ?? null
+  if let Err(e) = size {
+    return json.encode({kind: "size-error", since, until: end, message: e.message})?
+  }
+  json.encode({
+    kind: "download", since, until: end, timeField: field,
+    out: v.get("out") ?? null, limit: v.get("limit") ?? null, maxMediaBytes: size?,
+    includeArchived: "include-archived" in parsed.flags, noMedia: "no-media" in parsed.flags,
+    backend: v.get("backend") ?? null, session: v.get("session") ?? null, cdpUrl: v.get("cdp-url") ?? null,
+  })?
+}
