@@ -97,14 +97,14 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
 
   const chats = [...active.chats, ...archived.chats];
-  const { todo, skipped, separator } = fs.select(recordsPath, chats, {
+  const { todo, skipped } = fs.select(recordsPath, chats, {
     field: options.timeField, since: options.sinceMs, until: options.untilMs,
   }, options.limit);
 
   let written = 0;
   let refreshed = 0;
   reporter.update({ phase: "records", done: 0, total: todo.length });
-  try {
+  async function* records() {
     for (let index = 0; index < todo.length; index++) {
       if (signal?.aborted) {
         stopped = true;
@@ -113,17 +113,22 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
       const pick = todo[index]!;
       const chat = chats[pick.index]!;
       reporter.update({ phase: "records", done: index, total: todo.length, note: chat.title });
-      const record = await archive.record(chat.id);
-      const archivedRecord = await archive.toArchivedRecord(chat, record);
-      const line = archive.encodeRecordLine(archivedRecord);
-      fs.appendText(recordsPath, (separator && written === 0 ? "\n" : "") + line + "\n");
+      let line: string;
+      try {
+        const record = await archive.record(chat.id);
+        const archivedRecord = await archive.toArchivedRecord(chat, record);
+        line = archive.encodeRecordLine(archivedRecord);
+      } catch (error) {
+        if (!signal?.aborted) throw error;
+        stopped = true;
+        break;
+      }
+      yield line;
       if (pick.refresh) refreshed++;
       written++;
     }
-  } catch (error) {
-    if (signal === undefined || !signal.aborted) throw error;
-    stopped = true;
   }
+  if (todo.length > 0) await fs.appendRecords(recordsPath, records());
   reporter.update({ phase: "records", done: written, total: todo.length });
 
   let media: MediaManifest = { downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [] };

@@ -126,7 +126,7 @@ derived from file ids and optional pointer file names only.
 - `src/backend.ts` — `createBackendResolver` configured for this CLI.
 - `src/browser.ts` — CDP attach/page discovery and the `ChatgptTransport`
   implementation backed by in-page `fetch`, including `getBytes` for media.
-- `src/download.ts` — listing, append-only writes, progress phases
+- `src/download.ts` — listing, conversation retrieval, progress phases
   (`session`, `list active`, `list archived`, `records`, `media`, `manifest`)
   and the final summary.
 - `chatgpt/plan-media.xsh` reads the saved records line by line, keeps the
@@ -146,8 +146,13 @@ derived from file ids and optional pointer file names only.
   download even when both IDs map to the same folder. Only a missing checkpoint
   permits import. Repeating an interrupted import preserves existing records.
 - `chatgpt/select.xsh` indexes the latest saved metadata per ID and returns
-  positions in the active and archived listings, refresh flags and whether the
-  next append needs a newline. Only in-range entries participate in deduplication.
+  positions in the active and archived listings and refresh flags. Only in-range
+  entries participate in deduplication.
+- `chatgpt/append.xsh` receives each encoded record preceded by its byte length
+  and a newline. It validates the complete record, checks the previous line ending
+  under the file lock, and appends the original bytes. The CLI waits for the
+  record count before requesting the next chat. An unconfirmed write stops the
+  run before manifest and checkpoint publication, even during interruption.
 - `src/state.ts` — account discovery and checkpoint publication.
 - `src/main.ts` — importable command entry point; `src/cli.ts` is the process wrapper.
 - Interrupt control and media size parsing are shared with the X CLI through

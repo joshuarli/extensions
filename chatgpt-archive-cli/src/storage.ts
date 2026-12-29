@@ -11,7 +11,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { createInterface } from "node:readline";
 import { Schema } from "effect";
 import { decodeArchiveState, encodeArchiveState, type ArchiveState, type ChatRef, type MediaJob, type TimeField } from "../../chatgpt-archive-core/src/index.ts";
@@ -58,6 +60,34 @@ async function mediaJobs(path: string, signal?: AbortSignal): Promise<MediaJob[]
   }
 }
 
+async function appendRecords(path: string, records: AsyncIterable<string>): Promise<void> {
+  const child = spawn(join(checkout, "xsh/run"), [join(checkout, "chatgpt/append.xsh"), path], {
+    stdio: ["pipe", "pipe", "inherit"], detached: process.platform !== "win32",
+  });
+  const closed = once(child, "close").then(([code]) => code, (error: unknown) => error);
+  const replies = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const acknowledgments = replies[Symbol.asyncIterator]();
+  async function* frames() {
+    let count = 0;
+    for await (const line of records) {
+      yield Buffer.byteLength(line) + "\n" + line;
+      const reply = await acknowledgments.next();
+      count++;
+      if (reply.done || reply.value !== String(count)) throw new Error("Conversation append was not confirmed.");
+    }
+  }
+  try {
+    await pipeline(frames(), child.stdin);
+    const status: unknown = await closed;
+    if (status instanceof Error) throw status;
+    if (status !== 0) throw new Error("Conversation writer failed.");
+  } finally {
+    replies.close();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
+  }
+}
+
 const decodePrepared = Schema.decodeUnknownSync(Schema.Struct({
   outputDir: Schema.String,
   checkpoint: Schema.String,
@@ -89,7 +119,6 @@ const decodeSummary = Schema.decodeUnknownSync(Schema.Struct({
 const decodeSelection = Schema.decodeUnknownSync(Schema.Struct({
   todo: Schema.Array(Schema.Struct({ index: count, refresh: Schema.Boolean })),
   skipped: count,
-  separator: Schema.Boolean,
 }));
 
 export interface ArchiveFs {
@@ -103,6 +132,7 @@ export interface ArchiveFs {
   readText(path: string): string | null;
   /** Stream lines without materializing the whole file. */
   readLines(path: string): AsyncIterable<string>;
+  appendRecords(path: string, records: AsyncIterable<string>): Promise<void>;
   appendText(path: string, text: string): void;
   writeText(path: string, text: string): void;
   writeAtomicText(path: string, text: string): void;
@@ -182,6 +212,7 @@ export function createNodeArchiveFs(): ArchiveFs {
       }
       if (buffer !== "") yield buffer;
     },
+    appendRecords,
     appendText(path, text) {
       appendFileSync(path, text, { mode: 0o600 });
     },
