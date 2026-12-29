@@ -2,9 +2,8 @@ import { CollectionStore } from "./store.ts";
 import { connectX } from "../../x-client-core/src/client.ts";
 import { PROFILE_OPERATIONS, type Operation } from "../../x-archive-core/src/capture.ts";
 import { extractLookupUserId, delay } from "../../x-archive-core/src/collector.ts";
-import { parseProfileTimeline, type Bookmark } from "../../x-archive-core/src/parser.ts";
+import { decodeProfilePage } from "./home.ts";
 import { newRun } from "../../x-discovery-core/src/observation.ts";
-import type { DiscoveredPost } from "../../x-discovery-core/src/post.ts";
 
 export interface EnrichOptions {
   outDir: string;
@@ -15,36 +14,6 @@ export interface EnrichOptions {
   session?: string | undefined;
   signal: AbortSignal;
   onStatus?: ((message: string) => void) | undefined;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : null;
-}
-
-function toPost(bookmark: Bookmark, authorId: string, handle: string, observedAt: string): DiscoveredPost {
-  const author = asRecord(bookmark.author);
-  const entities = asRecord(bookmark.entities);
-  const urls = Array.isArray(entities?.["urls"]) ? entities["urls"] : [];
-  return {
-    tweet_id: bookmark.tweet_id,
-    author_id: typeof author?.["user_id"] === "string" ? author["user_id"] : authorId,
-    author_handle: typeof author?.["screen_name"] === "string" ? author["screen_name"] : handle,
-    author_name: typeof author?.["name"] === "string" ? author["name"] : null,
-    created_at: bookmark.created_at ?? "",
-    full_text: bookmark.full_text ?? "",
-    lang: bookmark.lang ?? "",
-    urls: urls.flatMap((entry) => {
-      const record = asRecord(entry);
-      const url = typeof record?.["expanded_url"] === "string" ? record["expanded_url"] : null;
-      if (!url) return [];
-      return [{ url, display_url: typeof record?.["display_url"] === "string" ? record["display_url"] : url }];
-    }),
-    favorite_count: 0,
-    retweet_count: 0,
-    relationship: { kind: "original", source_tweet_id: null, source_handle: null },
-    observed_at: observedAt,
-  };
 }
 
 export async function enrichCandidates(options: EnrichOptions): Promise<{
@@ -92,29 +61,19 @@ export async function enrichCandidates(options: EnrichOptions): Promise<{
           ...(cursor === null ? {} : { cursor }),
         }, options.signal);
         const observedAt = new Date().toISOString();
-        const parsed = parseProfileTimeline(data, observedAt, authorId);
-        if (!parsed.valid) throw new Error(parsed.detail ?? "X returned an unreadable profile timeline");
-        const sampled = parsed.posts.map((bookmark) => toPost(bookmark, authorId, handle, observedAt));
+        const parsed = decodeProfilePage(data, observedAt, authorId, handle);
+        if (!parsed.valid) throw new Error(parsed.detail);
         store.commitPage({
           runId: run.runId,
           accountId: client.accountId,
           feed: "profile",
           page: ++page,
           data,
-          posts: sampled,
-          cursor: parsed.nextCursor ?? null,
-          accounting: {
-            total: parsed.posts.length,
-            posts: sampled.length,
-            cursors: parsed.nextCursor ? 1 : 0,
-            nonPost: 0,
-            unavailable: 0,
-            unsupported: 0,
-            postBearingUnsupported: 0,
-            modulePosts: 0,
-          },
+          posts: parsed.posts,
+          cursor: parsed.nextCursor,
+          accounting: parsed.accounting,
         });
-        posts += sampled.length;
+        posts += parsed.posts.length;
         if (parsed.nextCursor === null || parsed.nextCursor === cursor) break;
         cursor = parsed.nextCursor;
         await delay(1500, options.signal);
