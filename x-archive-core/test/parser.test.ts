@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseFolders, parseTimeline, parseUserList } from "../src/parser.ts";
+import { parseFolders, parseLikes, parseTimeline as referenceTimeline, parseUserList } from "../src/parser.ts";
 
-import { decodeFolders, decodeUserList } from "../../x-archive-cli/src/lists.ts";
+import { decodeBookmarks, decodeFolders, decodeLikes, decodeUserList } from "../../x-archive-cli/src/lists.ts";
+
+function parseTimeline(data: unknown, at: string) {
+  const result = referenceTimeline(data, at);
+  expect(decodeBookmarks(data, at)).toStrictEqual(result);
+  return result;
+}
 
 const now = "2026-10-30T00:00:00.000Z";
 const entry = (result: unknown, id = "123") => ({
@@ -184,6 +190,50 @@ describe("timeline modules", () => {
     const result = parseTimeline(data, now);
     expect(result.valid).toBe(true);
     expect(result.terminated).toBe(true);
+  });
+});
+
+describe("native collection pages", () => {
+  it("uses both likes envelopes and distinguishes missing and null instructions", () => {
+    const instructions = [
+      { type: "TimelineClearCache" },
+      { type: "TimelinePinEntry", entry: entry({ rest_id: "7", extra: { saved: true } }) },
+      { type: "TimelineAddEntries", entries: [cursor] },
+      { type: "TimelineTerminateTimeline" },
+    ];
+    for (const result of [
+      null, { __typename: "User" }, { timeline_v2: { timeline: { instructions: null } } },
+      { timeline: { timeline: { instructions } } }, { timeline_v2: { timeline: { instructions } } },
+      { timeline: { timeline: { instructions: [{ type: "TimelinePinEntry" }] } } },
+    ]) {
+      const data = { data: { user: { result } } };
+      expect(decodeLikes(data, now)).toStrictEqual(parseLikes(data, now));
+    }
+  });
+
+  it("discards earlier posts and cursors for unsupported conversation modules", () => {
+    for (const result of [{ __typename: "TweetTombstone" }, {}, { legacy: { user_id_str: "42" } }]) {
+      const item = { entryId: "item", item: entry(result).content };
+      const module = { entryId: "profile-conversation-7", content: { items: [null, item] } };
+      const data = page([entry({ rest_id: "7" }), cursor, module]);
+      expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
+    }
+  });
+
+  it("matches malformed wrappers, missing reposts and irregular metadata", () => {
+    const data = page([
+      entry({ __typename: "TweetPreviewDisplay", tweet: "broken" }),
+      entry({ rest_id: "2", retweeted_status_result: { result: false } }),
+      entry({ rest_id: "3", views: { count: "  +123 views" },
+        legacy: { favorite_count: 1.5, entities: { media: [{ type: "photo", media_url_https: "" }] } },
+        card: { legacy: { binding_values: [{ key: "", value: { string_value: "skip" } }] } } }),
+    ]);
+    expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
+  });
+
+  it("preserves opaque fields beyond the native integer range", () => {
+    const data = page([entry({ rest_id: "7", extra: 1e20 })]);
+    expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
   });
 });
 

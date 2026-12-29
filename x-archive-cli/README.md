@@ -61,8 +61,10 @@ the complete stream has been received and synced. The same writer publishes
 `following.json` and `followers.json` separately as each list finishes. Each
 file retains the original user order and the count of rows in that file.
 
-XSH decodes bookmark folder, following and follower pages. An invalid folder
-rejects its entire page. Social lists count unsupported entries and preserve
+XSH decodes bookmarks, likes, bookmark folders, following and followers.
+Bookmark and like pages retain the original tweet payload alongside normalized
+fields. A malformed timeline discards all posts and cursors from that page.
+An invalid folder rejects its entire page. Social lists count unsupported entries and preserve
 the order of valid users until the collector deduplicates them by ID. The CLI
 uses the TypeScript parser if the pinned XSH JSON codec rejects the input
 because of its size or integer range. Other decoder failures stop the scan.

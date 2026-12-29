@@ -38,8 +38,8 @@ export pure tombstone(tweet: Any) -> Bool { (text(tweet, ["__typename"]) ?? "") 
 ## Unwrap a single visibility or preview container.
 export pure unwrap(result: Any) -> Any {
   if (text(result, ["__typename"]) ?? "") in ["TweetWithVisibilityResults", "TweetPreviewDisplay"] {
-    json.get(result, ["tweet"], null)
-  } else { result }
+    json.get(result, ["tweet"], null).require(Map[Any]) ?? null
+  } else { result.require(Map[Any]) ?? null }
 }
 
 pure unavailable(id: Str, sort_index: Str?, reason: Str, at: Str) -> Post {
@@ -59,7 +59,7 @@ pure attachments(content: Any) -> List[Any] {
       let kind = text(value, ["type"])
       let base = text(value, ["media_url_https"])
       var item: Map[Any] = {type: kind, url: base, alt_text: text(value, ["ext_alt_text"])}
-      if kind == "photo" and base != null { item["url"] = f"{base}?format={photo_format(base)}&name=orig" }
+      if kind == "photo" and base != null and base != "" { item["url"] = f"{base}?format={photo_format(base)}&name=orig" }
       let width = count(value, ["original_info", "width"]) ?? 0
       let height = count(value, ["original_info", "height"]) ?? 0
       if width > 0 and height > 0 {
@@ -101,6 +101,7 @@ pure card(content: Any, tweet: Any) -> Any {
   for binding in items(content, ["card","legacy","binding_values"]) {
     let value = first_text(binding, [["value","string_value"], ["value","scribe_value","description"]])
     if let key = text(binding, ["key"]) {
+      if key == "" { continue }
       bindings = if value != null { {...bindings, [key]: value} } else { bindings.remove(key) }
     }
   }
@@ -113,6 +114,12 @@ pure card(content: Any, tweet: Any) -> Any {
   }
 }
 
+## JSON numbers, including fractional counts retained by the archive SDK.
+export pure metric(content: Any, key: Str, fallback: Any = null) -> Any {
+  let value = json.get(content, ["legacy", key], null)
+  if value.require(Int) is Ok(_) or value.require(Float) is Ok(_) { value } else { fallback }
+}
+
 pure author(user: Any) -> Any {
   {
     user_id: first_text(user, [["rest_id"], ["legacy","id_str"]]),
@@ -120,7 +127,7 @@ pure author(user: Any) -> Any {
     name: first_text(user, [["core","name"], ["legacy","name"]]),
     profile_image_url: first_text(user, [["avatar","image_url"], ["legacy","profile_image_url_https"]]),
     verified: json.get(user, ["is_blue_verified"], null) == true or json.get(user, ["legacy","verified"], null) == true,
-    followers_count: count(user, ["legacy","followers_count"]) ?? 0,
+    followers_count: metric(user, "followers_count", 0),
   }
 }
 
@@ -150,10 +157,11 @@ export pure normalize(result: Any, at: Str, fallback = "", sort_index: Str? = nu
   let id = post_id(tweet) ?? fallback
   return null if id == ""
   let reposted = reposted_result(tweet)
+  let target = post_id(reposted) ?? ""
   let original = unwrap(reposted)
   if reposted != null and (original == null or tombstone(original)) {
     var post = unavailable(id, sort_index, "Reposted post is unavailable.", at)
-    if let target = post_id(reposted) { post["repost_of"] = target }
+    if target != "" { post["repost_of"] = target }
     return post
   }
   let content = if original == null { tweet } else { original }
@@ -165,7 +173,9 @@ export pure normalize(result: Any, at: Str, fallback = "", sort_index: Str? = nu
     let inner = if actual == null or tombstone(actual) { null } else { normalize(actual, at) }
     quoted_tweet = if inner == null { {status: "unavailable"} } else { inner }
   }
-  let views = (first_text(both, [["content","views","count"], ["tweet","views","count"]]) ?? "").parse_int() ?? 0
+  let raw_views = first_text(both, [["content","views","count"], ["tweet","views","count"]]) ?? ""
+  let prefix = rx"^\s*([+-]?[0-9]+)".captures(raw_views)
+  let views = if prefix.len() > 1 { prefix[1].parse_int() ?? 0 } else { 0 }
   var post: Post = {
     tweet_id: id,
     sort_index,
@@ -179,10 +189,10 @@ export pure normalize(result: Any, at: Str, fallback = "", sort_index: Str? = nu
     in_reply_to_user_id: text(content, ["legacy","in_reply_to_user_id_str"]),
     author: author(json.get(content, ["core","user_results","result"], null)),
     metrics: {
-      likes: count(content, ["legacy","favorite_count"]),
-      retweets: count(content, ["legacy","retweet_count"]),
-      replies: count(content, ["legacy","reply_count"]),
-      bookmarks: count(content, ["legacy","bookmark_count"]),
+      likes: metric(content, "favorite_count"),
+      retweets: metric(content, "retweet_count"),
+      replies: metric(content, "reply_count"),
+      bookmarks: metric(content, "bookmark_count"),
       views: if views == 0 { null } else { views },
     },
     entities: entities(content),
@@ -194,7 +204,7 @@ export pure normalize(result: Any, at: Str, fallback = "", sort_index: Str? = nu
     first_seen_at: at,
   }
   if original != null {
-    if let target = post_id(reposted) { post["repost_of"] = target }
+    if target != "" { post["repost_of"] = target }
     let by = author(json.get(tweet, ["core","user_results","result"], null))
     post["reposted_by"] = {user_id: text(by, ["user_id"]), screen_name: text(by, ["screen_name"]), name: text(by, ["name"])}
   }
