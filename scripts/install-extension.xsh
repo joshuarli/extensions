@@ -1,5 +1,12 @@
 ##! Load the suite in a running Chromium, or print the manual installation steps.
 
+use interruption
+
+let signals = interruption.open()?
+defer interruption.finish(signals)
+on SIGINT [fs, process, error] { interruption.stop(signals, "INT") }
+on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
+
 type Loaded = {id: Str, reloaded: Bool}
 
 proc probe(endpoint: Str) -> Result[Str, Error] {
