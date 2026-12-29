@@ -7,13 +7,18 @@ pure order(name: Str) -> Result[Str, Error] {
   if rx"^(0|[1-9][0-9]{0,9})$".matches(name) and name.parse_int()? < 4294967295 {
     return "0" + "0".repeat(10 - name.byte_len())? + name
   }
+  "1" + utf16_order(name)
+}
+
+## Compare JavaScript strings by UTF-16 code units, including supplementary characters.
+export pure utf16_order(name: Str) -> Str {
   let chars: List[Str] = collect {
     for ch in name {
       let code = ch.ord() ?? 0
       yield (if code < 57344 { "0" } else if code > 65535 { "1" } else { "2" }) + ch
     }
   }
-  "1" + chars.join("")
+  chars.join("")
 }
 
 pure decimal(n: Float) -> Result[Str, Error] {
