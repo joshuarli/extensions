@@ -1,7 +1,7 @@
 ##! Render a saved discovery report.
 
 ## A saved example displayed in the report.
-export type Example = {source_url: Str, score: Int, text: Str}
+export type Example = {source_url: Str, score: Any, text: Str}
 
 enum Role { Author, Curator, Both }
 enum Uncertainty { Thin, Moderate, Low }
@@ -38,6 +38,7 @@ proc validate_account(value: Any) -> Result[Account, Error] {
     fail "invalid sample source" if source(name) == null
   }
   for example in json.get(value, ["examples"])?.require(List[Any])? {
+    validate_number(json.get(example, ["score"])?)
     let _ = json.get(example, ["reason"])?.require(Str)?
   }
   Account(wire:, role:, uncertainty:)
@@ -69,7 +70,7 @@ export proc render(out: Path) -> Result[Str, Error] {
     lines += [f"## @{wire.handle} ({wire.author_id})"]
     lines += [f"Role: {role}. Relevant posts: {wire.relevant_posts}/{wire.posts_examined}. Resource links: {wire.resource_links}. Uncertainty: {uncertainty}."]
     lines += [wire.reason]
-    for example in wire.examples { lines += [f"- {example.source_url} — score {example.score}: {example.text}"] }
+    for example in wire.examples { lines += [f"- {example.source_url} — score {json.encode(example.score)?}: {example.text}"] }
     for link in wire.link_examples { lines += [f"- link: {link}"] }
     lines += [""]
   }

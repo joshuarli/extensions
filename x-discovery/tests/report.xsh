@@ -12,6 +12,11 @@ test offline_report_command { |ctx|
   let got = process.capture(command)?
   assert got.status.exit_code()? == 0
   assert got.stdout.decode_lossy() == "# Arthouse discovery\n\nRuns: 1. Latest stop reason: budget.\n\n## @dave (900)\nRole: author. Relevant posts: 1/2. Resource links: 1. Uncertainty: thin.\nexample reason\n- https://x.com/dave/status/1 — score 4: criterion mubi\n- link: https://mega.nz/file/one\n"
+  let fractional = (work / "accounts.json").read_text()?.replace("\"score\":4", with: "\"score\":4.5")
+  (work / "accounts.json").write(fractional)
+  let custom = process.capture(command)?
+  assert custom.status.exit_code()? == 0
+  assert custom.stdout.decode_lossy() == got.stdout.decode_lossy().replace("score 4:", with: "score 4.5:")
   (work / "accounts.json").write("[{\"handle\":\"incomplete\"}]")
   let invalid = process.capture(command)?
   assert invalid.status.exit_code()? == 0
