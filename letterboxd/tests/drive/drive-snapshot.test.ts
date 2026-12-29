@@ -1,10 +1,10 @@
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTempDir } from "../../../lib/test/tmp.ts";
 import { openFilms, saveFilms } from "./archive-writer.ts";
 import { LoopbackDrive } from "./loopback-drive.ts";
@@ -196,4 +196,48 @@ describe.skipIf(!installed)("drive snapshots through the installed gdrive and DL
     expect(await snapshot(["publish"])).toMatchObject({ code: 4, stderr: expect.stringContaining("auth") as string });
     expect(drive.objects).toEqual([]);
   });
+});
+
+describe("interruption of operations with isolated children", () => {
+  it.each(["supervised-crawl", "crawl-watchdog", "drive-snapshot"])("reaps %s and keeps completed data", async name => {
+    const root = makeTempDir("ops-interrupt-");
+    const local = join(root, "letterboxd", "ops");
+    const launcher = join(root, "xsh", "run");
+    const marker = join(root, "child");
+    const target = join(root, "restored");
+    const lease = join(root, ".work", "tmp", "letterboxd-watchdog.lock");
+    mkdirSync(local, { recursive: true });
+    mkdirSync(join(root, "xsh"));
+    for (const file of [name + ".xsh", "interruption.xsh", "supervision.xsh"]) {
+      copyFileSync(join(ops, file), join(local, file));
+    }
+    writeFileSync(launcher, "#!/bin/sh\necho $$ >> \"$MARKER\"\nexec sleep 30\n", { mode: 0o755 });
+    writeFileSync(target, "kept");
+    const args = name === "drive-snapshot" ? ["restore", "20260101T000000Z", target] : [];
+    const child = spawn(join(letterboxd, "../xsh/run"), [join(local, name + ".xsh"), ...args], {
+      cwd: root, env: { ...process.env, DL_ROOT: root, GDRIVE: launcher, MARKER: marker, XSH_MODULE_PATH: "" },
+    });
+    let stderr = "";
+    child.stderr.on("data", chunk => { stderr += String(chunk); });
+    const exit = once(child, "exit");
+    try {
+      await vi.waitFor(() => expect(existsSync(name === "crawl-watchdog" ? lease : marker), stderr).toBe(true), 5000);
+      child.kill("SIGINT");
+      expect(await exit, stderr).toEqual([null, "SIGINT"]);
+      expect(stderr).toContain("Interrupted. Completed files are kept.");
+      if (name !== "crawl-watchdog") {
+        const ids = readFileSync(marker, "utf8").trim().split("\n");
+        expect(ids).toHaveLength(1);
+        expect(() => process.kill(Number(ids[0]), 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+      }
+      expect(readFileSync(target, "utf8")).toBe("kept");
+      expect(readdirSync(root).sort()).toEqual(name === "drive-snapshot"
+        ? ["child", "letterboxd", "restored", "xsh"]
+        : name === "crawl-watchdog" ? [".work", "letterboxd", "restored", "xsh"]
+        : [".work", "child", "letterboxd", "restored", "xsh"]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 12000);
 });

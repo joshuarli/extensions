@@ -1,4 +1,5 @@
 use support
+use supervision
 
 proc run_op(ctx: TestContext, name: Str, words: List[Str]) -> Result[support.Ran, Error] {
   support.run_script(ctx, (support.home_of(ctx)?) / "ops" / name, words)
@@ -111,20 +112,58 @@ test write_manifest_writes_sorted_indent_two_json { |ctx|
   assert json.get(parsed, ["sha256"], null) == "abc123"
 }
 
-test ops_shell_scripts_are_posix_sh_without_python { |ctx|
+test ops_launchers_only_bootstrap_xsh { |ctx|
   let ops = (support.home_of(ctx)?) / "ops"
-  let watchdog = (ops / "crawl-watchdog.sh").read_text()?
-  assert "film-count.xsh" in watchdog and "sqlite-backup.xsh" in watchdog
-  assert !("python" in watchdog)
-  assert !("sqlite-backup.py" in watchdog)
-  let supervised = (ops / "supervised-crawl.sh").read_text()?
-  assert "letterboxd/main.xsh" in supervised and !("node " in supervised) and !("cli.ts" in supervised)
-  let drive = (ops / "drive-snapshot.sh").read_text()?
-  assert "json-field.xsh" in drive and "validate-sqlite.xsh" in drive and "write-manifest.xsh" in drive
-  assert !("python" in drive)
-  for name in ["supervised-crawl.sh", "crawl-watchdog.sh", "drive-snapshot.sh"] {
-    let path = ops / name
+  for name in ["supervised-crawl", "crawl-watchdog", "drive-snapshot"] {
+    let path = ops / f"{name}.sh"
     let got = process.capture(process.command_argv("sh", ["sh", "-n", path.display()]))?
     assert got.status.ok, got.stderr.decode_lossy()
+    let script = path.read_text()?
+    assert script.lines().len() == 4
+    assert f"/{name}.xsh" in script and "/xsh/run" in script
+    assert !("python" in script) and !("node " in script)
+    assert (ops / f"{name}.xsh").is_file()?
   }
+}
+
+test supervisor_rotation_and_crash_budget { |ctx|
+  let root = test.temp_dir(ctx)?
+  let home = support.home_of(ctx)?
+  let ops = root / "letterboxd/ops"
+  ops.mkdir(parents: true)?
+  for name in ["supervised-crawl.xsh", "supervision.xsh"] {
+    (home / "ops" / name).copy(to: ops / name)?
+  }
+  (home.parent() / "scripts/interruption.xsh").copy(to: ops / "interruption.xsh")?
+  (root / "xsh").mkdir()?
+  let fake = root / "xsh/run"
+  fake.write("#!/bin/sh\nset -eu\nshift\ntest \"$*\" = 'films --all --rate 30'\necho progress >&2\nif [ ! -e rotated ]; then touch rotated; exit 42; fi\nexit 0\n")?
+  fake.chmod(0o755)?
+  let command = ops / "supervised-crawl.xsh"
+  let run_ = support.run_script(ctx, command, [], {DL_ROOT: root.display()})?
+  assert run_.code == 0, run_.err
+  let logs = root / ".work/tmp"
+  let log = logs / "letterboxd-all-supervisor.log"
+  assert (logs / "letterboxd-all-crawl.err").read_text()? == "progress\nprogress\n"
+  let status = supervision.recent(log, time.now())?
+  assert status.last == supervision.Completed and status.failures == 0
+  assert "rotation restart" in log.read_text()?
+  let lease = logs / "letterboxd-all-supervisor.lock"
+  assert !supervision.running(lease)?
+  let held = fs.lock(lease)?
+  let blocked = support.run_script(ctx, command, [], {DL_ROOT: root.display()})?
+  fs.unlock(held)
+  assert blocked.code != 0
+  fake.write("#!/bin/sh\nexit 3\n")?
+  fake.chmod(0o755)?
+  log.write("2001-01-01T00:00:00Z failed(1)\n")?
+  supervision.event(log, "failed(1)")
+  supervision.event(log, "failed(2)")
+  let crashed = support.run_script(ctx, command, [], {DL_ROOT: root.display()})?
+  assert crashed.code == 1, crashed.err
+  let failures = supervision.recent(log, time.now())?
+  assert failures.failures == 3 and failures.last == supervision.CrashLoop
+  assert supervision.stalls(1, 1, 2) == 3
+  assert supervision.stalls(1, 2, 2) == 0
+  assert supervision.budget(100) == 268435656
 }
