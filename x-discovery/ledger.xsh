@@ -1,9 +1,12 @@
-##! Cooperate with the existing SQLite lock when appending project finds.
+##! Serialize local find and follow-state updates through the same persistent SQLite lock.
 
 use records
 
 enum FindStatus: Str { Seen = "seen", Followed = "followed" }
-type Find = {tweet_id: Str, author_id: Str, author_handle: Str, source_url: Str, topic_score: Any, links: List[Str], note: Str, discovered_at: Str, status: FindStatus, followed_at: Str?}
+type Find = {tweet_id: Str, author_id: Str, author_handle: Str, source_url: Str, topic_score: Union[Int, Float], links: List[Str], note: Str, discovered_at: Str, status: FindStatus, followed_at: Str?}
+type Entry = {find: Find, line: Str}
+## The SDK handles records outside the native JSON range and provides detailed parse errors.
+export error Input = Unreadable
 ## Counts reported by the track command.
 export type Summary = {added: Int, duplicates: Int, accounts: Int}
 
@@ -35,35 +38,86 @@ proc acquire(path: Path) -> Result[SqliteDb, Error] {
   guard left > 0 else { fail timeout }
   let db = sqlite.open(lock, mode: .ReadWrite, busy_timeout: time.millis(left))?
   # The lock file stays empty. Closing rolls back the reservation without unlinking it.
-  db.begin(.Immediate)?
+  if let Err(e) = db.begin(.Immediate) {
+    db.close()
+    if "Error code 5:" in e.message { fail timeout }
+    return Err(e)
+  }
   db
+}
+
+proc entries(file: Path) -> Result[List[Entry], Error] {
+  if !file.exists()? { return [] }
+  var number = 0
+  var rows: List[Entry] = []
+  for line in file.lines()? {
+    number += 1
+    continue when line.trim() == ""
+    guard let parsed = json.decode(line) else {
+      return Err(Input.Unreadable(f"Corrupt find record at line {number} of {file}"))
+    }
+    let invalid = Input.Unreadable(f"Invalid find record at line {number} of {file}")
+    guard let item = parsed.require(Find) else { return Err(invalid) }
+    if item.followed_at == null and json.get(parsed, ["followed_at"]) is Ok(_) { return Err(invalid) }
+    rows += [Entry(find: item, line:)]
+  }
+  rows
+}
+
+## A ledger can contain several posts by the same author.
+export proc followed(file: Path) -> Result[List[Str], Error] {
+  var known: Map[Bool] = {}
+  var ids: List[Str] = []
+  for row in entries(file)? {
+    let item = row.find
+    if item.status == Followed and item.author_id not in known {
+      known[item.author_id] = true
+      ids += [item.author_id]
+    }
+  }
+  ids
+}
+
+const ORDER = ["tweet_id", "author_id", "author_handle", "source_url", "topic_score", "links", "note", "discovered_at", "status", "followed_at"]
+
+pure encode(item: Find, order: List[Str] = []) -> Result[Str, Error] {
+  var record: Map[Any] = {tweet_id: item.tweet_id, author_id: item.author_id, author_handle: item.author_handle, source_url: item.source_url, topic_score: item.topic_score, links: item.links, note: item.note, discovered_at: item.discovered_at, status: item.status}
+  if let at = item.followed_at { record["followed_at"] = at }
+  json.encode(record, field_order: order)
+}
+
+## A null timestamp clears the local status. Do not refresh an existing follow timestamp.
+export proc set_status(file: Path, author: Str, at: Str?) -> Result[Int, Error] {
+  let lock = acquire(file)?
+  defer { lock.close() }
+  let rows = entries(file)?
+  let status = if at == null { Seen } else { Followed }
+  var changed = 0
+  var lines: List[Str] = []
+  for row in rows {
+    var item = row.find
+    if item.author_id == author and item.status != status {
+      item.status = status
+      item.followed_at = at
+      changed += 1
+    }
+    lines += [encode(item, ORDER)?]
+  }
+  if changed > 0 { records.publish(file, lines.join("\n") + "\n") }
+  changed
 }
 
 proc append(file: Path, fresh: List[Find]) -> Result[Int, Error] {
   let lock = acquire(file)?
   defer { lock.close() }
-  var known: Map[Bool] = {}
-  var lines: List[Str] = []
-  if file.exists()? {
-    var number = 0
-    for line in file.lines()? {
-      number += 1
-      continue when line.trim() == ""
-      let parsed = json.decode(line)
-      if parsed is Err(_) { fail f"Corrupt find record at line {number} of {file}" }
-      let value = parsed?.require(Find)
-      if value is Err(_) { fail f"Invalid find record at line {number} of {file}" }
-      let score = value?.topic_score
-      if score.require(Int) is Err(_) and score.require(Float) is Err(_) { fail f"Invalid find record at line {number} of {file}" }
-      known[value?.tweet_id] = true
-      lines += [line]
-    }
-  }
+  let existing = entries(file)?
+  var known = {[row.find.tweet_id]: true for row in existing}
+  var lines = [row.line for row in existing]
   let count = lines.len()
   for item in fresh {
     continue when item.tweet_id in known
     known[item.tweet_id] = true
-    lines += [json.encode({tweet_id: item.tweet_id, author_id: item.author_id, author_handle: item.author_handle, source_url: item.source_url, topic_score: item.topic_score, links: item.links, note: item.note, discovered_at: item.discovered_at, status: item.status})?]
+    lines += [encode(item)?]
   }
   if lines.len() > count { records.publish(file, lines.join("\n") + "\n") }
   lines.len() - count
@@ -94,7 +148,7 @@ export proc track(out: Path, file: Path) -> Result[Summary, Error] {
       continue when links.is_empty() and (judgment == null or judgment.verdict != records.Relevant)
       accounts[post.author_handle] = true
       let note = records.clip(post.full_text, 300) + " — " + (if judgment == null { "resource link" } else { judgment.reason })
-      let score: Any = if judgment == null { 0 } else { judgment.score }
+      let score: Union[Int, Float] = if judgment == null { 0 } else { judgment.score.require(Union[Int, Float])? }
       yield Find(tweet_id: post.tweet_id, author_id: post.author_id, author_handle: post.author_handle, source_url: records.source(post), topic_score: score, links:, note:, discovered_at: at, status: Seen, followed_at: null)
     }
   }

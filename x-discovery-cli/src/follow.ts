@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { connectX, type XClient } from "../../x-client-core/src/client.ts";
 import { followingFromUserLookup } from "../../x-client-core/src/follow.ts";
 import { extractLookupUserId } from "../../x-archive-core/src/collector.ts";
-import { markFollowed, readLedger, setFollowState } from "../../x-discovery-core/src/ledger.ts";
+import { recordFollowState, trackedAuthors } from "./store.ts";
 import type { ProjectConfig } from "../../x-discovery-core/src/project.ts";
 
 export interface FollowOptions {
@@ -30,8 +30,7 @@ export interface FollowSummary {
 export async function followHandles(options: FollowOptions): Promise<FollowSummary> {
   if (options.handles.length === 0) throw new Error("follow needs --handles=a,b.");
   const ledgerPath = options.ledgerPath ?? join(options.outDir ?? process.cwd(), "finds.jsonl");
-  const tracked = new Set(readLedger(ledgerPath).filter((record) => record.status === "followed")
-    .map((record) => record.author_id));
+  const tracked = trackedAuthors(ledgerPath);
   const client = options.client ?? await connectX({
     cdpUrl: options.cdpUrl,
     backend: options.backend,
@@ -51,7 +50,7 @@ export async function followHandles(options: FollowOptions): Promise<FollowSumma
       if (!userId) throw new Error("profile id not found");
       const live = followingFromUserLookup(lookup);
       if (live === true) {
-        if (!options.dryRun) markFollowed(ledgerPath, [userId]);
+        if (!options.dryRun) recordFollowState(ledgerPath, userId, new Date().toISOString());
         result.alreadyFollowing.push(name);
         continue;
       }
@@ -63,7 +62,7 @@ export async function followHandles(options: FollowOptions): Promise<FollowSumma
         result.skipped.push(name);
         continue;
       }
-      if (live === false && tracked.has(userId)) setFollowState(ledgerPath, [userId], "seen");
+      if (live === false && tracked.has(userId)) recordFollowState(ledgerPath, userId, null);
       options.onStatus?.("Following @" + name + "…");
       const followed = await client.follow(userId, options.signal);
       if (followed.verified === false) throw new Error("X accepted the request but reported not following");
@@ -71,7 +70,7 @@ export async function followHandles(options: FollowOptions): Promise<FollowSumma
         const verified = await client.request("UserByScreenName", { screen_name: name }, options.signal);
         if (followingFromUserLookup(verified) === false) throw new Error("follow was not reflected in the profile state");
       }
-      markFollowed(ledgerPath, [userId]);
+      recordFollowState(ledgerPath, userId, new Date().toISOString());
       result.followed.push(name);
     } catch (error) {
       result.failures.push(name + ": " + (error instanceof Error ? error.message : String(error)));

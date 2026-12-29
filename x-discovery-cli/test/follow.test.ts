@@ -1,5 +1,8 @@
-import { rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { lockArchiveFile } from "../../lib/archive-lock.ts";
+import { markFollowed, setFollowState } from "../../x-discovery-core/src/ledger.ts";
+import { recordFollowState, trackedAuthors } from "../src/store.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
 import type { XClient } from "../../x-client-core/src/client.ts";
@@ -141,4 +144,52 @@ describe("follow state", () => {
     expect(followingFromMutation({ data: { user: { following: false } } })).toBe(false);
     expect(followingFromMutation({})).toBeNull();
   });
+});
+
+describe("local discovery ledger", () => {
+  it("matches the SDK bytes for mixed statuses, repeated posts and clearing timestamps", () => {
+    const reference = join(directory, "reference.jsonl");
+    const rows: FindRecord[] = [
+      { ...record, tweet_id: "2", status: "seen", topic_score: 2.75, note: "映画" },
+      { ...record, tweet_id: "3", status: "seen" },
+      { ...record, tweet_id: "4", author_id: "901", followed_at: "earlier" },
+    ];
+    appendFinds(reference, [record, ...rows]);
+    appendFinds(ledgerPath, rows);
+    const at = "2026-11-26T00:00:00.000Z";
+    expect(recordFollowState(ledgerPath, "900", at)).toBe(markFollowed(reference, ["900"], at));
+    expect(readFileSync(ledgerPath)).toEqual(readFileSync(reference));
+    expect([...trackedAuthors(ledgerPath)]).toEqual(["900", "901"]);
+    const inode = statSync(ledgerPath).ino;
+    expect(recordFollowState(ledgerPath, "900", "later")).toBe(0);
+    expect(statSync(ledgerPath).ino).toBe(inode);
+    expect(recordFollowState(ledgerPath, "900", null)).toBe(setFollowState(reference, ["900"], "seen"));
+    expect(readFileSync(ledgerPath)).toEqual(readFileSync(reference));
+    expect([...trackedAuthors(ledgerPath)]).toEqual(["901"]);
+  });
+
+  it.each([
+    ["broken", "Corrupt"],
+    [JSON.stringify({ ...record, followed_at: null }), "Invalid"],
+  ])("refuses to rewrite a bad row %s", (line, problem) => {
+    appendFileSync(ledgerPath, "\n" + line + "\n");
+    const before = readFileSync(ledgerPath);
+    const message = problem + " find record at line 3 of " + ledgerPath;
+    expect(() => trackedAuthors(ledgerPath)).toThrow(message);
+    expect(() => recordFollowState(ledgerPath, "900", null)).toThrow(message);
+    expect(readFileSync(ledgerPath)).toEqual(before);
+  });
+
+  it("refuses a competing write and sees both posts after the SDK writer releases its lock", () => {
+    const unlock = lockArchiveFile(ledgerPath + ".lock");
+    try {
+      expect(() => recordFollowState(ledgerPath, "900", null)).toThrow("Timed out waiting for the ledger lock at " + ledgerPath + ".lock.");
+      expect(readLedger(ledgerPath)).toEqual([record]);
+      appendFileSync(ledgerPath, JSON.stringify({ ...record, tweet_id: "2" }) + "\n");
+    } finally {
+      unlock();
+    }
+    expect(recordFollowState(ledgerPath, "900", null)).toBe(2);
+    expect(readLedger(ledgerPath).map(row => row.status)).toEqual(["seen", "seen"]);
+  }, 20_000);
 });
