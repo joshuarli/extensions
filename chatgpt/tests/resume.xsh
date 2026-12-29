@@ -62,3 +62,15 @@ test resume_and_refresh { |ctx|
   assert history.resume(root, "acct", "acct") is Err(_)
   assert file.read_text()? == original
 }
+
+test empty_legacy_directory_and_linked_account { |ctx|
+  let root = test.temp_dir(ctx)?
+  (root / "chatgpt-2026-11-20").mkdir()?
+  let empty = history.resume(root, "empty", "empty")?
+  assert empty.saved.is_empty()
+  let other = root / "elsewhere"
+  other.mkdir()?
+  fs.symlink(other, root / "chatgpt-link")?
+  assert history.resume(root, "link", "link") is Err(_)
+  for entry in fs.children(other)? { fail f"Unexpected file {entry.name}" }
+}

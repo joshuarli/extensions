@@ -28,7 +28,7 @@ proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
   for dir in root.glob("chatgpt-*")? |> sort {
     continue when !rx"^chatgpt-\d{4}-\d{2}-\d{2}$".matches(dir.name()) or !dir.is_dir()?
     let path = dir / "records.jsonl"
-    continue when !path.is_file()?
+    continue when !path.exists()? or !path.is_file()?
     var lines: Map[Str] = {}
     var order: List[Str] = []
     for line in path.lines()? {
