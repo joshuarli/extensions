@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseTimeline } from "../../x-archive-core/src/parser.ts";
 import { assembleBookmarkArchive } from "../../x-archive-core/test/reference-assembly.ts";
 import { renderArchive } from "../../x-archive-core/src/render.ts";
+import { decodeBookmarks } from "../src/lists.ts";
 import { FsBookmarksStore } from "../src/fs-store.ts";
 import { writeJsonFile } from "../src/state.ts";
 
@@ -47,7 +48,8 @@ describe("raw tweet export fidelity", () => {
       type: "TimelineAddEntries",
       entries: [{ entryId: "tweet-555", sortIndex: "999", content: { itemContent: { tweet_results: { result: rawResult } } } }],
     }] } } } };
-    const collected = parseTimeline(data, observedAt);
+    const collected = decodeBookmarks(data, observedAt);
+    expect(collected).toStrictEqual(parseTimeline(data, observedAt));
     expect(collected.valid).toBe(true);
     expect(collected.bookmarks[0]?.raw_tweet).toEqual(rawResult);
 

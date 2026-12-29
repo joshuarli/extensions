@@ -1,4 +1,4 @@
-import { decodeFolders } from "./lists.ts";
+import { decodeBookmarks, decodeFolders, decodeLikes } from "./lists.ts";
 import { join } from "node:path";
 import {
   collect,
@@ -188,7 +188,7 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
       await collect({
         userId: session.userId,
         store,
-        deps: { ...deps, parseFolders: decodeFolders },
+        deps: { ...deps, parseFolders: decodeFolders, parseTimeline: decodeBookmarks },
         signal: runSignal(options),
         report: (text) => status.report(text),
         onProgress: progressLogger(status.progress, "bookmarks"),
@@ -222,7 +222,7 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
       await collectLikes({
         userId: session.userId,
         store,
-        deps,
+        deps: { ...deps, parseLikes: decodeLikes },
         signal: runSignal(options),
         report: (text) => status.report(text),
         onProgress: progressLogger(status.progress, "likes"),

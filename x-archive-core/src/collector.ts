@@ -7,7 +7,7 @@ import {
   type Operation,
   type ProfileOperation,
 } from "./capture.ts";
-import { parseTimeline, parseFolders, parseProfileLookup, parseProfileTimeline, type Bookmark, type Folder, type ProfileInfo, type RawBookmark } from "./parser.ts";
+import { parseTimeline, parseLikes, parseFolders, parseProfileLookup, parseProfileTimeline, type Bookmark, type Folder, type ProfileInfo, type RawBookmark } from "./parser.ts";
 import type {
   ScanState,
   LikesScanState,
@@ -24,6 +24,8 @@ const RATE_LIMIT_MIN_WAIT_MS = 60_000;
 const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
 export interface ArchiveDeps {
+  parseTimeline?: typeof parseTimeline;
+  parseLikes?: typeof parseLikes;
   parseFolders?: typeof parseFolders;
   credentials(userId: string): Promise<Credentials>;
   currentUserId(): Promise<string | null>;
@@ -214,6 +216,13 @@ async function scanPages<Item extends Bookmark>(options: CollectionOptions<unkno
   }
 }
 
+function collectionParser(decode: typeof parseTimeline): PageSpec<RawBookmark>["parse"] {
+  return (data, observedAt) => {
+    const { bookmarks, ...page } = decode(data, observedAt);
+    return { ...page, items: bookmarks };
+  };
+}
+
 export async function collectTimeline(
   options: CollectionOptions<BookmarksStore>,
   operation: "Bookmarks" | "BookmarkFolderTimeline",
@@ -228,10 +237,7 @@ export async function collectTimeline(
       if (cursor) variables["cursor"] = cursor;
       return variables;
     },
-    parse: (data, observedAt) => {
-      const result = parseTimeline(data, observedAt);
-      return { valid: result.valid, items: result.bookmarks, nextCursor: result.nextCursor, terminated: result.terminated === true, ...(result.detail ? { detail: result.detail } : {}) };
-    },
+    parse: collectionParser(options.deps.parseTimeline ?? parseTimeline),
     save: (items) => options.store.savePage(items, folderId),
     ...(folderId ? { stateKey: "BookmarkFolderTimeline:" + folderId } : {}),
     label: operation,
@@ -373,12 +379,7 @@ export async function collectLikes(options: CollectionOptions<LikesStore>): Prom
         withVoice: true,
         ...(cursor ? { cursor } : {}),
       }),
-      parse: (data, observedAt) => {
-        const result = parseProfileTimeline(data, observedAt);
-        return result.valid
-          ? { valid: true, items: result.posts, nextCursor: result.nextCursor, terminated: result.terminated }
-          : { valid: false, items: [], nextCursor: null, ...(result.detail ? { detail: result.detail } : {}) };
-      },
+      parse: collectionParser(options.deps.parseLikes ?? parseLikes),
       save: (items) => options.store.savePage(items),
       label: "Likes",
       invalidMessage: "X changed its likes timeline response. Partial results were preserved.",

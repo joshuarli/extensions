@@ -432,6 +432,13 @@ export function parseProfileTimeline(data: unknown, observedAt: string, authorUs
   return { valid: true, posts: base.bookmarks, nextCursor: base.nextCursor, terminated: base.terminated === true, profile: parseProfileInfo(source) };
 }
 
+export function parseLikes(data: unknown, observedAt: string): ParsedPage {
+  const result = parseProfileTimeline(data, observedAt);
+  return result.valid
+    ? { valid: true, bookmarks: result.posts, nextCursor: result.nextCursor, terminated: result.terminated }
+    : { valid: false, bookmarks: [], nextCursor: null, ...(result.detail ? { detail: result.detail } : {}) };
+}
+
 export function parseFolders(data: unknown): ParsedFolders {
   const slice = object(get(data, "data", "viewer", "user_results", "result", "bookmark_collections_slice"));
   if (!slice) return { valid: false, folders: [], nextCursor: null };

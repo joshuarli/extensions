@@ -18,11 +18,6 @@ pure relationship(post: model.Post) -> Map[Any] {
   {kind: "original", source_tweet_id: null, source_handle: null}
 }
 
-pure metric(content: Any, key: Str) -> Any {
-  let value = json.get(content, ["legacy", key], null)
-  if value.require(Int) is Ok(_) or value.require(Float) is Ok(_) { value } else { 0 }
-}
-
 pure decode(result: Any, at: Str, entry: Str?) -> Item {
   if result == null { return NonPost }
   if result.require(Map[Any]) is Err(_) { return Unsupported }
@@ -52,8 +47,8 @@ pure decode(result: Any, at: Str, entry: Str?) -> Item {
     tweet_id, author_id: id, author_handle: handle, author_name: model.text(post, ["author", "name"]),
     created_at: model.text(post, ["created_at"]) ?? "", full_text: post["full_text"],
     lang: model.text(post, ["lang"]) ?? "", urls,
-    favorite_count: metric(source, "favorite_count"),
-    retweet_count: metric(source, "retweet_count"),
+    favorite_count: model.metric(source, "favorite_count", 0),
+    retweet_count: model.metric(source, "retweet_count", 0),
     relationship: relationship(post), entry_id: entry ?? f"tweet-{tweet_id}", observed_at: at,
   })
 }
