@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { createInterruptController, dieBySignal, UsageError, type InterruptController } from "../../lib/cli.ts";
 import { decodeCommand, parseArgs, usage, type Command, type ParsedArgs } from "./args.ts";
 import { resolveBackend } from "./backend.ts";
@@ -11,23 +12,21 @@ function backendOf({ backend, session, cdpUrl }: ParsedArgs["options"]): ReturnT
   return resolveBackend({ backend, session, cdpUrl });
 }
 
-async function lists({ options }: ParsedArgs, interrupt: InterruptController): Promise<void> {
+async function lists({ options }: ParsedArgs, interrupt: InterruptController) {
   const resolved = backendOf(options);
   const session = await readBrowserSession(resolved.cdpUrl, resolved.backend);
-  const social = await downloadSocialLists(session, {
+  return await downloadSocialLists(session, {
     cdpUrl: resolved.cdpUrl,
     outRoot: options.outRoot,
     signal: interrupt.signal,
     backend: resolved.backend,
     onStatus: (text) => process.stderr.write(text + "\n"),
   });
-  process.stdout.write(social.folder + "/following.json " + social.following + " users"
-    + " · followers.json " + social.followers + " users · " + social.reason + "\n");
 }
 
-async function self({ options }: ParsedArgs, interrupt: InterruptController): Promise<string[]> {
+async function self({ options }: ParsedArgs, interrupt: InterruptController) {
   const resolved = backendOf(options);
-  const summaries = await downloadSelf({
+  return await downloadSelf({
     action: options.action,
     outRoot: options.outRoot,
     render: options.render,
@@ -36,8 +35,12 @@ async function self({ options }: ParsedArgs, interrupt: InterruptController): Pr
     cdpUrl: resolved.cdpUrl,
     signal: interrupt.signal,
   });
-  for (const summary of summaries) printSummary("self", summary);
-  return summaries.flatMap((summary) => summary.failures);
+}
+
+function writeSummaryFile(value: unknown): void {
+  const path = process.env["X_ARCHIVE_SUMMARY_FILE"];
+  if (!path) throw new Error("Expected X_ARCHIVE_SUMMARY_FILE.");
+  writeFileSync(path, JSON.stringify(value));
 }
 
 async function interruptible<T>(
@@ -70,7 +73,8 @@ async function download(args: ParsedArgs): Promise<number> {
       process.stderr.write(batch.self + "\n");
       const done = await interruptible("x download", "Saved data is", (interrupt) => self(args, interrupt));
       if (!done) return 1;
-      failures.push(...done.value);
+      for (const summary of done.value) printSummary("self", summary);
+      failures.push(...done.value.flatMap((summary) => summary.failures));
       continue;
     }
     const status = await archiveProfiles([...batch, ...args.profileOptions]);
@@ -105,7 +109,22 @@ async function run(command: Command): Promise<number> {
       return 0;
     case "lists": {
       const { args } = command;
-      return await interruptible("x lists", "Saved lists are", (interrupt) => lists(args, interrupt)) ? 0 : 1;
+      const done = await interruptible("x lists", "Saved lists are", (interrupt) => lists(args, interrupt));
+      if (!done) return 1;
+      if (process.env["X_ARCHIVE_SUMMARY_FILE"]) {
+        writeSummaryFile(done.value);
+      } else {
+        process.stdout.write(done.value.folder + "/following.json " + done.value.following + " users"
+          + " · followers.json " + done.value.followers + " users · " + done.value.reason + "\n");
+      }
+      return 0;
+    }
+    case "self": {
+      const { args } = command;
+      const done = await interruptible("x download", "Saved data is", (interrupt) => self(args, interrupt));
+      if (!done) return 1;
+      writeSummaryFile(done.value);
+      return 0;
     }
     case "download":
       return download(command.args);
