@@ -1,30 +1,20 @@
 import { createInterruptController, dieBySignal, UsageError } from "../../lib/cli.ts";
 import { readBrowserSession } from "../../lib/x-session.ts";
-import { parseArgs, USAGE } from "./args.ts";
-import { exitAs, runXshTool } from "../../lib/xsh-tool.ts";
+import { decodeCommand } from "./args.ts";
 import { collectFeed } from "./run.ts";
 import { loadProject } from "../../x-discovery-core/src/project.ts";
 import { observeOperation } from "./observe.ts";
 import { enrichCandidates } from "./enrich.ts";
 import { followHandles } from "./follow.ts";
 
-export async function main(argv: readonly string[]): Promise<number> {
+export async function main(raw: string): Promise<number> {
   const interrupt = createInterruptController(
     "Stopping after the current page. Saved pages, appearances and checkpoints are kept. Ctrl-C again to force exit.",
   );
   try {
-    const command = parseArgs(argv);
-    if (command.kind === "help") {
-      process.stdout.write(USAGE);
-      return 0;
-    }
-    if (command.kind === "version") {
-      process.stdout.write("x-discovery-cli 0.2.0\n");
-      return 0;
-    }
+    const command = decodeCommand(raw);
     if (command.kind === "bootstrap" || command.kind === "derive" || command.kind === "report" || command.kind === "track") {
-      interrupt.close();
-      return exitAs(await runXshTool("x-discovery/main.xsh", argv));
+      throw new UsageError("Local commands must run through x-discovery/main.xsh.");
     }
     const { args } = command;
     const project = loadProject(args.project);
@@ -105,4 +95,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   } finally {
     interrupt.close();
   }
+}
+
+if (import.meta.main) {
+  const raw = process.argv[2];
+  if (!raw) throw new Error("Expected parsed X discovery options.");
+  process.exitCode = await main(raw);
 }

@@ -1,5 +1,52 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseArgs, UsageError } from "../src/args.ts";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { decodeCommand } from "../src/args.ts";
+import { nativeOptions, parseArgs as reference, USAGE, UsageError, type Command } from "./args.ts";
+
+function parseArgs(argv: readonly string[]): Command {
+  const raw = nativeOptions(argv);
+  if (raw.trim() === '{"kind":"help"}') return { kind: "help" };
+  if (raw.trim() === '{"kind":"version"}') return { kind: "version" };
+  return decodeCommand(raw);
+}
+
+function outcome(parse: typeof reference, argv: string[]) {
+  try { return parse(argv); }
+  catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    return { error: error.message };
+  }
+}
+
+const dl = join(import.meta.dirname, "../../dl");
+
+it("keeps discovery help, option precedence, handle order and diagnostics", () => {
+  vi.stubEnv("X_DISCOVERY_CDP_URL", "http://127.0.0.1:1");
+  for (const argv of [
+    [], ["--version"], ["track", "--help"], ["nope", "-h"], ["observe", "--session=a=b"],
+    ["bootstrap", "--", "first", "second"], ["report", "--feed", "invalid"], ["track", "--ledger=a=b"],
+    ["derive", "--check-links", "--check-links"], ["collect", "--max-pages=1e2", "--feed=home-following"],
+    ["collect", "--max-pages=1.5"], ["collect", "--out", "--dry-run"], ["enrich", "--handles= @a, ,b,a "],
+    ["follow", "--handles", "a,b", "--dry-run", "--backend=bctl", "--project", "odd", "--out=日本語"],
+  ]) {
+    expect(outcome(parseArgs, argv), argv.join(" ")).toEqual(outcome(reference, argv));
+  }
+  for (const command of ["collect", "report", "observe", "enrich", "follow"]) {
+    const result = spawnSync(dl, ["x", "discover", command, "--help"], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(USAGE);
+  }
+});
+
+it("reports invalid flags through dl before starting a live operation", () => {
+  for (const argv of [["collect", "--max-pages=0"], ["enrich", "--feed=bad"], ["follow", "--dry-run=yes"], ["track", "one", "two"]]) {
+    const result = spawnSync(dl, ["x", "discover", ...argv], { encoding: "utf8", timeout: 10000 });
+    expect(result.status, result.stderr).toBe(2);
+    expect(result.stdout).toBe("");
+    expect({ error: result.stderr.replace(/\n$/u, "") }).toEqual(outcome(reference, argv));
+  }
+});
 
 afterEach(() => vi.unstubAllEnvs());
 
