@@ -1,7 +1,9 @@
 ##! Validate and traverse the public Hacker News item graph.
 
+## Display values and whether optional graph keys were present in the API response.
+export type Fields = {by: Str?, title: Str?, text: Str?, url: Str?, time: Int?, score: Int?, descendants: Int?, has_kids: Bool, has_parts: Bool, has_deleted: Bool, has_dead: Bool}
 ## A public API item used by the traversal.
-export type Item = {id: Int, kind: Kind?, parent: Int?, poll: Int?, kids: List[Int], parts: List[Int], deleted: Bool, dead: Bool, fields: Map[Any]}
+export type Item = {id: Int, kind: Kind?, parent: Int?, poll: Int?, kids: List[Int], parts: List[Int], deleted: Bool, dead: Bool, fields: Fields}
 ## The public item categories.
 export enum Kind: Str { Story = "story", Job = "job", Poll = "poll", Comment = "comment", PollOption = "pollopt" }
 ## A thread in breadth-first API order.

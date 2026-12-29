@@ -55,3 +55,27 @@ test missing_child_does_not_publish { |ctx|
   assert command.start(["7", "--out", (dir / "result.html").display()])? == 1
   assert (fs.children(dir)? |> collect()).is_empty()
 }
+
+test entry_cleans_up_and_dies_by_signal { |ctx|
+  let dir = test.temp_dir(ctx, name: "interrupt")?
+  (dir / "main.xsh").write(p"main.xsh".read_text()?)
+  (dir / "command.xsh").write("""##! Inject a signal during staging.
+## Signal the test child while it owns an incomplete file.
+export proc start(argv: List[Str]) -> Result[Int, Error] {
+  tempdir dir at p"stage" {
+    (dir / "file").write("not complete")
+    process.kill(process.current_pid()?, argv[0])
+    time.sleep(1s)
+  }
+  0
+}
+""")
+  let binary = e"DL_XSH"?
+  for {signal, number} in [{signal: "INT", number: 2}, {signal: "TERM", number: 15}] {
+    let child = process.capture(process.command_argv(binary, [binary, "main.xsh", "--", signal], cwd: dir))?
+    assert child.status.signaled(), child.stderr.decode_lossy()
+    assert child.status.signal_number()? == number
+    assert "Interrupted." in child.stderr.decode_lossy()
+    assert !(dir / "stage").exists()?
+  }
+}

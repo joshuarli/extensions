@@ -85,16 +85,18 @@ export pure decode(value: Any, expected: Int) -> Result[thread.Item, Error] {
     return Err(malformed(expected)) when found == null
     parts = found?
   }
-  var record: Map[Any] = {id: expected}
-  for key in ["type", "by", "title", "text", "url", "deleted", "dead"] {
-    if key in fields { record[key] = fields[key] }
-  }
-  for key in ["time", "score", "descendants", "parent", "poll"] {
-    if key in fields { record[key] = integer(fields[key]) }
-  }
-  if "kids" in fields { record["kids"] = kids }
-  if "parts" in fields { record["parts"] = parts }
-  thread.Item(id: expected, kind:, parent:, poll:, kids:, parts:, deleted:, dead:, fields: record)
+  let display = thread.Fields(
+    by: (fields.get("by") ?? null).require(Str) ?? null,
+    title: (fields.get("title") ?? null).require(Str) ?? null,
+    text: (fields.get("text") ?? null).require(Str) ?? null,
+    url: (fields.get("url") ?? null).require(Str) ?? null,
+    time: integer(fields.get("time") ?? null),
+    score: integer(fields.get("score") ?? null),
+    descendants: integer(fields.get("descendants") ?? null),
+    has_kids: "kids" in fields, has_parts: "parts" in fields,
+    has_deleted: "deleted" in fields, has_dead: "dead" in fields,
+  )
+  thread.Item(id: expected, kind:, parent:, poll:, kids:, parts:, deleted:, dead:, fields: display)
 }
 
 proc remaining(deadline: Int) -> Result[Int, Error] {

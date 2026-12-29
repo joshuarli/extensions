@@ -2,6 +2,8 @@ use client
 use render
 use thread
 
+const EMPTY = thread.Fields(by: null, title: null, text: null, url: null, time: null, score: null, descendants: null, has_kids: false, has_parts: false, has_deleted: false, has_dead: false)
+
 type Observation = {root: Int, ids: List[Int]}
 
 proc fixture(id: Int) -> Result[thread.Item, Error] {
@@ -13,31 +15,31 @@ proc fixture(id: Int) -> Result[thread.Item, Error] {
 }
 
 proc repeated(id: Int) -> Result[thread.Item, Error] {
-  thread.Item(id:, kind: .Story, parent: null, poll: null, kids: [id], parts: [], deleted: false, dead: false, fields: {})
+  thread.Item(id:, kind: .Story, parent: null, poll: null, kids: [id], parts: [], deleted: false, dead: false, fields: EMPTY)
 }
 
 proc wrong_parent(id: Int) -> Result[thread.Item, Error] {
-  if id == 1 { return thread.Item(id: 1, kind: .Story, parent: null, poll: null, kids: [2], parts: [], deleted: false, dead: false, fields: {}) }
-  thread.Item(id: 2, kind: .Comment, parent: 9, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: {})
+  if id == 1 { return thread.Item(id: 1, kind: .Story, parent: null, poll: null, kids: [2], parts: [], deleted: false, dead: false, fields: EMPTY) }
+  thread.Item(id: 2, kind: .Comment, parent: 9, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: EMPTY)
 }
 
 proc poll(id: Int) -> Result[thread.Item, Error] {
   match id {
-    1 => thread.Item(id: 1, kind: .Poll, parent: null, poll: null, kids: [3], parts: [2], deleted: false, dead: false, fields: {})
-    2 => thread.Item(id: 2, kind: .PollOption, parent: null, poll: 1, kids: [], parts: [], deleted: false, dead: false, fields: {})
-    3 => thread.Item(id: 3, kind: null, parent: null, poll: null, kids: [], parts: [], deleted: true, dead: false, fields: {})
+    1 => thread.Item(id: 1, kind: .Poll, parent: null, poll: null, kids: [3], parts: [2], deleted: false, dead: false, fields: EMPTY)
+    2 => thread.Item(id: 2, kind: .PollOption, parent: null, poll: 1, kids: [], parts: [], deleted: false, dead: false, fields: EMPTY)
+    3 => thread.Item(id: 3, kind: null, parent: null, poll: null, kids: [], parts: [], deleted: true, dead: false, fields: EMPTY)
     else => { fail "missing item" }
   }
 }
 
 proc cycle(id: Int) -> Result[thread.Item, Error] {
   let parent = if id == 2 { 3 } else { 2 }
-  thread.Item(id:, kind: .Comment, parent:, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: {})
+  thread.Item(id:, kind: .Comment, parent:, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: EMPTY)
 }
 
 proc disconnected(id: Int) -> Result[thread.Item, Error] {
-  if id == 1 { return thread.Item(id: 1, kind: .Story, parent: null, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: {}) }
-  thread.Item(id: 2, kind: .Comment, parent: 1, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: {})
+  if id == 1 { return thread.Item(id: 1, kind: .Story, parent: null, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: EMPTY) }
+  thread.Item(id: 2, kind: .Comment, parent: 1, poll: null, kids: [], parts: [], deleted: false, dead: false, fields: EMPTY)
 }
 
 proc fixture_batch(ids: List[Int], deadline: Int) -> Result[List[thread.Item], Error] { assert deadline > time.monotonic()?; [fixture(id)? for id in ids] }
