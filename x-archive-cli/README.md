@@ -57,7 +57,9 @@ partway through.
 XSH publishes the bookmarks and likes JSON files twice, first with saved posts
 and then with the media manifest. Each pass streams rows to a private staging
 directory beside the destination and replaces the previous file only after
-the complete stream has been received and synced.
+the complete stream has been received and synced. The same writer publishes
+`following.json` and `followers.json` separately as each list finishes. Each
+file retains the original user order and the count of rows in that file.
 
 A profile export writes `<root>/<handle>/` and is
 updated in place on every re-run: `x download <handle>` fetches only posts

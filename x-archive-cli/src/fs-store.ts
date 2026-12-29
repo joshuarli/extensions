@@ -5,7 +5,7 @@ import type { MediaExportResult } from "../../x-archive-core/src/export-types.ts
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { Schema } from "effect";
-import { BookmarkSchema, type RawBookmark } from "../../x-archive-core/src/parser.ts";
+import { BookmarkSchema, type ListedUser, type RawBookmark } from "../../x-archive-core/src/parser.ts";
 import { decodeBookmark } from "../../x-archive-core/src/raw.ts";
 import {
   ScanStateSchema,
@@ -261,7 +261,7 @@ export class FsLikesStore extends Collection<LikesScanState> implements LikesSto
 export type CollectionArchive = Awaited<ReturnType<FsBookmarksStore["archive"] | FsLikesStore["archive"]>>["archive"];
 type Manifest = Awaited<ReturnType<typeof buildMediaManifest>>;
 
-function frame(value: object, indent: string): string {
+function frame(value: object | string, indent: string): string {
   const json = JSON.stringify(value, null, 2).replaceAll("\n", "\n" + indent);
   return Buffer.byteLength(json) + "\n" + json;
 }
@@ -280,17 +280,39 @@ function* archiveFrames(archive: CollectionArchive, manifest?: Manifest) {
     yield* rows(archive.likes);
   }
   if (manifest) yield* rows(manifest);
+}
+
+function* socialFrames(accountId: string, capturedAt: string, users: readonly ListedUser[]) {
+  yield frame(accountId, "");
+  yield frame(capturedAt, "");
+  yield* rows(users);
+}
+
+function* complete(frames: Iterable<string>) {
+  yield* frames;
   yield "commit\n";
+}
+
+export async function publishSocialList(
+  dir: string, kind: "following" | "followers", accountId: string, capturedAt: string, users: readonly ListedUser[],
+): Promise<void> {
+  await publish(dir, kind, "initial", socialFrames(accountId, capturedAt, users));
 }
 
 export async function publishArchive(dir: string, archive: CollectionArchive, manifest?: Manifest): Promise<string> {
   const kind = "bookmarks" in archive ? "bookmarks" : "likes";
-  const args = [join(checkout, "x-archive/publish.xsh"), dir, kind, manifest ? "final" : "initial"];
+  return publish(dir, kind, manifest ? "final" : "initial", archiveFrames(archive, manifest));
+}
+
+async function publish(
+  dir: string, kind: Kind | "following" | "followers", phase: "initial" | "final", frames: Iterable<string>,
+): Promise<string> {
+  const args = [join(checkout, "x-archive/publish.xsh"), dir, kind, phase];
   // Finish the pending snapshot on cooperative Ctrl-C. A forced exit closes the pipe.
   const child = spawn(join(checkout, "xsh/run"), args, { detached: true, stdio: ["pipe", "ignore", "inherit"] });
   const [closed, sent] = await Promise.allSettled([
     once(child, "close"),
-    pipeline(archiveFrames(archive, manifest), child.stdin),
+    pipeline(complete(frames), child.stdin),
   ]);
   if (closed.status === "rejected") throw closed.reason;
   if (sent.status === "rejected") throw sent.reason;

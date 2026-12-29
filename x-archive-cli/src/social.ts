@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { join } from "node:path";
-import { archiveFolder } from "./fs-store.ts";
+import { archiveFolder, publishSocialList } from "./fs-store.ts";
 import { Schema } from "effect";
 import type { Backend } from "../../lib/cli.ts";
 import {
@@ -200,14 +200,10 @@ export async function downloadSocialLists(
   for (const operation of SOCIAL_OPERATIONS) {
     options.onStatus("Collecting " + operation + "…");
     const result = await collectList(session, credentials, operation, options, () => refresh(operation));
-    counts[operation.toLowerCase() as "following" | "followers"] = result.users.length;
+    const kind = operation === "Following" ? "following" : "followers";
+    counts[kind] = result.users.length;
     reasons.push(operation + ":" + result.reason);
-    writeJsonFile(join(outDir, operation.toLowerCase() + ".json"), {
-      account_id: session.userId,
-      captured_at: new Date().toISOString(),
-      count: result.users.length,
-      users: result.users,
-    }, 0o644);
+    await publishSocialList(outDir, kind, session.userId, new Date().toISOString(), result.users);
   }
   return { folder, ...counts, reason: reasons.join(", ") };
 }
