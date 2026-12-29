@@ -200,6 +200,15 @@ outputs recorded when the TypeScript version was retired. `x-profile/` and `inst
 - **X bookmarks, likes, following, followers** (`x-archive/`, extension-shared
   `x-archive-core`): credential capture, paging, merge, media, HTML and JSON output, legacy
   extension import. Match X status and media addresses strictly and reject any other host.
+  To reproduce the remaining ordering gap, use `["ä", "z", "a", "é"]` as
+  `sort_index` values in insertion order in the snapshot from
+  [the assembly test](../x-archive/tests/assembly.xsh). With
+  `defer_unsupported: true`, both native exports retain that order. The old
+  descending comparator, `keys.sort((a, b) => b.localeCompare(a, "en"))`,
+  produces `["z", "é", "ä", "a"]`. Revisit the explicit collator in
+  [XSH #1791](https://github.com/laputa-systems/xsh/issues/1791) before
+  changing the runtime. Keep the default machine order unchanged and check
+  media plan alignment as well as the two export orders.
 - **X discovery** (`x-discovery/`, `docs/x-discover`): the store,
   including deflated page blocks in old databases, every subcommand, ledger locks and resume.
   Use `collation.compare` for printable ASCII ties. Its tests compare all 9,025 pairs
