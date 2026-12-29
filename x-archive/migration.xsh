@@ -75,11 +75,11 @@ export proc initialize(dir: Path, kind: Kind) -> Result[Unit, Error] {
     }
     let items = present(posts)?
     let labels = kind == Bookmarks and present(folders)?
-    if items { import_posts(db, posts) }
-    if labels { import_folders(db, folders) }
+    if items { import_posts(db, posts)? }
+    if labels { import_folders(db, folders)? }
     if items or labels { let _ = db.execute("INSERT OR REPLACE INTO meta VALUES ('legacy_migrated', '1')")? }
     if version.is_empty() { let _ = db.execute("INSERT INTO meta VALUES ('schema_version', '1')")? }
-    db.commit()
+    db.commit()?
     if items { posts.rename(to: fp"{posts}.migrated", overwrite: true)? }
     if labels { folders.rename(to: fp"{folders}.migrated", overwrite: true)? }
     Ok(())

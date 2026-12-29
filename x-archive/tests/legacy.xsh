@@ -62,3 +62,23 @@ test reject_linked_inputs_and_unknown_schema { |ctx|
   assert migration.initialize(root, migration.Likes) is Err(_)
   assert path.read_text()? == "[]"
 }
+
+test commit_failure_preserves_legacy_sources { |ctx|
+  let root = test.temp_dir(ctx)?
+  let path = root / "bookmarks.db"
+  migration.initialize(root, migration.Bookmarks)?
+  with db = sqlite.open(path)? {
+    let _ = db.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")?
+    let _ = db.execute("CREATE TABLE pending (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)")?
+    let _ = db.execute("CREATE TRIGGER reject_commit AFTER INSERT ON posts BEGIN INSERT INTO pending VALUES (1); END")?
+  }
+  let posts = root / "bookmarks.json"
+  let folders = root / "folders.json"
+  let original = "[" + row("7")? + "]"
+  posts.write(original)?
+  folders.write("[]")?
+  assert migration.initialize(root, migration.Bookmarks) is Err(_)
+  assert posts.read_text()? == original
+  assert folders.read_text()? == "[]"
+  assert store.read(path)?.posts.is_empty()
+}
