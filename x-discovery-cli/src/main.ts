@@ -1,7 +1,8 @@
 import { createInterruptController, dieBySignal, UsageError } from "../../lib/cli.ts";
 import { readBrowserSession } from "../../lib/x-session.ts";
 import { parseArgs, USAGE } from "./args.ts";
-import { bootstrapCandidates, buildReport, collectFeed, deriveFindings, trackFinds } from "./run.ts";
+import { exitAs, runXshTool } from "../../lib/xsh-tool.ts";
+import { collectFeed } from "./run.ts";
 import { loadProject } from "../../x-discovery-core/src/project.ts";
 import { observeOperation } from "./observe.ts";
 import { enrichCandidates } from "./enrich.ts";
@@ -21,6 +22,10 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write("x-discovery-cli 0.2.0\n");
       return 0;
     }
+    if (command.kind === "bootstrap" || command.kind === "derive" || command.kind === "report" || command.kind === "track") {
+      interrupt.close();
+      return exitAs(await runXshTool("x-discovery/main.xsh", argv));
+    }
     const { args } = command;
     const project = loadProject(args.project);
     const status = (message: string): void => { process.stderr.write(message + "\n"); };
@@ -39,28 +44,6 @@ export async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write("run=" + summary.runId + " account=" + summary.accountId
         + " pages=" + summary.pages + " posts=" + summary.posts + " new=" + summary.newPosts
         + " reason=" + summary.stopReason + "\n" + summary.outDir + "\n");
-      return finish();
-    }
-    if (command.kind === "derive") {
-      const summary = await deriveFindings({ outDir: args.outDir, project, checkLinks: args.checkLinks });
-      process.stdout.write("posts=" + summary.posts + " topics=" + summary.topics
-        + " links=" + summary.links + " accounts=" + summary.accounts
-        + " cached=" + summary.cached + (summary.linkChecks === null ? "" : " linkChecks=" + summary.linkChecks) + "\n");
-      return finish();
-    }
-    if (command.kind === "report") {
-      process.stdout.write(buildReport(args.outDir));
-      return finish();
-    }
-    if (command.kind === "track") {
-      const result = trackFinds({ outDir: args.outDir, project, ledgerPath: args.ledger });
-      process.stdout.write("added=" + result.added + " duplicates=" + result.duplicates
-        + " accounts=" + result.accounts.length + "\n");
-      return finish();
-    }
-    if (command.kind === "bootstrap") {
-      const candidates = bootstrapCandidates(args.outDir);
-      process.stdout.write("candidates=" + candidates.length + " " + args.outDir + "/candidates.json\n");
       return finish();
     }
     if (command.kind === "follow") {

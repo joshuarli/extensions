@@ -11,10 +11,7 @@ const { connect, unexpected } = vi.hoisted(() => ({
 }));
 vi.mock("../../x-client-core/src/client.ts", () => ({ connectX: connect }));
 vi.mock("../../lib/x-session.ts", () => ({ readBrowserSession: unexpected }));
-vi.mock("../src/run.ts", () => ({
-  bootstrapCandidates: unexpected, buildReport: unexpected, collectFeed: unexpected,
-  deriveFindings: unexpected, trackFinds: unexpected,
-}));
+vi.mock("../src/run.ts", () => ({ collectFeed: unexpected }));
 vi.mock("../src/observe.ts", () => ({ observeOperation: unexpected }));
 vi.mock("../src/enrich.ts", () => ({ enrichCandidates: unexpected }));
 

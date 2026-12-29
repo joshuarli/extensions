@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { lockArchiveFile } from "../../lib/archive-lock.ts";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTempDir } from "../../lib/test/tmp.ts";
 import {
   DiscoveryStore,
@@ -13,7 +13,7 @@ import {
   readLedger,
   type DiscoveredPost,
 } from "../../x-discovery-core/src/index.ts";
-import { buildReport, deriveFindings, trackFinds } from "../src/run.ts";
+import { bootstrapCandidates, buildReport, deriveFindings, trackFinds } from "./reference.ts";
 
 let directory: string;
 let store: DiscoveryStore;
@@ -137,6 +137,23 @@ const native = (args: string[], env = {}) => spawnSync(dl, ["x", "discover", ...
   encoding: "utf8", env: { ...process.env, PATH: directory + ":" + process.env["PATH"], ...env },
 });
 
+it("runs the standalone local commands against the same saved data as dl", () => {
+  const entry = join(import.meta.dirname, "../src/cli.ts");
+  const direct = (command: string) => spawnSync(process.execPath, [entry, command, "--out", directory], {
+    encoding: "utf8", env: { ...process.env, X_ARCHIVE_DOWNLOADS: directory }, timeout: 10000,
+  });
+  for (const command of ["bootstrap", "derive", "report", "track"]) {
+    const expected = native([command], { X_ARCHIVE_DOWNLOADS: directory });
+    expect(expected.status, expected.stderr).toBe(0);
+    const result = direct(command);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(native([command], { X_ARCHIVE_DOWNLOADS: directory }).stdout);
+  }
+  expect(readLedger(join(directory, "finds.jsonl"))).toHaveLength(1);
+  writeFileSync(join(directory, "finds.jsonl"), "broken\n");
+  expect(direct("track").status).toBe(1);
+}, 30000);
+
 it("renders the stored report and coordinates ledger writes with the Node lock", async () => {
   const project = loadProject("movies");
   await deriveFindings({ outDir: directory, project });
@@ -172,9 +189,13 @@ it("bootstraps one candidate from a bookmark and a like without Node", () => {
   }
   const result = native(["bootstrap"], { X_ARCHIVE_DOWNLOADS: directory });
   expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(readFileSync(join(directory, "candidates.json"), "utf8"))).toEqual([
+  const candidates = JSON.parse(readFileSync(join(directory, "candidates.json"), "utf8"));
+  expect(candidates).toEqual([
     { author_id: "900", handle: "dave", posts: 2, sources: ["bookmarks", "likes"], examples: ["bookmarks", "likes"] },
   ]);
+  vi.stubEnv("X_ARCHIVE_DOWNLOADS", directory);
+  try { expect(candidates).toEqual(bootstrapCandidates(directory)); }
+  finally { vi.unstubAllEnvs(); }
 });
 
 it("shares project judgments, rank order and cache keys across the native and reference commands", async () => {

@@ -360,6 +360,7 @@
   "x-discovery-cli/test/follow.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
   "x-discovery-cli/test/main.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
   "x-discovery-cli/test/observe.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
+  "x-discovery-cli/test/reference.ts": "test: compare native discovery output with the TypeScript implementation",
   "x-discovery-cli/test/run.test.ts": "test: x-discovery-cli fixtures and compatibility checks against JS behavior",
   "x-discovery-core/src/accounts.ts": "pending: x-discovery-core host implementation until native differential parity",
   "x-discovery-core/src/bootstrap.ts": "pending: x-discovery-core host implementation until native differential parity",
