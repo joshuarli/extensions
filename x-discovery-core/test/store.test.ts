@@ -177,6 +177,56 @@ describe("DiscoveryStore", () => {
   });
 });
 
+describe("native discovery schema", () => {
+  it.each(["", ":memory:"])("initializes a connection-local database at %j", (path) => {
+    const local = new DiscoveryStore(path);
+    try {
+      const run = newRun("42", "home-for-you", 1);
+      local.beginRun(run);
+      expect(local.runs()).toEqual([run]);
+      expect(local.allPosts()).toEqual([]);
+    } finally { local.close(); }
+  });
+
+  it("reopens an up-to-date WAL database while another writer holds the lock", () => {
+    const path = join(directory, "discovery.db");
+    const writer = new DatabaseSync(path);
+    try {
+      expect(writer.prepare("PRAGMA journal_mode").get()).toMatchObject({ journal_mode: "wal" });
+      writer.exec("BEGIN IMMEDIATE");
+      const reader = new DiscoveryStore(path);
+      try { expect(reader.runs()).toEqual([]); } finally { reader.close(); }
+    } finally { writer.close(); }
+  });
+
+  it("rolls both legacy layouts back on a failed page migration and retries without losing observations", () => {
+    const path = join(directory, "legacy.db");
+    const db = new DatabaseSync(path);
+    try {
+      db.exec(`
+        CREATE TABLE observations (run_id TEXT, entry_id TEXT, position INTEGER, tweet_id TEXT,
+          author_id TEXT, author_handle TEXT, relationship TEXT, observed_at TEXT, PRIMARY KEY(run_id, entry_id));
+        INSERT INTO observations VALUES ('run','entry',2,'123',NULL,NULL,'original','then');
+        CREATE TABLE raw_pages (run_id TEXT, page INTEGER, json TEXT, PRIMARY KEY(run_id,page));
+        INSERT INTO raw_pages VALUES ('run',1,'{"first":true}'), ('run',2,NULL);
+      `);
+      expect(() => new DiscoveryStore(path)).toThrow(/Incomplete legacy discovery page migration/);
+      expect(db.prepare("SELECT name FROM pragma_table_info('observations') WHERE name='page'").get()).toBeUndefined();
+      expect(db.prepare("SELECT json FROM raw_pages ORDER BY page").all()).toEqual([{ json: '{"first":true}' }, { json: null }]);
+      db.exec("UPDATE raw_pages SET json='{}' WHERE page=2");
+      const migrated = new DiscoveryStore(path);
+      try {
+        expect(migrated.observations("run")).toEqual([{
+          runId: "run", page: 0, entryId: "entry", position: 2, tweetId: "123",
+          authorId: null, authorHandle: null, relationship: "original", observedAt: "then",
+        }]);
+        expect(migrated.rawPage("run", 1)).toEqual({ first: true });
+        expect(migrated.rawPage("run", 2)).toEqual({});
+      } finally { migrated.close(); }
+    } finally { db.close(); }
+  });
+});
+
 describe("raw page storage migration", () => {
   function legacyDatabase(path: string): DatabaseSync {
     const db = new DatabaseSync(path);
@@ -193,6 +243,24 @@ describe("raw page storage migration", () => {
       db.close();
     }
   }
+
+  it("preserves multiple batches and a UTF-8 page larger than the native query limit", () => {
+    const path = join(directory, "large-legacy.db");
+    const db = legacyDatabase(path);
+    const large = "a".repeat(8 * 1024 * 1024 - 2) + "桜" + "b".repeat(8 * 1024 * 1024);
+    try {
+      const put = db.prepare("INSERT INTO raw_pages VALUES (?, ?, ?)");
+      db.exec("BEGIN");
+      for (let i = 0; i < 257; i++) put.run("a", i, JSON.stringify({ page: i }));
+      put.run("b", 0, JSON.stringify(large));
+      db.exec("COMMIT");
+    } finally { db.close(); }
+    const migrated = new DiscoveryStore(path);
+    try {
+      for (let i = 0; i < 257; i++) expect(migrated.rawPage("a", i)).toEqual({ page: i });
+      expect(migrated.rawPage("b", 0) === large).toBe(true);
+    } finally { migrated.close(); }
+  });
 
   it("migrates an empty legacy table before writing compressed pages", () => {
     const path = join(directory, "empty-legacy.db");
