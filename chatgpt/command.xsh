@@ -1,6 +1,7 @@
 ##! Validate ChatGPT download flags before starting the host.
 
 use arguments
+use listing
 use media_size
 
 type Option = {name: Str, value: Str, description: Str}
@@ -106,7 +107,26 @@ export proc dedup_root(words: List[Str], host: Bool) -> Result[Str?, Error] {
   output(parsed.values, host)
 }
 
-## Encode the download flags for the host that converts timestamps and limits.
+# Date.parse also accepts local wall times and dates outside the XSH calendar range.
+proc bound(text: Str?) -> Int? {
+  guard let value = text else { return null }
+  if value.byte_len() != 10 and !rx"T.*(Z|[+-][0-9]{2}:?[0-9]{2})$".matches(value) { return null }
+  listing.timestamp(value) ?? null
+}
+
+# Preserve the original spelling for Number() syntax outside safe decimal conversion.
+pure record_limit(text: Str?) -> Result[Any, Error] {
+  guard let value = text else { return null }
+  if !rx"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$".matches(value) { return value }
+  guard let number = value.parse_float() else { return value }
+  if number > 9007199254740991.0 { return value }
+  if number < 1.0 or number.floor().float() != number {
+    fail f"--limit must be a positive integer, got \"{value}\"."
+  }
+  number.floor()
+}
+
+## Encode the download flags, preserving the timestamp strings for the manifest.
 export proc download(words: List[Str]) -> Result[Str, Error] {
   let values = [option.name for option in options() if option.value != ""]
   let flags = [option.name for option in options() if option.value == ""]
@@ -116,16 +136,20 @@ export proc download(words: List[Str]) -> Result[Str, Error] {
   if field not in ["created", "updated"] {
     return json.encode({kind: "usage", message: f"--time-field must be \"created\" or \"updated\", got \"{field}\"."})?
   }
-  # The host reports an invalid timestamp before an invalid media size.
-  let size = media_size.parse(v.get("max-media-size") ?? media_size.DEFAULT_SIZE)
   let since = v.get("since") ?? null
   let end = v.get("until") ?? null
+  let bounds = {since, until: end, sinceMs: bound(since), untilMs: bound(end)}
+  let size = media_size.parse(v.get("max-media-size") ?? media_size.DEFAULT_SIZE)
   if let Err(e) = size {
-    return json.encode({kind: "size-error", since, until: end, message: e.message})?
+    return json.encode({...bounds, kind: "value-error", message: e.message})?
+  }
+  let limit = record_limit(v.get("limit") ?? null)
+  if let Err(e) = limit {
+    return json.encode({...bounds, kind: "value-error", message: e.message})?
   }
   json.encode({
-    kind: "download", since, until: end, timeField: field,
-    out: output(v, true)?, limit: v.get("limit") ?? null, maxMediaBytes: size?,
+    ...bounds, kind: "download", timeField: field,
+    out: output(v, true)?, limit: limit?, maxMediaBytes: size?,
     includeArchived: "include-archived" in parsed.flags, noMedia: "no-media" in parsed.flags,
     backend: v.get("backend") ?? null, session: v.get("session") ?? null, cdpUrl: v.get("cdp-url") ?? null,
   })?

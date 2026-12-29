@@ -125,10 +125,16 @@ derived from file ids and optional pointer file names only.
 
 - `chatgpt/main.xsh` dispatches every public ChatGPT command. It handles
   option syntax errors before launching Node. `chatgpt/command.xsh` validates
-  download flags, the time field and media sizes. The direct Node entry
-  point uses the same parser through `chatgpt/options.xsh`.
-- `src/args.ts` checks the resulting JSON and retains JavaScript date and
-  limit conversions, output path defaults and diagnostic ordering.
+  download flags, the time field and media sizes. It converts calendar
+  dates and ISO timestamps with explicit offsets to milliseconds, retaining
+  the original text. It also converts safe decimal record limits, including
+  scientific notation. The direct Node entry point uses the same parser
+  through `chatgpt/options.xsh`.
+- `src/args.ts` checks the resulting JSON. It uses JavaScript for local wall
+  times, other dates the native calendar cannot parse, and numeric syntax
+  or ranges outside the native conversion. This preserves the original CLI
+  behavior, including timestamp errors taking precedence over size and limit
+  errors.
 - `src/backend.ts` — `createBackendResolver` configured for this CLI.
 - `src/browser.ts` — CDP attach/page discovery and the `ChatgptTransport`
   implementation backed by in-page `fetch`, including `getBytes` for media.
