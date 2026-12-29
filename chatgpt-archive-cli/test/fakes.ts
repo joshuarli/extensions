@@ -1,3 +1,4 @@
+import { mediaErrorBody } from "../../lib/media.ts";
 import { join } from "node:path";
 import { FakeTransport, makeDeps } from "../../chatgpt-archive-core/test/fakes.ts";
 import { createChatgptArchive, decodeArchiveState, encodeArchiveState, emptyArchiveState, type ArchiveState, extractMediaJobs, type MediaJob } from "../../chatgpt-archive-core/src/index.ts";
@@ -82,6 +83,7 @@ function readArchiveState(
 }
 
 export interface FakeFs extends ReferenceFiles {
+  writeBytes(path: string, bytes: Uint8Array): void;
   listDirs(path: string): readonly string[];
   files: Map<string, string>;
   bytes: Map<string, Uint8Array>;
@@ -196,6 +198,22 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
     },
     exists(path) {
       return filesByName.has(path) || bytesByName.has(path);
+    },
+    saveAttachment(dir, filename, bytes, limit) {
+      const target = join(dir, filename);
+      if (this.exists(target)) return "existing";
+      if (bytes.length === 0) throw new Error("empty media response");
+      const body = mediaErrorBody(bytes);
+      if (body !== null) throw new Error("media response is an error: " + body);
+      if (limit > 0 && bytes.length > limit) return "oversized";
+      const part = target + ".part";
+      try {
+        this.writeBytes(part, bytes);
+        this.rename(part, target);
+        return "saved";
+      } finally {
+        this.remove(part);
+      }
     },
     writeBytes(path, bytes) {
       bytesByName.set(path, bytes.slice());

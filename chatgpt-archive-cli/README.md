@@ -100,8 +100,9 @@ By default the CLI also downloads media referenced by the archived records.
 It extracts `file-service://<id>` pointers (including object `asset_pointer`
 values) and `library_file_id` references from `message.metadata.content_references`,
 then requests `GET /backend-api/files/{id}/download` through the signed-in
-browser page. Bytes are written to `media/<sanitized-name>-<hash>.bin` through a
-`.part` file that is renamed into place only after a complete response. Existing
+browser page. XSH writes a private file in a unique staging directory and
+hard-links it to `media/<sanitized-name>-<hash>.bin` only after checking the
+complete response. A pre-existing `.part` file is left alone. Existing
 complete files are skipped and never overwritten, and up to four downloads run
 at once.
 
@@ -137,8 +138,10 @@ derived from file ids and optional pointer file names only.
 - `chatgpt/plan-media.xsh` reads the saved records line by line, keeps the
   first filename for each attachment across versions, and emits one JSON job
   per line. The disk-backed store stops the planner on cancellation.
-- `src/media.ts` — bounded-concurrency downloads, atomic `.part` rename and
-  failure collection.
+- `src/media.ts` coordinates up to four downloads and records outcomes.
+  `chatgpt/save-media.xsh` checks response lengths, rejects empty bodies and
+  JSON errors, and publishes files without overwriting an existing attachment.
+  Oversized responses pass only the first 2 KiB for error detection.
 - `chatgpt/summarize.xsh` builds the manifest and checkpoint from the latest
   valid records, coverage for both scopes and a hash of every byte in the history.
   This includes an interrupted

@@ -1,10 +1,12 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { extractMediaJobs, sanitizeMediaFilename } from "../../chatgpt-archive-core/src/index.ts";
 import { parseArgs } from "../src/args.ts";
 import { formatSummary, runDownload } from "../src/download.ts";
 import { MEDIA_DIRECTORY, downloadMediaJobs } from "../src/media.ts";
-import type { ArchiveFs } from "../src/storage.ts";
+import { createNodeArchiveFs, type ArchiveFs } from "../src/storage.ts";
 import { chat, createFakeArchive, createMemoryFs, createReporter, type FakeFs } from "./fakes.ts";
 
 const NOW = Date.parse("2026-11-22T10:30:00Z");
@@ -176,5 +178,54 @@ describe("media download in the archive CLI", () => {
     expect(fs.bytes.size).toBe(0);
     expect(reporter.reports.find((report) => report.phase === "media")?.note).toBe("disabled");
     expect(JSON.parse(fs.files.get(MANIFEST)!)).toMatchObject({ media: summary.media });
+  });
+});
+
+describe("native attachment publication", () => {
+  it("matches the reference for failures, skipped files and large binary input", ({ onTestFinished }) => {
+    const dir = mkdtempSync(join(tmpdir(), "attachments-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const disk = createNodeArchiveFs(), memory = createMemoryFs();
+    const target = join(dir, IMAGE_FILE);
+    writeFileSync(target + ".part", "foreign stage");
+    const check = (bytes: Uint8Array, limit: number) => {
+      const save = (fs: ArchiveFs) => {
+        try { return fs.saveAttachment(dir, IMAGE_FILE, bytes, limit); }
+        catch (error) { return error instanceof Error ? error.message : String(error); }
+      };
+      expect(save(disk)).toEqual(save(memory));
+    };
+    check(Buffer.alloc(0), 0);
+    check(Buffer.from('{"status":"error","error_type":"expired"}'), 10);
+    check(Buffer.from("\ufeff" + JSON.stringify({ status: "error", error_code: "missing", detail: "😀".repeat(100) })), 0);
+    check(Buffer.from("limit"), 4);
+    expect(readdirSync(dir)).toEqual([IMAGE_FILE + ".part"]);
+    const bytes = Buffer.alloc(17 * 1024 * 1024, 0xff);
+    bytes[0] = 0;
+    bytes[bytes.length - 1] = 1;
+    check(bytes, 16 * 1024 * 1024);
+    expect(readdirSync(dir)).toEqual([IMAGE_FILE + ".part"]);
+    check(bytes, 0);
+    check(Buffer.from("replacement"), 0);
+    expect(statSync(target).mode & 0o777).toBe(0o600 & ~process.umask());
+    expect(readFileSync(target).equals(bytes)).toBe(true);
+    expect(readFileSync(target + ".part", "utf8")).toBe("foreign stage");
+    expect(readdirSync(dir).sort()).toEqual([IMAGE_FILE, IMAGE_FILE + ".part"]);
+  });
+
+  it("matches a full run and resume on disk against the in-memory archive", async ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "attachments-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const disk = createNodeArchiveFs(), memory = createMemoryFs();
+    const run = (fs: ArchiveFs, maxMediaBytes: number) => runDownload(
+      { options: { ...options(), outRoot: root, maxMediaBytes } },
+      { archive: archive(), fs, reporter: createReporter(), now: () => NOW },
+    );
+    for (const limit of [2, 3, 0]) {
+      const actual = await run(disk, limit);
+      expect(actual).toEqual(await run(memory, limit));
+      expect(readFileSync(actual.manifestPath, "utf8")).toEqual(memory.files.get(actual.manifestPath));
+      for (const [path, bytes] of memory.bytes) expect(readFileSync(path).equals(bytes)).toBe(true);
+    }
   });
 });

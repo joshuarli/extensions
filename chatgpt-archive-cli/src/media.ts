@@ -5,7 +5,6 @@ import {
   type MediaJob,
   type MediaManifest,
 } from "../../chatgpt-archive-core/src/index.ts";
-import { mediaErrorBody } from "../../lib/media.ts";
 import type { ProgressReporter } from "../../lib/progress.ts";
 import type { ArchiveFs } from "./storage.ts";
 
@@ -14,14 +13,6 @@ const MAX_CONCURRENCY = 4;
 
 function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function discard(fs: ArchiveFs, path: string): void {
-  try {
-    fs.remove(path);
-  } catch {
-    return;
-  }
 }
 
 export interface MediaDownloadDeps {
@@ -55,23 +46,17 @@ export async function downloadMediaJobs(deps: MediaDownloadDeps): Promise<MediaM
       if (index >= jobs.length) return;
       const job = jobs[index]!;
       const target = join(mediaDir, job.filename);
-      const part = target + ".part";
       if (fs.exists(target)) {
         skipped++;
       } else {
         try {
           const bytes = await archive.getMediaBytes(job.path);
           if (signal?.aborted) return;
-          if (bytes.length === 0) throw new Error("empty media response");
-          const errorBody = mediaErrorBody(bytes);
-          if (errorBody !== null) throw new Error("media response is an error: " + errorBody);
-          if (maxMediaBytes > 0 && bytes.length > maxMediaBytes) {
-            oversized.push(job.id);
+          const outcome = fs.saveAttachment(mediaDir, job.filename, bytes, maxMediaBytes);
+          if (outcome === "saved") downloaded++;
+          else {
+            if (outcome === "oversized") oversized.push(job.id);
             skipped++;
-          } else {
-            fs.writeBytes(part, bytes);
-            fs.rename(part, target);
-            downloaded++;
           }
         } catch (error) {
           if (signal?.aborted) return;
@@ -81,8 +66,6 @@ export async function downloadMediaJobs(deps: MediaDownloadDeps): Promise<MediaM
             failed++;
             errors.push({ id: job.id, error: describeError(error) });
           }
-        } finally {
-          discard(fs, part);
         }
       }
       done++;
