@@ -14,12 +14,12 @@ import type {
   TimeField,
 } from "../../chatgpt-archive-core/src/index.ts";
 import type { ProgressReport, ProgressReporter } from "../../lib/progress.ts";
-import type { ArchiveFs, PendingRecord } from "../src/storage.ts";
+import type { ArchiveFs } from "../src/storage.ts";
 import { sha256Hex, splitLines, type ReferenceFiles } from "./reference.ts";
 
 const reference = createChatgptArchive(makeDeps(new FakeTransport()).deps);
 
-export async function referenceLine({ chat, body }: PendingRecord): Promise<string> {
+export async function referenceLine({ chat, body }: { chat: ChatRef; body: string }): Promise<string> {
   return reference.encodeRecordLine(await reference.toArchivedRecord(chat, JSON.parse(body)));
 }
 
@@ -110,7 +110,7 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       this.mkdir(outputDir);
       return { outputDir, state: readArchiveState(this, root, outputDir, accountId, createFakeArchive()) };
     },
-    select(path, chats, window, limit) {
+    async writeRecords(path, { chats, window, limit }, start, read) {
       const existing = this.readText(path) ?? "";
       const archive = createFakeArchive();
       const saved = scanRecordLines(existing, archive).byId;
@@ -125,8 +125,21 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
         if (record && record.updatedMs >= chat.updatedMs && record.title === chat.title) continue;
         todo.push({ index, refresh: line !== undefined });
       }
+      const picks = limit === null ? todo : todo.slice(0, limit);
+      const append = recordAppender(this, path, existing);
+      start(picks.length);
+      let written = 0;
+      let refreshed = 0;
+      for (const pick of picks) {
+        const chat = chats[pick.index]!;
+        const body = await read(chat, written, picks.length);
+        if (body === null) break;
+        append(await referenceLine({ chat, body }));
+        if (pick.refresh) refreshed++;
+        written++;
+      }
       return {
-        todo: limit === null ? todo : todo.slice(0, limit),
+        total: picks.length, written, refreshed,
         skipped: chats.filter(chat => saved.has(chat.id)).length,
       };
     },
@@ -192,10 +205,6 @@ export function createMemoryFs(files: Record<string, string> = {}): ArchiveFs & 
       for (const line of text.split("\n")) {
         if (line !== "") yield line;
       }
-    },
-    async appendRecords(path, records) {
-      const append = recordAppender(this, path, this.readText(path) ?? "");
-      for await (const item of records) append(await referenceLine(item));
     },
     appendText(path, text) {
       filesByName.set(path, (filesByName.get(path) ?? "") + text);

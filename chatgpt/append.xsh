@@ -1,30 +1,43 @@
-##! Append one complete JSONL record before acknowledging the next fetch.
+##! Request one selected body at a time and acknowledge only completed appends.
 
 use history
 use store
 
-proc write_records(path: Path) -> Result[Unit, Error] {
-  var count = 0
-  while true {
-    let size = io.stdin_line()?
-    if size == "" { break }
-    var remaining = size.parse_int()?
-    if remaining <= 0 { fail "Invalid conversation record size." }
-    var chunks: List[Bytes] = []
-    while remaining > 0 {
-      let chunk = io.stdin_read(if remaining > 65536 { 65536 } else { remaining })?
-      if chunk.len() == 0 { fail "Incomplete conversation record." }
-      chunks += [chunk]
-      remaining -= chunk.len()
-    }
-    let parts = bytes.concat(chunks).utf8()?.split("\n")
-    if parts.len() != 2 { fail "Expected listing metadata and one conversation body." }
-    let chat = json.decode(parts[0])?.require(history.Chat)?
-    store.append(path, history.encode_record(chat, parts[1])?)
-    count += 1
-    print $count
-    io.flush_stdout()
+type Input = {chats: List[history.Chat], window: history.Window, limit: Int?}
+
+proc frame() -> Result[Str, Error] {
+  let size = io.stdin_line()?
+  if size == "" { fail "Incomplete conversation record." }
+  var remaining = size.parse_int()?
+  if remaining < 0 { fail "Invalid conversation record size." }
+  if remaining == 0 { return "" }
+  var chunks: List[Bytes] = []
+  while remaining > 0 {
+    let chunk = io.stdin_read(if remaining > 65536 { 65536 } else { remaining })?
+    if chunk.len() == 0 { fail "Incomplete conversation record." }
+    chunks += [chunk]
+    remaining -= chunk.len()
   }
+  bytes.concat(chunks).utf8()
+}
+
+proc write_records(path: Path) -> Result[Unit, Error] {
+  let input = json.decode(frame()?)?.require(Input)?
+  let saved = history.scan(path)?.by_id
+  let selection = history.select_chats(saved, input.chats, input.window, input.limit)?
+  let total = selection.todo.len()
+  var written = 0
+  var refreshed = 0
+  for pick in selection.todo {
+    print (json.encode({index: pick.index, total, written})?)
+    io.flush_stdout()
+    let body = frame()?
+    if body == "" { break }
+    store.append(path, history.encode_record(input.chats[pick.index], body)?)
+    written += 1
+    if pick.refresh { refreshed += 1 }
+  }
+  print (json.encode({total, written, refreshed, skipped: selection.skipped})?)
   Ok(())
 }
 

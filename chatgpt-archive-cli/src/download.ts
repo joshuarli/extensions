@@ -91,37 +91,23 @@ export async function runDownload(input: RunInput, deps: RunDeps): Promise<Downl
   }
 
   const chats = [...active.chats, ...archived.chats];
-  const { todo, skipped } = fs.select(recordsPath, chats, {
-    field: options.timeField, since: options.sinceMs, until: options.untilMs,
-  }, options.limit);
-
-  let written = 0;
-  let refreshed = 0;
-  reporter.update({ phase: "records", done: 0, total: todo.length });
-  async function* records() {
-    for (let index = 0; index < todo.length; index++) {
-      if (signal?.aborted) {
-        stopped = true;
-        break;
-      }
-      const pick = todo[index]!;
-      const chat = chats[pick.index]!;
-      reporter.update({ phase: "records", done: index, total: todo.length, note: chat.title });
-      let record: unknown;
-      try {
-        record = await archive.record(chat.id);
-      } catch (error) {
-        if (!signal?.aborted) throw error;
-        stopped = true;
-        break;
-      }
-      yield { chat, body: JSON.stringify(record) };
-      if (pick.refresh) refreshed++;
-      written++;
+  const { written, refreshed, skipped, total: selected } = await fs.writeRecords(recordsPath, {
+    chats, window: { field: options.timeField, since: options.sinceMs, until: options.untilMs }, limit: options.limit,
+  }, total => reporter.update({ phase: "records", done: 0, total }), async (chat, done, total) => {
+    if (signal?.aborted) {
+      stopped = true;
+      return null;
     }
-  }
-  if (todo.length > 0) await fs.appendRecords(recordsPath, records());
-  reporter.update({ phase: "records", done: written, total: todo.length });
+    reporter.update({ phase: "records", done, total, note: chat.title });
+    try {
+      return JSON.stringify(await archive.record(chat.id));
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+      stopped = true;
+      return null;
+    }
+  });
+  reporter.update({ phase: "records", done: written, total: selected });
 
   let media: MediaManifest = { downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [] };
   if (options.noMedia) {

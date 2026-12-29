@@ -12,8 +12,12 @@ function pending(id: string, title: string, record: unknown = { id }) {
   return { chat: chat(id, title, 1), body: JSON.stringify(record) };
 }
 
-function payload(item: ReturnType<typeof pending>): string {
-  return JSON.stringify(item.chat) + "\n" + item.body;
+function plan(items: ReturnType<typeof pending>[]) {
+  return { chats: items.map(item => item.chat), window: { field: "updated" as const, since: null, until: null }, limit: null };
+}
+
+function frame(value: string): string {
+  return Buffer.byteLength(value) + "\n" + value;
 }
 
 describe("native record writer", () => {
@@ -27,11 +31,16 @@ describe("native record writer", () => {
       pending("reserved", "literal", JSON.parse('{"__proto__":{"v":2},"a":3}')),
     ];
     try {
-      await createDiskFixture().appendRecords(path, (async function* () { yield* values; })());
+      const disk = createDiskFixture();
+      const read = vi.fn(async (_chat: unknown, done: number) => values[done]!.body);
+      expect(await disk.writeRecords(path, plan(values), vi.fn(), read)).toEqual({
+        written: values.length, total: values.length, refreshed: 0, skipped: 0,
+      });
       expect(readFileSync(path, "utf8")).toBe((await Promise.all(values.map(referenceLine))).join("\n") + "\n");
-      expect(createDiskFixture().select(path, values.map(item => item.chat), {
-        field: "updated", since: null, until: null,
-      }, null)).toEqual({ todo: [], skipped: values.length });
+      expect(await disk.writeRecords(path, plan(values), vi.fn(), read)).toEqual({
+        written: 0, total: 0, refreshed: 0, skipped: values.length,
+      });
+      expect(read).toHaveBeenCalledTimes(values.length);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -40,31 +49,52 @@ describe("native record writer", () => {
     const path = join(dir, "records.jsonl");
     const first = pending("a", "猫😀".repeat(24000));
     const second = pending("b", "Second");
-    async function* records() {
-      yield first;
+    const input = plan([first, second, pending("c", "third")]);
+    async function read(_chat: unknown, done: number) {
+      if (done === 0) return first.body;
+      if (done === 2) throw new Error("source stopped");
       expect(readFileSync(path, "utf8")).toBe(await referenceLine(first) + "\n");
       expect(statSync(path).mode & 0o777).toBe(0o600 & ~process.umask());
-      yield second;
-      throw new Error("source stopped");
+      return second.body;
     }
     try {
-      await expect(createDiskFixture().appendRecords(path, records())).rejects.toThrow("source stopped");
+      await expect(createDiskFixture().writeRecords(path, input, vi.fn(), read)).rejects.toThrow("source stopped");
       expect(readFileSync(path, "utf8")).toBe(await referenceLine(first) + "\n" + await referenceLine(second) + "\n");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("counts only committed refreshes on stop and requests the remaining rows on resume", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chatgpt-stop-"));
+    const path = join(dir, "records.jsonl");
+    const prior = pending("changed", "original");
+    const items = [pending("changed", "updated"), pending("next", "next"), pending("last", "last")];
+    const disk = createDiskFixture();
+    try {
+      const original = await referenceLine(prior) + "\n";
+      writeFileSync(path, original);
+      const start = vi.fn();
+      const read = vi.fn(async (_chat: unknown, done: number) => done === 0 ? items[0]!.body : null);
+      expect(await disk.writeRecords(path, plan(items), start, read)).toEqual({
+        total: 3, written: 1, refreshed: 1, skipped: 1,
+      });
+      expect(start).toHaveBeenCalledExactlyOnceWith(3);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(readFileSync(path, "utf8")).toBe(original + await referenceLine(items[0]!) + "\n");
+      expect(await disk.writeRecords(path, plan(items), vi.fn(), async row => JSON.stringify({ id: row.id })))
+        .toEqual({ total: 2, written: 2, refreshed: 0, skipped: 1 });
+      expect(readFileSync(path, "utf8")).toBe(original + (await Promise.all(items.map(referenceLine))).join("\n") + "\n");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("stops requesting records when the writer refuses a malformed line", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-invalid-"));
     const path = join(dir, "records.jsonl");
-    let advanced = false;
-    async function* records() {
-      yield { chat: chat("a", "invalid", 1), body: "{" };
-      advanced = true;
-    }
+    const input = plan([pending("a", "invalid"), pending("b", "never")]);
+    const read = vi.fn(async () => "{");
     try {
       writeFileSync(path, "torn");
-      await expect(createDiskFixture().appendRecords(path, records())).rejects.toThrow(/not confirmed/);
-      expect(advanced).toBe(false);
+      await expect(createDiskFixture().writeRecords(path, input, vi.fn(), read)).rejects.toThrow(/not confirmed/);
+      expect(read).toHaveBeenCalledTimes(1);
       expect(readFileSync(path, "utf8")).toBe("torn");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -73,14 +103,17 @@ describe("native record writer", () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-adjacent-"));
     const path = join(dir, "records.jsonl");
     const root = join(import.meta.dirname, "../..");
-    const lines = [pending("one", "😀".repeat(17000)), pending("two", "雪"), pending("three", "last")];
+    const lines = [pending("one", "😀".repeat(17000), { text: "映画😀".repeat(12000) }), pending("two", "雪"), pending("three", "last")];
     try {
       const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
-        input: lines.map(payload).map(line => Buffer.byteLength(line) + "\n" + line).join(""),
+        input: frame(JSON.stringify(plan(lines))) + lines.map(item => frame(item.body)).join(""),
         encoding: "utf8", timeout: 10000,
       });
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toBe("1\n2\n3\n");
+      expect(result.stdout.trim().split("\n").map(line => JSON.parse(line))).toEqual([
+        { index: 0, total: 3, written: 0 }, { index: 1, total: 3, written: 1 }, { index: 2, total: 3, written: 2 },
+        { total: 3, written: 3, refreshed: 0, skipped: 0 },
+      ]);
       expect(readFileSync(path, "utf8")).toBe((await Promise.all(lines.map(referenceLine))).join("\n") + "\n");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -89,15 +122,16 @@ describe("native record writer", () => {
     const dir = mkdtempSync(join(tmpdir(), "chatgpt-truncated-"));
     const path = join(dir, "records.jsonl");
     const root = join(import.meta.dirname, "../..");
-    const line = payload(pending("a", "title"));
+    const item = pending("a", "title");
+    const line = item.body;
     try {
       writeFileSync(path, "torn");
       const result = spawnSync(join(root, "xsh/run"), [join(root, "chatgpt/append.xsh"), path], {
-        input: (Buffer.byteLength(line) + 1) + "\n" + line, encoding: "utf8", timeout: 10000,
+        input: frame(JSON.stringify(plan([item]))) + (Buffer.byteLength(line) + 1) + "\n" + line, encoding: "utf8", timeout: 10000,
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain("Incomplete conversation record");
-      expect(result.stdout).toBe("");
+      expect(JSON.parse(result.stdout)).toEqual({ index: 0, total: 1, written: 0 });
       expect(readFileSync(path, "utf8")).toBe("torn");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

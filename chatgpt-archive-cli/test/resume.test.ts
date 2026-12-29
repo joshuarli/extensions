@@ -139,7 +139,7 @@ describe("real filesystem recovery", () => {
     } finally { rmSync(outRoot, { recursive: true, force: true }); }
   });
 
-  it("selects the first in-range occurrence and counts every previously saved listing entry", () => {
+  it("selects the first in-range occurrence and counts every previously saved listing entry", async () => {
     const root = mkdtempSync(join(tmpdir(), "chatgpt-window-"));
     const path = join(root, "records.jsonl");
     const disk = createDiskFixture();
@@ -150,16 +150,22 @@ describe("real filesystem recovery", () => {
       chat("new", "New", 3, 4),
     ];
     try {
-      for (const fs of [disk, reference]) {
+      async function run(fs: typeof disk, field: "created" | "updated", limit: number | null) {
         fs.writeText(path, [lineFor("a", "Before"), lineFor("b", "Known", 2, 2)].join("\n"));
+        const indices: number[] = [];
+        const counts = await fs.writeRecords(path, {
+          chats: rows, window: { field, since: 2, until: 4 }, limit,
+        }, () => {}, async row => {
+          indices.push(rows.indexOf(row));
+          return "{}";
+        });
+        return { indices, ...counts };
       }
-      const window = { field: "updated" as const, since: 2, until: 4 };
-      expect(disk.select(path, rows, window, 1)).toEqual({
-        todo: [{ index: 2, refresh: true }], skipped: 4,
+      expect(await run(disk, "updated", 1)).toEqual({
+        indices: [2], written: 1, total: 1, refreshed: 1, skipped: 4,
       });
       for (const field of ["created", "updated"] as const) {
-        const bounds = { ...window, field };
-        expect(disk.select(path, rows, bounds, null)).toEqual(reference.select(path, rows, bounds, null));
+        expect(await run(disk, field, null)).toEqual(await run(reference, field, null));
       }
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

@@ -171,16 +171,16 @@ derived from file ids and optional pointer file names only.
   manifest before importing daily archives. A conflicting account ID stops the
   download even when both IDs map to the same folder. Only a missing checkpoint
   permits import. Repeating an interrupted import preserves existing records.
-- `chatgpt/select.xsh` indexes the latest saved metadata per ID and returns
-  positions in the active and archived listings and refresh flags. Only in-range
-  entries participate in deduplication.
-- `chatgpt/append.xsh` receives a length-prefixed pair of JSON values for
-  each conversation, its listing metadata and original body. It builds the
-  record envelope and URL, hashes a canonical copy and preserves the body’s
-  original key order. It checks the previous line ending under the file lock
-  before appending. The CLI waits for the
-  record count before requesting the next chat. An unconfirmed write stops the
-  run before manifest and checkpoint publication, even during interruption.
+- `chatgpt/append.xsh` receives the listings, time window and limit in one
+  length-prefixed frame. It indexes the latest saved metadata per ID and
+  requests one listing position at a time. Only in-range entries participate
+  in deduplication. The host returns a length-prefixed JSON body or a zero
+  length to stop. An unexpected EOF fails the run.
+  XSH hashes a canonical copy, preserves the original body’s key order and
+  checks the previous line ending under the file lock. Each next request
+  confirms the preceding append. The final reply counts written, refreshed
+  and skipped records. An unconfirmed write stops the run before manifest
+  and checkpoint publication, even during interruption.
 - `chatgpt/accounts.xsh` reads account IDs from local manifests before download.
   It skips daily archives and directory symlinks. A malformed manifest stops
   the scan so a partial list cannot select the wrong account.
