@@ -65,21 +65,16 @@ async function interruptible<T>(
 
 async function download(args: ParsedArgs): Promise<number> {
   const failures: string[] = [];
-  const { targets } = args;
-  for (let next = 0; next < targets.length;) {
-    if (targets[next] === "self") {
-      next++;
-      process.stderr.write(`[${next}/${targets.length}] self\n`);
+  for (const batch of args.batches) {
+    if ("self" in batch) {
+      process.stderr.write(batch.self + "\n");
       const done = await interruptible("x download", "Saved data is", (interrupt) => self(args, interrupt));
       if (!done) return 1;
       failures.push(...done.value);
       continue;
     }
-    const following = targets.indexOf("self", next);
-    const end = following < 0 ? targets.length : following;
-    const status = await archiveProfiles([...targets.slice(next, end), ...args.profileOptions]);
+    const status = await archiveProfiles([...batch, ...args.profileOptions]);
     if (status !== 0) return exitAs(status);
-    next = end;
   }
   if (failures.length === 0) return 0;
   process.stderr.write("x completed with failures:\n" + failures.map((failure) => "  " + failure).join("\n") + "\n");

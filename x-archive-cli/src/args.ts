@@ -13,9 +13,11 @@ export function usage(): string {
   return execFileSync(join(root, "xsh/run"), [join(root, "x-archive/main.xsh"), "--help"], { encoding: "utf8" });
 }
 
+const batch = Schema.Union([Schema.Struct({ self: Schema.String }), Schema.NonEmptyArray(Schema.String)]);
+
 export interface ParsedArgs {
   command: string;
-  targets: readonly string[];
+  batches: readonly (typeof batch.Type)[];
   /** The options as given, for x-profile. */
   profileOptions: readonly string[];
   options: {
@@ -43,7 +45,7 @@ const decode = Schema.decodeUnknownSync(Schema.Union([
   Schema.Struct({ kind: Schema.Literal("version") }),
   Schema.Struct({
     kind: Schema.Literals(["lists", "download"]),
-    targets: Schema.Array(Schema.String), profileOptions: Schema.Array(Schema.String),
+    batches: Schema.Array(batch), profileOptions: Schema.Array(Schema.String),
     action: Schema.Literals(["download", "collect", "export"]), render: Schema.Boolean,
     maxMediaBytes: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
     out: optional, backend: optional, session: optional, cdpUrl: optional,
@@ -54,7 +56,7 @@ export function decodeCommand(raw: string): Command {
   const parsed = decode(JSON.parse(raw));
   if (parsed.kind === "help" || parsed.kind === "version") return parsed;
   return { kind: parsed.kind, args: {
-    command: parsed.kind, targets: parsed.targets, profileOptions: parsed.profileOptions,
+    command: parsed.kind, batches: parsed.batches, profileOptions: parsed.profileOptions,
     options: {
       action: parsed.action, outRoot: parsed.out ?? downloadsRoot(),
       render: parsed.render, maxMediaBytes: parsed.maxMediaBytes,
