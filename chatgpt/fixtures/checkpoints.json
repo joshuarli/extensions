@@ -1,0 +1,9 @@
+[
+  {"text":"not json","valid":false},
+  {"text":"{}","valid":false},
+  {"text":"{\"format\":\"chatgpt-archive-state\",\"version\":1,\"accountId\":\"acct\",\"scopes\":{\"active\":{\"complete\":true,\"scanned\":12},\"archived\":{\"complete\":false,\"scanned\":0}}}","valid":true},
+  {"text":"{\"format\":\"chatgpt-archive-state\",\"version\":1.0,\"accountId\":\"acct\",\"scopes\":{\"active\":{\"complete\":true,\"scanned\":1.5},\"archived\":{\"complete\":false,\"scanned\":0}}}","valid":true},
+  {"text":"{\"format\":\"wrong\",\"version\":1,\"accountId\":\"acct\",\"scopes\":{\"active\":{\"complete\":true,\"scanned\":0},\"archived\":{\"complete\":false,\"scanned\":0}}}","valid":false},
+  {"text":"{\"format\":\"chatgpt-archive-state\",\"version\":1,\"accountId\":\"acct\",\"scopes\":{\"active\":{\"complete\":true,\"scanned\":-1},\"archived\":{\"complete\":false,\"scanned\":0}}}","valid":false},
+  {"text":"{\"format\":\"chatgpt-archive-state\",\"version\":1,\"accountId\":\"acct\",\"scopes\":{\"active\":{\"complete\":true,\"scanned\":\"1\"},\"archived\":{\"complete\":false,\"scanned\":0}}}","valid":false}
+]

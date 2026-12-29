@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNodeArchiveFs } from "../src/storage.ts";
 import type { ArchivedRecord } from "../../chatgpt-archive-core/src/index.ts";
 import { createMemoryFs } from "./fakes.ts";
-import { buildDedupIndex } from "../src/dedup.ts";
+import { buildDedupIndex } from "./reference.ts";
 import { mergeRecord } from "../../chatgpt-archive-core/src/nodes.ts";
 
 function makeRecord(id: string, marker: string): Record<string, unknown> {
@@ -151,4 +152,40 @@ describe("buildDedupIndex", () => {
     expect(fs.files.get("archive/versions.jsonl")).toBe(versions);
     expect([...fs.files.keys()].filter(name => name.endsWith(".part"))).toEqual([]);
   });
+});
+
+it("reconstructs native indexes using the reference node hashes and version reader", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chatgpt-index-"));
+  try {
+    const dir = join(root, "chatgpt-test");
+    mkdirSync(dir);
+    const records = ["first", "second"].map(marker => makeRecord("a", marker));
+    for (const record of records) {
+      Object.assign(record["mapping"] as object, { special: { "10": 1e-6, "2": 0.125, "😄": 1e-7, "\ue000": "猫" } });
+    }
+    const source = records.map(record => encode(record)).join("\n") + "\nbroken";
+    const file = join(dir, "records.jsonl");
+    writeFileSync(file, source);
+    const expected = join(root, "expected");
+    mkdirSync(expected);
+    writeFileSync(join(expected, "records.jsonl"), source);
+    await buildDedupIndex(createNodeArchiveFs(), expected, decode);
+    writeFileSync(join(root, "node"), "#!/bin/sh\nexit 91\n", { mode: 0o755 });
+    const command = spawnSync(join(import.meta.dirname, "../../dl"), ["chatgpt", "dedup", "--out", root], {
+      encoding: "utf8", env: { ...process.env, PATH: root + ":" + process.env["PATH"] },
+    });
+    expect(command.status, command.stderr).toBe(0);
+    expect(command.stdout).toContain("Deduped 1 account(s): 4 unique nodes across 2 versions.");
+    expect(readFileSync(file, "utf8")).toBe(source);
+    const read = (folder: string, name: string) =>
+      readFileSync(join(folder, name + ".jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const nodes = read(dir, "nodes");
+    expect(nodes).toHaveLength(4);
+    expect(nodes).toEqual(expect.arrayContaining(read(expected, "nodes")));
+    const mapping = new Map<string, unknown>(nodes.map(({ hash, node }) => [hash, node]));
+    expect(read(dir, "versions").map(version => mergeRecord(version, mapping))).toEqual(records);
+    expect(read(dir, "quarantine")).toEqual(read(expected, "quarantine"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -13,9 +13,7 @@ pnpm dl chatgpt download [options]
 pnpm dl chatgpt dedup [--out DIR]
 ```
 
-`download` takes the options below. `dedup` runs offline and builds a
-deduplicated index beside each account's `records.jsonl`, which it never
-changes.
+`download` takes the options below. `dedup` runs in XSH without Node or a browser. It streams each account’s `records.jsonl` and stages private node, version and quarantine indexes beside it. Only a completed scan replaces each index. The input stays unchanged. Mapping references are ordered by key and JSON formatting can differ from the TypeScript reference. The test reconstructs each version and checks the node hashes.
 
 | Option | Meaning |
 | --- | --- |

@@ -1,15 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
-export async function run(options = {}) {
+async function run() {
   const root = process.cwd();
   const extensionPath = resolve(root, "dist/extension-suite");
   const scratch = resolve(root, ".work", "tmp");
   mkdirSync(scratch, { recursive: true });
   const samples = [];
-  const count = options.samples ?? 5;
-  for (let iteration = 0; iteration < count; iteration += 1) {
+  for (let iteration = 0; iteration < 5; iteration += 1) {
     const profile = mkdtempSync(join(scratch, "bench-startup-"));
     let context;
     const started = performance.now();
@@ -30,3 +29,5 @@ export async function run(options = {}) {
   }
   return { name: "extension-startup", samples };
 }
+
+writeFileSync(process.argv[2], JSON.stringify(await run()) + "\n");

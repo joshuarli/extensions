@@ -44,7 +44,7 @@ After the suite merge on 2026-11-02, Onefile shares the suite worker and lives u
 
 ## Benchmark entrypoint
 
-`scripts/bench.mjs` is the single entrypoint. `bootstrap/buildlib-tasks scripts/tasks.xsh run bench-list` prints the
+`scripts/bench.xsh` is the single entrypoint. `bootstrap/buildlib-tasks scripts/tasks.xsh run bench-list` prints the
 registry; `bootstrap/buildlib-tasks scripts/tasks.xsh run bench ...` passes selectors through.
 
 | Tier | Workloads | Requirements | Cost |
@@ -68,13 +68,12 @@ host still runs the selection; the summary marks timing validity as
 "busy host: ratios only", so only paired ratios and work counters decide claims.
 
 Run a single Change workload with `bootstrap/buildlib-tasks scripts/tasks.xsh run bench --workload=x-export`.
-`onefile-assemble` builds 64 archives from the article fixture and verifies the
-marker and directory entries; `x-export` parses the conversation fixture,
+`onefile-assemble` builds five archives from the article fixture with 64 resources each and checks the marker and directory entries. `x-export` parses the conversation fixture,
 exports 500 records, re-reads them and verifies record identity.
 `extension-startup` installs the built suite in a fresh Chromium profile five
 times and verifies that the service worker started. Browser onefile workloads
 keep the alternating onefile-only path. Process-tree CPU time and peak RSS are
-sampled for Node workloads and written beside their samples.
+sampled for the CLI and startup workloads and written beside their samples. A process that exits before the first sample has no usable CPU figure. The paired budget excludes zero CPU samples.
 
 ## Budgets
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { splitRecord, mergeRecord, canonicalNodeJson, type NodeVersion } from "../../chatgpt-archive-core/src/nodes.ts";
 import { canonicalizeJson } from "../../chatgpt-archive-core/src/hash.ts";
-import { sha256Hex, type ArchiveFs } from "./storage.ts";
+import { sha256Hex, type ArchiveFs } from "../src/storage.ts";
 
 export interface DedupSummary {
   nodes: number;
