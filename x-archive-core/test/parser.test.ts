@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseFolders, parseLikes, parseTimeline as referenceTimeline, parseUserList } from "../src/parser.ts";
+import { parseFolders, parseTimeline as referenceTimeline, parseUserList } from "../src/parser.ts";
 
-import { decodeBookmarks, decodeFolders, decodeLikes, decodeUserList } from "../../x-archive-cli/src/lists.ts";
 
 function parseTimeline(data: unknown, at: string) {
   const result = referenceTimeline(data, at);
-  expect(decodeBookmarks(data, at)).toStrictEqual(result);
   return result;
 }
 
@@ -114,16 +112,6 @@ describe("bookmark timelines", () => {
     expect(parseTimeline(data, now)).toEqual({ valid: false, bookmarks: [], nextCursor: null, detail });
   });
 
-  it("matches native folder ordering, ID precedence and input range fallback", () => {
-    for (const slice of [
-      { items: [{ id: "1", name: "" }, { collection_id: "2", name: "二" }], slice_info: { next_cursor: "" } },
-      { items: [{ id: "", collection_id: "2", name: "Saved" }] },
-      { items: [{ id: 1, collection_id: "2", name: "Saved" }], extra: 1e20 },
-    ]) {
-      const data = folderPage(slice);
-      expect(decodeFolders(data)).toStrictEqual(parseFolders(data));
-    }
-  });
 
   it("reads folders and their next cursor", () => {
     const result = parseFolders(folderPage({
@@ -146,7 +134,6 @@ describe("bookmark timelines", () => {
     { label: "missing name after a valid folder", slice: { items: [{ id: "f1", name: "Research" }, { id: "f2" }] } },
     { label: "non-object item", slice: { items: [null] } },
   ])("rejects a folder page with $label", ({ slice }) => {
-    expect(decodeFolders(folderPage(slice))).toStrictEqual(parseFolders(folderPage(slice)));
     expect(parseFolders(folderPage(slice))).toEqual({ valid: false, folders: [], nextCursor: null });
   });
 
@@ -193,50 +180,6 @@ describe("timeline modules", () => {
   });
 });
 
-describe("native collection pages", () => {
-  it("uses both likes envelopes and distinguishes missing and null instructions", () => {
-    const instructions = [
-      { type: "TimelineClearCache" },
-      { type: "TimelinePinEntry", entry: entry({ rest_id: "7", extra: { saved: true } }) },
-      { type: "TimelineAddEntries", entries: [cursor] },
-      { type: "TimelineTerminateTimeline" },
-    ];
-    for (const result of [
-      null, { __typename: "User" }, { timeline_v2: { timeline: { instructions: null } } },
-      { timeline: { timeline: { instructions } } }, { timeline_v2: { timeline: { instructions } } },
-      { timeline: { timeline: { instructions: [{ type: "TimelinePinEntry" }] } } },
-    ]) {
-      const data = { data: { user: { result } } };
-      expect(decodeLikes(data, now)).toStrictEqual(parseLikes(data, now));
-    }
-  });
-
-  it("discards earlier posts and cursors for unsupported conversation modules", () => {
-    for (const result of [{ __typename: "TweetTombstone" }, {}, { legacy: { user_id_str: "42" } }]) {
-      const item = { entryId: "item", item: entry(result).content };
-      const module = { entryId: "profile-conversation-7", content: { items: [null, item] } };
-      const data = page([entry({ rest_id: "7" }), cursor, module]);
-      expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
-    }
-  });
-
-  it("matches malformed wrappers, missing reposts and irregular metadata", () => {
-    const data = page([
-      entry({ __typename: "TweetPreviewDisplay", tweet: "broken" }),
-      entry({ rest_id: "2", retweeted_status_result: { result: false } }),
-      entry({ rest_id: "3", views: { count: "  +123 views" },
-        legacy: { favorite_count: 1.5, entities: { media: [{ type: "photo", media_url_https: "" }] } },
-        card: { legacy: { binding_values: [{ key: "", value: { string_value: "skip" } }] } } }),
-    ]);
-    expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
-  });
-
-  it("preserves opaque fields beyond the native integer range", () => {
-    const data = page([entry({ rest_id: "7", extra: 1e20 })]);
-    expect(decodeBookmarks(data, now)).toStrictEqual(referenceTimeline(data, now));
-  });
-});
-
 describe("parseUserList", () => {
   const listPage = (entries: unknown[]) => ({
     data: { user: { result: { timeline: { timeline: { instructions: [{ type: "TimelineAddEntries", entries }] } } } } },
@@ -251,22 +194,10 @@ describe("parseUserList", () => {
       { entryId: "cursor-bottom", content: { entryType: "TimelineTimelineCursor", cursorType: "Bottom", value: "next" } },
     ]);
     const result = parseUserList(data, now);
-    expect(decodeUserList(data, now)).toStrictEqual(result);
     expect(result).toMatchObject({ valid: true, nextCursor: "next", unsupported: 1 });
     expect(result.users).toEqual([{ user_id: "1", handle: "dave", name: "Dave", observed_at: now }]);
   });
 
-  it("matches native duplicates, missing names, invalid users and the last bottom cursor", () => {
-    const user = (id: string) => ({ content: { entryType: "TimelineTimelineItem", itemContent: {
-      user_results: { result: { __typename: "User", rest_id: id, core: { screen_name: "a" } } },
-    } } });
-    const bottom = (value: unknown) => ({ content: { entryType: "TimelineTimelineCursor", cursorType: "Bottom", value } });
-    const data = listPage([bottom("next"), user("1"), user(""), null, user("1"), bottom(42)]);
-    data.data.user.result.timeline.timeline.instructions.push({ type: "TimelineAddEntries", entries: [user("2")] });
-    for (const page of [data, {}, listPage([]), { ...data, extra: 1e20 }]) {
-      expect(decodeUserList(page, now)).toStrictEqual(parseUserList(page, now));
-    }
-  });
 
   it("fails loudly when the user list envelope is missing", () => {
     const result = parseUserList({ data: { user: {} } }, now);

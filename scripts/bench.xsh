@@ -91,8 +91,8 @@ proc preflight(selected: List[Workload], comparator: Comparator) -> Result[Str, 
       if !path.exists()? { problems += [f"{path} missing: fixture not pinned in this checkout"] }
     }
   }
-  if Export in areas and !p"x-archive-cli/test/fixtures/conversation-page.html".exists()? {
-    problems += ["x-archive-cli/test/fixtures/conversation-page.html missing: fixture not pinned in this checkout"]
+  if Export in areas and !p"x-archive-core/test/fixtures/conversation-page.html".exists()? {
+    problems += ["x-archive-core/test/fixtures/conversation-page.html missing: fixture not pinned in this checkout"]
   }
   if Extension in areas and !p"dist/extension-suite/manifest.json".exists()? {
     problems += ["dist/extension-suite/manifest.json missing: run pnpm run dist"]

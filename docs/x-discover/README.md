@@ -1,14 +1,14 @@
 # X discovery projects
 
-Each discovery category is an isolated project. The checked-in project files live in `x-discovery-core/projects/<id>.json` and define the topic terms, negative terms, relevance threshold, and resource hosts for that category. The cache version is a hash of those fields. The `movies` project finds arthouse and rare-film posts; add another JSON file to discover a different category without changing the SDK.
+Each discovery category is an isolated project. The checked-in project files live in `x-discovery/projects/<id>.json` and define the topic terms, negative terms, relevance threshold, and resource hosts for that category. The cache version is a hash of those fields. The `movies` project finds arthouse and rare-film posts; add another JSON file to discover a different category without changing the runner.
 
 Outputs are isolated too: `$DL_ROOT/x/discovery/<project>/` (`~/.local/share/dl/x/discovery/<project>/` by default) holds the SQLite store, `topics.json`, `links.json`, `accounts.json`, and `candidates.json` for that project. Caches are keyed by the project version and an algorithm version, so changing one project's terms does not invalidate another's work, and a corrected post or a changed author attribution invalidates a stale derivation.
 
 ## What is finished and what is not
 
-- **Finished:** a handwritten TypeScript client (`x-client-core`) that captures operations from the browser, preserves each operation's method and configuration, executes requests with schema-decoded credentials, and reobserves a captured home operation once if X rejects it.
+- **Finished:** the native Shadowdriver client (`x-discovery/browser.xsh`) captures operations from the browser, preserves each operation's method and configuration, executes requests with the archive retry policy, and reobserves a captured home operation once if X rejects it.
 - **Prototype:** `x discover observe` and `deriveRecipe()` produce descriptive JSON that classifies request values and records observation steps. The runtime does not execute those JSON files and does not regenerate the client automatically; an unverified continuation is reported as incomplete rather than labeled from a fresh page. Treat the checked-in recipes as documentation plus fixtures, not as executable maintenance.
-- **Evaluated:** the movies topic judgment is guarded by `x-discovery-core/test/fixtures/movies-eval.json`, a small labeled set covering genuine finds, misleading technical vocabulary, handles and URLs, image-only posts, and resource posts.
+- **Evaluated:** the movies topic judgment is guarded by `x-discovery/fixtures/movies-eval.json`, a small labeled set covering genuine finds, misleading technical vocabulary, handles and URLs, image-only posts, and resource posts.
 
 ## Ledger
 

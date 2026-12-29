@@ -11,10 +11,10 @@ import { describe, expect, it, vi } from "vitest";
 const launcher = join(import.meta.dirname, "../../dl");
 
 describe("dl dispatcher", () => {
-  it("lists commands through both new and existing installation links", () => {
+  it("lists commands through the native installation link", () => {
     const dir = mkdtempSync(join(tmpdir(), "dl-link-"));
     try {
-      for (const [name, entry] of [["native", launcher], ["legacy", join(import.meta.dirname, "../src/cli.ts")]] as const) {
+      for (const [name, entry] of [["native", launcher]] as const) {
         const link = join(dir, name);
         symlinkSync(entry, link);
         const result = spawnSync(link, ["--help"], { cwd: dir, encoding: "utf8" });

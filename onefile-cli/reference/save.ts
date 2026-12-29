@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { chromium, type Page } from "playwright";
-import { ONEFILE_CAPTURE_SOURCE, ONEFILE_LOADER_SOURCE } from "../../lib/assets.ts";
+import { ONEFILE_CAPTURE_SOURCE, ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
 import { fetchResourceBytes } from "../../onefile-core/src/fetch-resource.ts";
 import { saveTab, type SaveDependencies } from "../../onefile-core/src/workflow.ts";
 import type { SaveOptions } from "./args.ts";

@@ -2,8 +2,8 @@ use topic
 
 test shared_movie_evaluation { |ctx|
   let root = path.absolute(ctx.file)?.parent().parent().parent()
-  let project = topic.project(json.read(root / "x-discovery-core/projects/movies.json")?)?
-  let cases = json.read(root / "x-discovery-core/test/fixtures/movies-eval.json")?.require(List[Any])?
+  let project = topic.project(json.read(root / "x-discovery/projects/movies.json")?)?
+  let cases = json.read(root / "x-discovery/fixtures/movies-eval.json")?.require(List[Any])?
   for entry in cases {
     let text = json.get(entry, ["text"])?.require(Str)?
     let expected = json.get(entry, ["expected"])?.require(Str)?
@@ -15,7 +15,7 @@ test shared_movie_evaluation { |ctx|
 
 test score_evidence_and_utf16_length { |ctx|
   let root = path.absolute(ctx.file)?.parent().parent().parent()
-  let project = topic.project(json.read(root / "x-discovery-core/projects/movies.json")?)?
+  let project = topic.project(json.read(root / "x-discovery/projects/movies.json")?)?
   let relevant = topic.classify("Criterion and MUBI picks tonight", project)?
   assert relevant.score == 4.0
   assert relevant.matched_terms == ["mubi", "criterion"]

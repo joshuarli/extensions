@@ -100,11 +100,11 @@ it("cancels the active benchmark and never starts the next workload", async () =
   const root = resolve(mkdtempSync(join(".work", "tmp", "bench-interrupt-")));
   const marker = join(root, "started");
   mkdirSync(join(root, "dist/extension-suite/inject/onefile"), { recursive: true });
-  mkdirSync(join(root, "x-archive-cli/test/fixtures"), { recursive: true });
+  mkdirSync(join(root, "x-archive-core/test/fixtures"), { recursive: true });
   mkdirSync(join(root, "onefile-core/src/inject"), { recursive: true });
   mkdirSync(join(root, "extension-onefile/src/inject"), { recursive: true });
   mkdirSync(join(root, "xsh"));
-  for (const file of ["x-archive-cli/test/fixtures/conversation-page.html", "onefile-core/src/inject/capture.ts", "extension-onefile/src/inject/loader.ts", "dist/extension-suite/inject/onefile/capture.js", "dist/extension-suite/inject/onefile/loader.js"]) {
+  for (const file of ["x-archive-core/test/fixtures/conversation-page.html", "onefile-core/src/inject/capture.ts", "extension-onefile/src/inject/loader.ts", "dist/extension-suite/inject/onefile/capture.js", "dist/extension-suite/inject/onefile/loader.js"]) {
     writeFileSync(join(root, file), "");
   }
   writeFileSync(join(root, "xsh/run"), "#!/bin/sh\nif [ \"$1\" = scripts/workloads/x-export.xsh ]; then echo started > second; exit 1; fi\necho $$ > started\nexec sleep 30\n", { mode: 0o755 });

@@ -28,7 +28,7 @@ type Data = {threaded_conversation_with_injections_v2: Timeline}
 type Payload = {data: Data}
 
 proc records() -> Result[List[Map[Any]], Error] {
-  let html = p"x-archive-cli/test/fixtures/conversation-page.html".read_text()?
+  let html = p"x-archive-core/test/fixtures/conversation-page.html".read_text()?
   let parts = html.split("kind:\"Result.Ok\",value:", maxsplit: 1)
   guard parts.len() == 2 else { fail "No recorded conversation" }
   let body = json.decode(parts[1].split("};</script>", maxsplit: 1)[0])?.require(Str)?

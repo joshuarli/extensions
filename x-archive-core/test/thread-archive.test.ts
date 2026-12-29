@@ -12,7 +12,7 @@ import { assembleCapture } from "../../onefile-cli/reference/save.ts";
 import { ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
 
 const fixtureHtml = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "../../x-archive-cli/test/fixtures/conversation-page.html"),
+  join(dirname(fileURLToPath(import.meta.url)), "fixtures/conversation-page.html"),
   "utf8",
 );
 

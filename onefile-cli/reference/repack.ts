@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { ONEFILE_LOADER_SOURCE } from "../../lib/assets.ts";
+import { ONEFILE_LOADER_SOURCE } from "../../lib/generated/assets.ts";
 import { explodeArchive } from "../../onefile-core/src/explode.ts";
 import { buildInlinePolyglot, buildPolyglot } from "../../onefile-core/src/polyglot.ts";
 import type { RepackOptions } from "./args.ts";

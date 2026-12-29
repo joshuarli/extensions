@@ -43,9 +43,9 @@ test collect_two_home_pages { |ctx|
   let home = path.absolute(ctx.file)?.parent().parent()
   let root = home.parent()
   (dir / "responses/HomeTimeline").mkdir(parents: true)?
-  (dir / "responses/HomeTimeline/main.json").write((root / "x-discovery-core/test/fixtures/home-timeline.json").read_text()?)
+  (dir / "responses/HomeTimeline/main.json").write((home / "fixtures/home-timeline.json").read_text()?)
   (dir / "responses/HomeTimeline/cursor-bottom.json").write((home / "fixtures/home-page2.json").read_text()?)
-  (dir / "responses/HomeTimeline/first.json").write((root / "x-discovery-core/test/fixtures/home-timeline.json").read_text()?)
+  (dir / "responses/HomeTimeline/first.json").write((home / "fixtures/home-timeline.json").read_text()?)
   canned(dir, "HomeTimeline", "1.json", "{}")
   let tab = open_tab(dir)?
   defer browser.close(tab)
@@ -66,8 +66,8 @@ test collect_home_budget_stops_at_max_pages { |ctx|
   let home = path.absolute(ctx.file)?.parent().parent()
   let root = home.parent()
   (dir / "responses/HomeTimeline").mkdir(parents: true)?
-  (dir / "responses/HomeTimeline/main.json").write((root / "x-discovery-core/test/fixtures/home-timeline.json").read_text()?)
-  (dir / "responses/HomeTimeline/first.json").write((root / "x-discovery-core/test/fixtures/home-timeline.json").read_text()?)
+  (dir / "responses/HomeTimeline/main.json").write((home / "fixtures/home-timeline.json").read_text()?)
+  (dir / "responses/HomeTimeline/first.json").write((home / "fixtures/home-timeline.json").read_text()?)
   canned(dir, "HomeTimeline", "1.json", "{}")
   let tab = open_tab(dir)?
   defer browser.close(tab)

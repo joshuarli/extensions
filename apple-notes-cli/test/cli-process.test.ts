@@ -5,18 +5,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-const cli = join(import.meta.dirname, "..", "..", "cli", "src", "cli.ts"),
+const cli = join(import.meta.dirname, "..", "..", "dl"),
   onMac = process.platform === "darwin";
 
 describe("dl apple-notes as a process", () => {
   it("names the command and its help for a wrong option", () => {
-    const { status, stderr } = spawnSync(process.execPath, [cli, "apple-notes", "--nope"], { encoding: "utf8" });
+    const { status, stderr } = spawnSync(cli, ["apple-notes", "--nope"], { encoding: "utf8" });
     expect(status).toBe(2);
     expect(stderr).toContain("dl apple-notes: Unknown option: --nope\nSee: dl apple-notes --help");
   });
 
   it.skipIf(!onMac)("treats an unusable server address as a wrong option", () => {
-    const { status, stderr } = spawnSync(process.execPath, [cli, "apple-notes", "--server", "nope", "--token-file", cli], { encoding: "utf8" });
+    const { status, stderr } = spawnSync(cli, ["apple-notes", "--server", "nope", "--token-file", cli], { encoding: "utf8" });
     expect(status).toBe(2);
     expect(stderr).toContain("full address");
   });
@@ -26,7 +26,7 @@ describe("dl apple-notes as a process", () => {
       started = join(root, "started");
     try {
       writeFileSync(join(root, "osascript"), `#!/bin/sh\n: > '${started}'\nexec sleep 30\n`, { mode: 0o755 });
-      const child = spawn(process.execPath, [cli, "apple-notes", "--list"], {
+      const child = spawn(cli, ["apple-notes", "--list"], {
           env: { ...process.env, PATH: root + ":" + process.env["PATH"] },
           stdio: "ignore",
         }),

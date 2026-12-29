@@ -2,7 +2,7 @@ use home
 
 test offline_home_fixture { |ctx|
   let root = path.absolute(ctx.file)?.parent().parent().parent()
-  let data = json.read(root / "x-discovery-core/test/fixtures/home-timeline.json")?
+  let data = json.read(root / "x-discovery/fixtures/home-timeline.json")?
   let parsed = home.parse(data, "stamp")
   assert parsed["valid"] == true
   assert parsed["nextCursor"] == "cursor-bottom"

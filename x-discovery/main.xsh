@@ -32,7 +32,7 @@ proc downloads() -> Result[Path, Error] {
 
 proc project_config(id: Str) -> Result[derive.Config, Error] {
   let root = process.script_path()?.resolve()?.parent().parent()
-  let path = root / "x-discovery-core/projects" / f"{id}.json"
+  let path = root / "x-discovery/projects" / f"{id}.json"
   let raw = json.read(path)
   if let Err(e) = raw { fail f"Could not read project \"{id}\" at {path}: {e.message}" }
   let _ = json.get(raw?, ["resource_hosts"])?.require(List[Str])?
