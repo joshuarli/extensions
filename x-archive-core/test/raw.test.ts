@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { BookmarkSchema, parseTimeline, type RawBookmark } from "../src/parser.ts";
 import { mergeBookmark } from "./reference-merge.ts";
 import { parseContextTweet } from "../src/conversation.ts";
-import { decodeBookmark, rederiveBookmark } from "../src/raw.ts";
+import { decodeBookmark } from "../src/raw.ts";
+import { rederiveBookmark } from "./reference-assembly.ts";
 
 const observedAt = "2026-11-25T00:00:00.000Z";
 

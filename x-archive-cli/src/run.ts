@@ -4,10 +4,6 @@ import {
   collect,
   collectLikes,
 } from "../../x-archive-core/src/collector.ts";
-import {
-  assembleBookmarkArchive,
-  assembleLikesArchive,
-} from "../../x-archive-core/src/storage.ts";
 import { buildMediaManifest, collectMediaJobs } from "../../x-archive-core/src/media.ts";
 import {
   bookmarksFolderName,
@@ -219,13 +215,11 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
         collectionReason: state?.reason ?? "unknown" };
     }
   }
-  const state = await store.loadState();
-  const raw = await store.allRecords();
-  if (options.action === "export" && raw.length === 0) {
+  status.say("export", "Assembling bookmarks.json…");
+  const archive = await store.archive();
+  if (options.action === "export" && archive.bookmarks.length === 0) {
     throw new Error("The local bookmarks archive is empty. Run `x download self` without --export-only.");
   }
-  status.say("export", "Assembling bookmarks.json…");
-  const archive = assembleBookmarkArchive(raw, await store.allFolders(), state, session.userId);
   const folder = join(accountHandle, bookmarksFolderName());
   const outDir = join(options.outRoot, folder);
   mkdirSync(outDir, { recursive: true });
@@ -233,14 +227,12 @@ async function downloadBookmarks(session: XSession, credentials: Credentials, op
   return finishExport({
     session, credentials, options, status, outDir, folder,
     jsonFile: "bookmarks.json",
-    archive: archive as unknown as Record<string, unknown>,
+    archive,
     posts: archive.bookmarks,
     mediaFailedInArchive: 0,
     debugTool: "x-bookmarks-debug",
     archiveMeta: archive.export_metadata,
-    collectionReason: (archive.export_metadata as Record<string, unknown>)["collection"]
-      ? String(((archive.export_metadata as Record<string, unknown>)["collection"] as Record<string, unknown>)["reason"])
-      : "unknown",
+    collectionReason: archive.export_metadata.collection.reason,
   });
 }
 
@@ -269,13 +261,11 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
         collectionReason: state?.reason ?? "unknown" };
     }
   }
-  const state = await store.loadState();
-  const raw = await store.allRecords();
-  if (options.action === "export" && raw.length === 0) {
+  status.say("export", "Assembling likes.json…");
+  const archive = await store.archive();
+  if (options.action === "export" && archive.likes.length === 0) {
     throw new Error("The local likes archive is empty. Run `x download self` without --export-only.");
   }
-  status.say("export", "Assembling likes.json…");
-  const archive = assembleLikesArchive(raw, state, session.userId);
   const folder = join(accountHandle, likesFolderName());
   const outDir = join(options.outRoot, folder);
   mkdirSync(outDir, { recursive: true });
@@ -283,12 +273,12 @@ async function downloadLikes(session: XSession, credentials: Credentials, option
   return finishExport({
     session, credentials, options, status, outDir, folder,
     jsonFile: "likes.json",
-    archive: archive as unknown as Record<string, unknown>,
+    archive,
     posts: archive.likes,
     mediaFailedInArchive: 0,
     debugTool: "x-likes-debug",
     archiveMeta: archive.export_metadata,
-    collectionReason: String(((archive.export_metadata as Record<string, unknown>)["collection"] as Record<string, unknown> | undefined)?.["reason"] ?? "unknown"),
+    collectionReason: archive.export_metadata.collection.reason,
   });
 }
 

@@ -18,15 +18,18 @@ export type Archive = {export_metadata: Metadata, folders: List[store.Folder], b
 
 type Ordered = {posts: List[model.Post], available: Int}
 
-proc ordered(snapshot: store.Snapshot, folders: Bool) -> Result[Ordered, Error] {
+proc ordered(snapshot: store.Snapshot, folders: Bool, defer_unsupported: Bool) -> Result[Ordered, Error] {
   var posts: List[SortedPost] = []
   var available = 0
+  var defer_sort = false
   var names: Map[Str] = {}
   for folder in snapshot.folders { names[folder.id] = folder.name }
   for saved in snapshot.posts {
     let item = bookmark.restore(saved)?
     var fields = bookmark.view(item)?
-    let index = collation.key(model.text(fields, ["sort_index"]) ?? "")?
+    let key = fields["sort_index"].require(Str?)?
+    if defer_unsupported and (key == null or rx"[^ -~]".matches(key)) { defer_sort = true }
+    let index = if defer_sort { "" } else { collation.key(key ?? "")? }
     if folders {
       let ids = fields["folder_ids"].require(List[Str])?
       fields["folders"] = [names.get(id) ?? id for id in ids]
@@ -34,19 +37,26 @@ proc ordered(snapshot: store.Snapshot, folders: Bool) -> Result[Ordered, Error] 
     posts += [SortedPost(index:, body: fields)]
     if fields["status"] == "available" { available += 1 }
   }
-  Ordered(posts: [row.body for row in posts |> sort-by(desc: true) .index], available:)
+  let sorted = if defer_sort { posts } else { posts |> sort-by(desc: true) .index }
+  Ordered(posts: [row.body for row in sorted], available:)
+}
+
+pure scan_fields(text: Str) -> Map[Any] {
+  let fields = (json.decode(text) ?? null).require(Map[Any]) ?? {}
+  if "cursors" in fields and fields["cursors"].require(Map[Str]) is Err(_) { return {} }
+  fields
 }
 
 ## Join saved folder names against the latest view of each bookmark.
-export proc bookmarks(snapshot: store.Snapshot, user_id: Str, exported_at: Str) -> Result[Archive, Error] {
-  let view = ordered(snapshot, true)?
+export proc bookmarks(snapshot: store.Snapshot, user_id: Str, exported_at: Str, defer_unsupported = false) -> Result[Archive, Error] {
+  let view = ordered(snapshot, true, defer_unsupported)?
   let posts = view.posts
   let available = view.available
   var coverage: Coverage = .NotChecked
   var folders_coverage: Coverage = .NotChecked
   var reason = "not_scanned"
   if snapshot.state_json != null {
-    let state = json.decode(snapshot.state_json)?.require(Scan)
+    let state = scan_fields(snapshot.state_json).require(Scan)
     if let Ok(found) = state {
       coverage = found.bookmarks
       folders_coverage = found.folders
@@ -78,11 +88,11 @@ pure usable(item: Any) -> Bool {
 }
 
 ## Count present media references and missing variants without contacting the network.
-export proc likes(snapshot: store.Snapshot, user_id: Str, exported_at: Str) -> Result[LikesArchive, Error] {
-  let view = ordered(snapshot, false)?
+export proc likes(snapshot: store.Snapshot, user_id: Str, exported_at: Str, defer_unsupported = false) -> Result[LikesArchive, Error] {
+  let view = ordered(snapshot, false, defer_unsupported)?
   var collection = LikeCollection(likes: .NotChecked, reason: "not_scanned")
   if snapshot.state_json != null {
-    if let Ok(scan) = json.decode(snapshot.state_json)?.require(LikeScan) {
+    if let Ok(scan) = scan_fields(snapshot.state_json).require(LikeScan) {
       collection = LikeCollection(likes: scan.likes, reason: scan.reason)
     }
   }

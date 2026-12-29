@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { BookmarkSchema } from "../../x-archive-core/src/parser.ts";
+import { assembleBookmarkArchive, assembleLikesArchive } from "../../x-archive-core/test/reference-assembly.ts";
 import { collectTimeline } from "../../x-archive-core/src/collector.ts";
-import { FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
+import { collectionDbPath, FsBookmarksStore, FsLikesStore } from "../src/fs-store.ts";
 import { readJsonFile, writeJsonFile } from "../src/state.ts";
 
 const savedHome = process.env["X_ARCHIVE_STATE"];
@@ -49,6 +50,68 @@ const post = (id: string, full_text: string, status = "available") => ({
 });
 
 describe("sqlite collection stores", () => {
+  it.each([
+    { keys: ["a", "A", "12", "10", "a", "a0"] },
+    { keys: ["02", "zé", null, "É", "é", null] },
+  ])("assembles cumulative exports like the reference for $keys", async ({ keys }) => {
+    useTempStateRoot();
+    const bookmarks = new FsBookmarksStore("42");
+    const likes = new FsLikesStore("42");
+    const decode = Schema.decodeUnknownSync(BookmarkSchema);
+    const posts = keys.map((sort_index, index) => ({
+      ...decode({
+        ...post(String(index), "saved", index === 3 ? "unavailable" : "available"),
+        sort_index, folder_ids: ["one", "unknown"],
+        media: [{ type: "photo", url: "https://example.org/photo.jpg" }, {}],
+        quoted_tweet: { media: [{ type: "video", variants: [{ content_type: "video/mp4", url: "https://example.org/movie" }] }] },
+      }),
+      raw_tweet: index === 1 ? { rest_id: "1", legacy: { full_text: "updated" } } : { future: index },
+    }));
+    const stamp = { started_at: "a", updated_at: "b", reason: "partial run", cursors: { next: "c" } };
+    await bookmarks.savePage(posts);
+    await likes.savePage(posts);
+    await bookmarks.saveFolders([{ id: "one", name: "日本語" }]);
+    await bookmarks.saveState({ ...stamp, bookmarks: "partial", folders: "complete" });
+    await likes.saveState({ ...stamp, likes: "partial" });
+    const saved = await bookmarks.archive();
+    const liked = await likes.archive();
+    const expected = assembleBookmarkArchive(await bookmarks.allRecords(), await bookmarks.allFolders(), await bookmarks.loadState(), "42");
+    const expectedLikes = assembleLikesArchive(await likes.allRecords(), await likes.loadState(), "42");
+    expect(saved).toEqual({ ...expected, export_metadata: { ...expected.export_metadata, exported_at: saved.export_metadata.exported_at } });
+    expect(liked).toEqual({ ...expectedLikes, export_metadata: { ...expectedLikes.export_metadata, exported_at: liked.export_metadata.exported_at } });
+  });
+
+  it("keeps missing or invalid scan state distinct from corrupt post data", async () => {
+    useTempStateRoot();
+    const store = new FsLikesStore("42");
+    const db = new DatabaseSync(collectionDbPath("42", "likes"));
+    try {
+      const update = db.prepare("INSERT OR REPLACE INTO scan_state VALUES ('scan', ?)");
+      for (const state of ["{", JSON.stringify({
+        started_at: "a", updated_at: "b", likes: "complete", reason: "done", cursors: { next: 2 },
+      })]) {
+        update.run(state);
+        expect((await store.archive()).export_metadata.collection).toEqual({ likes: "not_checked", reason: "not_scanned" });
+      }
+      db.exec("INSERT INTO posts (tweet_id, json) VALUES ('1', 'broken')");
+      await expect(store.archive()).rejects.toThrow(/archive export/);
+    } finally { db.close(); }
+  });
+
+  it("streams an export larger than one SQLite response", async () => {
+    useTempStateRoot();
+    const store = new FsLikesStore("42");
+    const db = new DatabaseSync(collectionDbPath("42", "likes"));
+    try {
+      const insert = db.prepare("INSERT INTO posts (tweet_id, json, raw_tweet) VALUES (?, ?, ?)");
+      const raw = JSON.stringify({ future: "x".repeat(1024 * 1024) });
+      for (let i = 0; i < 17; i++) insert.run(String(i), JSON.stringify(post(String(i), "saved")), raw);
+    } finally { db.close(); }
+    const result = await store.archive();
+    expect(result.likes).toHaveLength(17);
+    expect(result.likes[16]?.raw_tweet).toEqual({ future: "x".repeat(1024 * 1024) });
+  }, 15000);
+
   it("rolls back a failed page, then preserves order and folder membership on retry", async () => {
     const dir = useTempStateRoot();
     const store = new FsBookmarksStore("123");
