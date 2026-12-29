@@ -27,17 +27,23 @@ export proc running(path: Path) -> Result[Bool, Error] {
   false
 }
 
-## Return the number of failures in the last hour and the final status.
-export type Recent = {failures: Int, last: Str}
+## Terminal events recognized in existing supervisor logs.
+export enum State { Running, Completed, CrashLoop }
+## The last event and failure count in the rolling window.
+export type Recent = {failures: Int, last: State}
 ## Older launches may have failed within the same hour.
 export proc recent(log: Path, now: Int) -> Result[Recent, Error] {
   let cutoff = timestamp(now - 3600000)?
   var failures = 0
-  var last = ""
+  var last: State = Running
   if log.exists()? {
     for line in log.lines()? {
-      if line.split(" ")[0] > cutoff and " failed(" in line { failures += 1 }
-      last = line
+      let parts = line.split(" ", maxsplit: 1)
+      continue when parts.len() != 2
+      let message = parts[1]
+      let failed = rx"^failed\([0-9]+\)(;| |$)".matches(message)
+      if parts[0] > cutoff and failed { failures += 1 }
+      last = if message == "completed" { Completed } else if failed and " CRASHLOOP " in message { CrashLoop } else { Running }
     }
   }
   Recent(failures:, last:)

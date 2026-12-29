@@ -56,11 +56,11 @@ while true {
   let state = supervision.recent(log, now)?
   let films = run.capture --text $runner $count_script $database
   let count = if films.status.ok { films.stdout.trim() } else { "-1" }
-  if state.last.ends_with(" completed") {
+  if state.last == supervision.Completed {
     supervision.event(events, f"COMPLETE count={count}")
     exit 0
   }
-  if " CRASHLOOP " in state.last {
+  if state.last == supervision.CrashLoop {
     supervision.event(events, f"CRASHLOOP recent-fails={state.failures} count={count}")
     exit 0
   }

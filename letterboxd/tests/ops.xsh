@@ -146,7 +146,7 @@ test supervisor_rotation_and_crash_budget { |ctx|
   let log = logs / "letterboxd-all-supervisor.log"
   assert (logs / "letterboxd-all-crawl.err").read_text()? == "progress\nprogress\n"
   let status = supervision.recent(log, time.now())?
-  assert status.last.ends_with(" completed") and status.failures == 0
+  assert status.last == supervision.Completed and status.failures == 0
   assert "rotation restart" in log.read_text()?
   let lease = logs / "letterboxd-all-supervisor.lock"
   assert !supervision.running(lease)?
@@ -162,7 +162,7 @@ test supervisor_rotation_and_crash_budget { |ctx|
   let crashed = support.run_script(ctx, command, [], {DL_ROOT: root.display()})?
   assert crashed.code == 1, crashed.err
   let failures = supervision.recent(log, time.now())?
-  assert failures.failures == 3 and "CRASHLOOP" in failures.last
+  assert failures.failures == 3 and failures.last == supervision.CrashLoop
   assert supervision.stalls(1, 1, 2) == 3
   assert supervision.stalls(1, 2, 2) == 0
   assert supervision.budget(100) == 268435656
