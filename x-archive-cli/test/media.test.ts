@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -247,5 +247,56 @@ describe("streaming media workers", () => {
       expect(await run).toMatchObject({ stopped: true, downloaded: 0, failed: [] });
     }
     expect(mediaFiles()).toEqual([]);
+  });
+});
+
+describe("native media publication", () => {
+  it("rejects a symlink peer and keeps valid entries from a partially corrupt index", async () => {
+    const dir = join(root, "media");
+    mkdirSync(dir);
+    const external = join(root, "outside.jpg");
+    const body = Buffer.alloc(1024, 7);
+    writeFileSync(external, body);
+    symlinkSync(external, join(dir, "link.jpg"));
+    const hash = createHash("sha256").update(body).digest("hex");
+    const kept = "f".repeat(64);
+    const index = join(root, "media-index.json");
+    writeFileSync(index, JSON.stringify({ bySha256: {
+      [hash]: "link.jpg", [kept]: "kept.jpg", ["0".repeat(64)]: 2, ["1".repeat(64)]: "../bad", invalid: "bad",
+    } }));
+    const result = await downloadPostsMedia([job("new.jpg", baseUrl + "/small")], {
+      folder: root, maxBytes: 0, signal: new AbortController().signal,
+    });
+    expect(result.downloaded).toBe(1);
+    expect(lstatSync(join(dir, "new.jpg")).isFile()).toBe(true);
+    expect(lstatSync(join(dir, "new.jpg")).ino).not.toBe(lstatSync(external).ino);
+    expect(JSON.parse(readFileSync(index, "utf8"))).toEqual({ bySha256: { [hash]: "new.jpg", [kept]: "kept.jpg" } });
+    expect(mediaFiles().sort()).toEqual(["link.jpg", "new.jpg"]);
+  });
+
+  it("reports index publication failure while retaining verified bytes", async () => {
+    const index = join(root, "media-index.json");
+    mkdirSync(index);
+    writeFileSync(join(index, "keep"), "existing");
+    const result = await downloadPostsMedia([job("new.jpg", baseUrl + "/small")], {
+      folder: root, maxBytes: 0, signal: new AbortController().signal,
+    });
+    expect(result.downloaded).toBe(0);
+    expect(result.failed).toEqual([{ filename: "new.jpg", error: expect.any(String) }]);
+    expect(readFileSync(join(index, "keep"), "utf8")).toBe("existing");
+    expect(readFileSync(join(root, "media", "new.jpg"))).toEqual(Buffer.alloc(1024, 7));
+    expect(readdirSync(root).sort()).toEqual(["media", "media-index.json"]);
+    expect(mediaFiles()).toEqual(["new.jpg"]);
+  });
+
+  it("retains acknowledged files and the digest index when another transfer is stopped", async () => {
+    const controller = new AbortController();
+    const result = await downloadPostsMedia([job("first.jpg", baseUrl + "/small"), job("later.jpg", baseUrl + "/stall")], {
+      folder: root, maxBytes: 0, signal: controller.signal, onProgress: () => controller.abort(),
+    });
+    expect(result).toMatchObject({ stopped: true, downloaded: 1, failed: [] });
+    expect(mediaFiles()).toEqual(["first.jpg"]);
+    const hash = createHash("sha256").update(Buffer.alloc(1024, 7)).digest("hex");
+    expect(JSON.parse(readFileSync(join(root, "media-index.json"), "utf8"))).toEqual({ bySha256: { [hash]: "first.jpg" } });
   });
 });

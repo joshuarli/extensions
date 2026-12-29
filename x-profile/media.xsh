@@ -1,6 +1,7 @@
 ##! Save the pictures and videos of archived posts.
 
 use control
+use dedup
 use output
 use store
 use transfer
@@ -12,26 +13,6 @@ const BATCH = 8
 export type Tally = {total: Int, saved: Int, failed: Int, skipped: Int, stopped: Bool}
 
 pure absent(task: transfer.Task) -> transfer.Got { transfer.Got(name: task.name, status: "failed", bytes: null, sha256: null, error: "Not on disk, and --export-only downloads nothing.") }
-
-pure safe(name: Str) -> Bool { name not in ["", ".", ".."] and "/" not in name and "\\" not in name and "\0" not in name }
-
-proc read_index(file: Path) -> Result[Map[Str], Error] {
-  return {} if !file.exists()
-  guard let known = json.get(json.read(file) ?? null, ["bySha256"], null).require(Map[Str]) else { return {} }
-  var out = {key: value for {key, value} in known if rx"^[0-9a-f]{64}$".matches(key) and safe(value)}
-  out
-}
-
-# The other file may have changed since it was indexed, so its bytes are read again.
-proc link(folder: Path, got: transfer.Got, filename: Str, other: Str) -> Result[Bool, Error] {
-  let peer = folder / other
-  return false if other == filename or !peer.exists() or ! peer.is_file()
-  return false if hash.digest_file(peer, "sha256")?.hex() != got.sha256
-  let staged = fs.temp_sibling(folder / filename)?
-  return false if fs.link(peer, staged) is Err(_)
-  staged.rename(to: folder / filename, overwrite: true)
-  true
-}
 
 proc record(archive: store.Store, got: transfer.Got) {
   let _ = archive.db.execute(
@@ -53,7 +34,7 @@ export proc save_all(run_: control.Run, archive: store.Store, limit: Int, offlin
   let wanted = [job for job in listed if job.filename not in have]
   var tally = Tally(total: listed.len(), saved: listed.len() - wanted.len(), failed: 0, skipped: 0, stopped: false)
   let index_file = archive.dir / "media-index.json"
-  var known = read_index(index_file)?
+  var known = dedup.read_index(index_file)?
   var next = 0
   while next < wanted.len() {
     if control.check(run_) is Err(_) {
@@ -70,7 +51,7 @@ export proc save_all(run_: control.Run, archive: store.Store, limit: Int, offlin
         tally.saved += 1
         let digest = got.sha256 ?? ""
         let other = known.get(digest) ?? ""
-        if other == "" or !link(folder, got, filename, other) { known[digest] = filename }
+        if !(dedup.link(folder, digest, filename, other) ?? false) { known[digest] = filename }
       }
     }
     next = end
