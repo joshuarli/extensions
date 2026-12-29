@@ -1,0 +1,143 @@
+##! Maintain a conversation history across local runs.
+
+use canonical
+use fsutil
+use record
+use state
+use store
+
+## Listing metadata used for both selection and checkpoint coverage.
+export type Chat = {id: Str, title: Str, createdMs: Int, updatedMs: Int}
+## Time field used for inclusive bounds.
+export enum Field: Str { Created = "created", Updated = "updated" }
+## Millisecond bounds were parsed from the original CLI timestamps.
+export type Window = {field: Field, since: Int?, until: Int?}
+## Listing data for one scope, including incomplete or disabled scopes.
+export type Listing = {chats: List[Chat], pages: Int, enumerated: Bool}
+## An account verified against the existing state and manifest.
+export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Saved], undecodable: Int}
+## Distinct eligible records and the count of previously seen listing entries.
+export type Selection = {todo: List[Chat], skipped: Int}
+
+proc regular(file: Path) {
+  if file.exists(follow_symlinks: false)? and !file.is_file()? { fail f"Expected a regular file at {file}" }
+}
+
+proc import_legacy(root: Path, target: Path, existing: Map[record.Saved]) {
+  var seen: Map[Bool] = {}
+  for dir in root.glob("chatgpt-*")? |> sort {
+    continue when !rx"^chatgpt-\d{4}-\d{2}-\d{2}$".matches(dir.name()) or !dir.is_dir()?
+    let path = dir / "records.jsonl"
+    continue when !path.is_file()?
+    var lines: Map[Str] = {}
+    var order: List[Str] = []
+    for line in path.lines()? {
+      let item = record.decode(line)
+      continue when item == null
+      continue when item.id in existing or item.id in seen
+      if item.id not in lines { order += [item.id] }
+      lines[item.id] = line
+    }
+    for id in order {
+      store.append(target, lines[id])
+      seen[id] = true
+    }
+  }
+}
+
+proc scan(path: Path) -> Result[record.Scan, Error] {
+  var by_id: Map[record.Saved] = {}
+  var undecodable = 0
+  if path.exists()? {
+    for line in path.lines()? {
+      continue when line == ""
+      let item = record.decode(line)
+      if item == null { undecodable += 1 } else { by_id[item.id] = item }
+    }
+  }
+  record.Scan(by_id:, undecodable:)
+}
+
+## Validate the account before creating a directory or importing any legacy data.
+export proc resume(root: Path, expected: Str, current: Str) -> Result[History, Error] {
+  if current.trim() == "" or current != expected { fail "The archive account changed." }
+  let safe = rx"[^A-Za-z0-9_-]+".replace(current, with: "_")[..80]
+  let dir = root / f"chatgpt-{safe}"
+  if dir.exists(follow_symlinks: false)? and !dir.is_dir()? { fail "Invalid archive directory" }
+  let file = dir / "state.json"
+  let records = dir / "records.jsonl"
+  let manifest = dir / "manifest.json"
+  for path in [file, records, manifest] { regular(path) }
+  let checkpoint = state.read(file, current)?
+  if manifest.exists()? {
+    if json.get(json.read(manifest)?, ["accountId"], null) != current { fail "The manifest belongs to another account." }
+  }
+  dir.mkdir(parents: true)?
+  var index = scan(records)?
+  if !file.exists()? {
+    import_legacy(root, records, index.by_id)
+    index = scan(records)?
+  }
+  History(dir:, checkpoint:, saved: index.by_id, undecodable: index.undecodable)
+}
+
+pure covered(chat: Chat, saved: Map[record.Saved]) -> Bool {
+  chat.id in saved and !record.needs_fetch(saved[chat.id], chat.title, chat.updatedMs.float())
+}
+
+## Examine all pages, including changes beyond fully covered pages.
+export pure select_chats(history: History, active: Listing, archived: Listing, window: Window, limit: Int?) -> Result[Selection, Error] {
+  var seen: Map[Bool] = {}
+  var todo: List[Chat] = []
+  var skipped = 0
+  for chat in active.chats + archived.chats {
+    if chat.id in history.saved { skipped += 1 }
+    let at = if window.field == Created { chat.createdMs } else { chat.updatedMs }
+    continue when window.since != null and at < window.since
+    continue when window.until != null and at > window.until
+    continue when chat.id in seen
+    seen[chat.id] = true
+    continue when covered(chat, history.saved)
+    if limit == null or todo.len() < limit { todo += [chat] }
+  }
+  Selection(todo:, skipped:)
+}
+
+## Write one complete version. Earlier lines, including a torn tail, stay unchanged.
+export proc append(history: History, current: Str, chat: Chat, body: Any) {
+  if history.checkpoint.account_id != current { fail "The archive account changed." }
+  let digest = bytes.from_text(canonical.encode(body)?).sha256().hex()
+  let url = "https://chatgpt.com/c/" + fsutil.encode_uri_component(chat.id)
+  let envelope = {format: "chatgpt-archive-record", version: 1, id: chat.id, title: chat.title, createdMs: chat.createdMs, updatedMs: chat.updatedMs, url, recordSha256: digest, record: body}
+  store.append(history.dir / "records.jsonl", json.encode(envelope)?)
+}
+
+pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Saved], stopped: Bool) -> state.Checkpoint {
+  var complete = listing.enumerated and !stopped
+  for chat in listing.chats {
+    if !covered(chat, saved) { complete = false; break }
+  }
+  state.Checkpoint(complete:, scanned: previous.scanned + listing.pages.float())
+}
+
+## Counts and safe error summaries for the local media manifest.
+export type Failure = {id: Str, error: Str}
+## Media outcomes for this run.
+export type Media = {downloaded: Int, failed: Int, skipped: Int, errors: List[Failure], oversized: List[Str]}
+## Finalize from stored versions, never the number of attempted downloads.
+export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
+  let prior = history.checkpoint
+  if prior.account_id != current { fail "The archive account changed." }
+  let path = history.dir / "records.jsonl"
+  let index = scan(path)?
+  var ids: Map[Bool] = {}
+  for chat in archived.chats { if chat.id in index.by_id { ids[chat.id] = true } }
+  let digest = if path.exists()? { hash.digest_file(path, "sha256")?.hex() } else { b"".sha256().hex() }
+  let manifest = {format: "chatgpt-archive", version: 1, accountId: current, createdAt: created, since, until: end_at, timeField: field, total: index.by_id.len(), archived: ids.len(), sha256OfRecords: digest, media}
+  let root = fs.open_root(history.dir)?
+  let name: RelPath = p"manifest.json".require()?
+  root.write_atomic(name, json.encode(manifest, pretty: true)? + "\n", mode: 0o600.clear_bits(fs.umask()?))
+  let next = state.State(account_id: current, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
+  state.write(history.dir / "state.json", next)
+  index
+}
