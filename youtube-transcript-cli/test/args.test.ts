@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArgs, UsageError } from "../src/args.ts";
+import { parseArgs, UsageError } from "./reference.ts";
 
 describe("parseArgs", () => {
   it("shows help and version", () => {

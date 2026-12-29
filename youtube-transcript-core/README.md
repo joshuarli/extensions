@@ -1,7 +1,7 @@
 # YouTube transcript core
 
-Domain logic shared by the YouTube Transcript suite feature and
-`youtube-transcript-cli`: URL parsing, InnerTube caption discovery, transcript
+The YouTube Transcript suite feature and the native CLI reference tests use
+this module for URL parsing, InnerTube caption discovery, transcript
 and chapter parsing, SRT and Markdown formatting, and the Effect-based fetch
 workflow.
 

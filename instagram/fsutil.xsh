@@ -1,5 +1,7 @@
 ##! Filesystem helpers with the reference archiver's publication and error rules.
 
+use stdlib.html
+
 ## Whether a host path error means the entry is missing.
 export pure not_found(error: Error) -> Bool {
   error.message.find("No such file or directory") != null or error.message.find("NotFound") != null
@@ -161,5 +163,5 @@ export pure json_string(value: Str) -> Str {
 
 ## Escape HTML as the reference renderer does.
 export pure escape_html(value: Str) -> Str {
-  value.replace("&", with: "&amp;").replace("<", with: "&lt;").replace(">", with: "&gt;").replace("\"", with: "&quot;").replace("'", with: "&#39;")
+  html.escape(value).replace("'", with: "&#39;")
 }

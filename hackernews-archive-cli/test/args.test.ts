@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { parseArgs } from "../src/main.ts";
+import { parseArgs } from "./reference.ts";
 
 test("parses HN archive output options", () => {
   assert.deepEqual(parseArgs(["https://news.ycombinator.com/item?id=7", "--format=json", "--out", "hn.json"]), { id: 7, format: "json", out: "hn.json" });

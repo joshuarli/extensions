@@ -2,6 +2,8 @@
 
 `dl apple-notes` copies your notes from the Notes app on a Mac into Tansu, once. It only reads Apple Notes.
 
+The [native command](../apple-notes/main.xsh) uses macOS Automation to read Notes and ImageIO to rotate photos before encoding them. The two system interfaces use fixed JavaScript for Automation programs through `osascript`. The importer and Markdown converter run in XSH. The TypeScript files under `reference/` support the fixture tests.
+
 ## Import your notes
 
 1. Install `cwebp`, which compresses the pictures: `brew install webp`.

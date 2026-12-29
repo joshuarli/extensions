@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { watchBrowserClose } from "../src/save.ts";
+import { watchBrowserClose } from "../reference/save.ts";
 
 function fakeBrowser() {
   let closes = 0;

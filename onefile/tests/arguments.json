@@ -1,0 +1,13 @@
+[
+  {"argv":[],"values":{},"flags":[],"positional":[]},
+  {"argv":["page.html","--out","dir with spaces","--portable"],"values":{"out":"dir with spaces"},"flags":["portable"],"positional":["page.html"]},
+  {"argv":["--out=a=b","-portable","--","-page"],"values":{"out":"a=b"},"flags":["portable"],"positional":["-page"]},
+  {"argv":["--out"],"error":"Missing value for --out"},
+  {"argv":["--out="],"error":"Missing value for --out"},
+  {"argv":["--out","--portable"],"error":"Missing value for --out"},
+  {"argv":["--out=a","--out=b"],"error":"Repeated option: --out"},
+  {"argv":["--portable=yes"],"error":"Option --portable does not take a value"},
+  {"argv":["--portable","--portable"],"error":"Repeated option: --portable"},
+  {"argv":["--unknown"],"error":"Unknown option: --unknown"},
+  {"argv":["first","second"],"error":"Unexpected argument: second"}
+]
