@@ -8,6 +8,28 @@ type Item = {chat: history.Chat, archived: Bool}
 ## A null offset ends the scope, even if a stale total implies more pages.
 export type Decoded = {items: List[Item], total: Float, nextOffset: Int?}
 
+proc offset_at(instant: Int) -> Result[Int, Error] {
+  let text = time.format_ms(instant / 1000000, "%Y-%m-%dT%H:%M:%S", utc: false)?
+  let date = text.split("T")[0].split("-")
+  let clock = text.split("T")[1].split(":")
+  let wall = time.from_calendar(year: date[0].parse_int()?, month: date[1].parse_int()?, day: date[2].parse_int()?, hour: clock[0].parse_int()?, minute: clock[1].parse_int()?, second: clock[2].parse_int()?, utc: true)?
+  wall - instant
+}
+
+proc local_instant(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Result[Int, Error] {
+  let wall = time.from_calendar(year: year, month: month, day: day, hour: hour, minute: minute, second: second, utc: true)?
+  let first_offset = offset_at(wall)?
+  let first = wall - first_offset
+  let second_offset = offset_at(first)?
+  if second_offset == first_offset { return first }
+  let second = wall - second_offset
+  let first_text = time.format_ms(first / 1000000, "%Y-%m-%dT%H:%M:%S", utc: false)?
+  let wall_text = time.format_ms(wall / 1000000, "%Y-%m-%dT%H:%M:%S", utc: true)?
+  if first_text == wall_text {
+    if first < second { first } else { second }
+  } else if first > second { first } else { second }
+}
+
 ## Parse ISO calendar dates and timestamps as Date.parse does, truncating fractions to milliseconds.
 export proc timestamp(text: Str) -> Result[Int, Error] {
   let parts = rx"^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:[Tt ]([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]+))?)?(Z|z|[+-][0-9]{2}:?[0-9]{2})?)?)?)?$".captures(text)
@@ -35,7 +57,7 @@ export proc timestamp(text: Str) -> Result[Int, Error] {
     return timestamp(tomorrow + "T00:00" + zone)
   }
   let ns = if clock and zone == "" {
-    time.from_calendar(year: year, month: month, day: day, hour: hour, minute: minute, second: second, normalize: true)?
+    local_instant(year: year, month: month, day: day, hour: hour, minute: minute, second: second)?
   } else {
     time.from_calendar(year: year, month: month, day: day, hour: hour, minute: minute, second: second, utc: true)?
   }
