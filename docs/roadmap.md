@@ -110,16 +110,15 @@ storage and lookup latency. Set concrete performance budgets from M0 rather
 than fabricating baseline numbers. No fleet-wide migration, new repository,
 or CI priority changes are implied by this campaign.
 
-## Campaign: XSH-first host and browser migration (reopened 2026-12-28)
+## Completed host migration
 
 ### Goal
 
 The nine terminal commands and their dispatcher run in XSH without Node,
 pnpm or TypeScript. Buildlib runs the build and verification tasks. Vite,
-Playwright and Node still support bundling, installation and tests. The
-browser extension moves to XSH through the
-[XWeb](https://github.com/laputa-systems/xweb) compiler experiment. Until a
-replacement qualifies, the TypeScript version is the reference.
+Playwright and Node still support bundling, installation and tests.
+Browser code stays in TypeScript. The checked XSH popup model is limited
+to label selection and Tansu URL eligibility.
 
 The campaign approved on 2026-12-26 ported Letterboxd, Instagram and Oedo and stopped
 there. Shared TypeScript cores, a missing HTML parser and CI without XSH no longer
@@ -127,9 +126,10 @@ justify keeping host code in TypeScript.
 
 ### Status
 
-**December 29, 2026.** The native host foundation and handoff are on `main` (#94 and
-#95). The foundation passed standards review against `29c48c4`. The shared runtime includes HTML,
-in-memory compression and URL parsing.
+**January 1, 2027.** [#153](https://github.com/joshuarli/extensions/pull/153)
+concludes the native host migration. [EXT-64](../work/tickets/EXT-64.json)
+tracks live qualification independently. The installed browser checks
+use local fixtures and disposable profiles.
 
 | Slice | State | Next |
 | --- | --- | --- |
@@ -154,7 +154,15 @@ in-memory compression and URL parsing.
 TypeScript hosts. The native CI task discovers the CLI tests through
 `cli/xsht-config.ini`. The public-entry test fails if its Node shim is called,
 even when the caller hides the exit status. The boundary check rejects every
-`pending:` exception. The fleet mirror follows the default branch's TODO.md.
+`pending:` exception.
+
+Shadowdriver owns tab navigation and request observation. Its
+[tab protocol](https://github.com/joshuarli/shadowdriver#drive-one-tab-from-another-process)
+cannot list or load unpacked extensions or attach to their service workers.
+[Helium seeding](../x-archive/seed.xsh) keeps that connection private and
+exports only the archive operation and its report. Remove the private
+transport once Shadowdriver can perform those operations and passes the
+same seeding replay and installed IndexedDB test.
 
 #### Verification
 
@@ -245,7 +253,7 @@ a reversible template, test extraction after serialization and reparsing,
 including entities, optional fields, repeated rows and rejected unsafe links.
 The first popup model needs only textContent and Boolean visibility.
 
-### Browser track
+### Browser boundary
 
 The [checked XSH compiler](https://github.com/laputa-systems/xsh/commit/056ee7b86c47ca36b97040cc1e15febae1dbd6a8)
 emits named ES module exports for [the popup](../extension-suite/src/popup_model.xsh).
@@ -255,14 +263,15 @@ The suite keeps its seven feature fragments, Chrome 120 minimum, permissions
 and Manifest V3 security policy. See [development](development.md#popup-model)
 for reproduction.
 
-| Order | Capabilities the replacement needs | Acceptance |
+| Surface | Browser responsibilities retained in TypeScript | Acceptance |
 | --- | --- | --- |
 | Popup | Query the active tab, classify URLs, show feature controls, send typed messages, poll progress, stop an archive, open options and copy text | Preserve no-tab and disabled states. Compare profile completion and stop, transcript copy and unavailable pages |
 | Injected scripts | Emit classic scripts, walk the page DOM, access frames, restore event handlers and selection, collect resources | Capture fixtures, right-click restoration and reopening saved pages |
 | Worker | Emit ES modules, register Chrome listeners synchronously in the suite alone, decode messages, preserve storage and permissions across suspension | Suite message contracts, worker restart, installed profile and thread tests |
 | Dashboard | Handle large lists, focus, clipboard, durable queues and interrupted operations | ChatGPT browser suite with routed fixtures |
 
-For the installed popup comparison, build with `pnpm run dist`, then run
+For the installed popup comparison, run `pnpm run build` for the X profile
+fixtures and `pnpm run dist` for the worker and popup fixtures. Then run
 `pnpm run test:browser extension-runtime.spec.ts installed-x-profile.spec.ts`
 and `pnpm run test:browser:chatgpt -g 'the popup copies'`. These tests use fresh
 profiles and local fixtures. They exercise the compiled labels, worker restart, synthetic IndexedDB seeding,
