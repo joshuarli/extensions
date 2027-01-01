@@ -256,7 +256,7 @@ export pure page(instructions: Any, user: Str, at: Str) -> Result[Page, Error] {
   guard let listed = instructions.require(List[Any]) else { fail "timeline instructions are missing" }
   var out = Page(own: [], strangers: [], next: null, ended: false)
   for instruction in listed {
-    let kind = text(instruction, ["type"]) ?? "unknown"
+    let kind = text(instruction, ["type"]) ?? text(instruction, ["__typename"]) ?? "unknown"
     var entries: List[Any] = []
     if kind == "TimelineAddEntries" {
       guard let added = json.get(instruction, ["entries"], null).require(List[Any]) else { fail "timeline instruction has no entries" }
@@ -271,8 +271,8 @@ export pure page(instructions: Any, user: Str, at: Str) -> Result[Page, Error] {
       fail f"unsupported timeline instruction {kind}"
     }
     for entry in entries {
-      guard let id = json.get(entry, ["entryId"], null).require(Str) else { fail "timeline entry has no entryId" }
-      let order = text(entry, ["sortIndex"])
+      guard let id = first_text(entry, [["entryId"], ["entry_id"]]) else { fail "timeline entry has no entryId" }
+      let order = first_text(entry, [["sortIndex"], ["sort_index"]])
       var rows: List[Any] = []
       if id.starts_with("tweet-") {
         guard let content = json.get(entry, ["content","itemContent"], null).require(Map[Any]) else { fail f"{id} has no content" }
@@ -306,6 +306,9 @@ export pure instructions(body: Any) -> Any {
   first(body, [
     ["data","user","result","timeline","timeline","instructions"],
     ["data","user","result","timeline_v2","timeline","instructions"],
+    ["data","user_result_by_screen_name","result","profile_user_originals_timeline","timeline","instructions"],
+    ["data","user_result_by_screen_name","result","profile_user_replies_timeline","timeline","instructions"],
+    ["data","user_result_by_screen_name","result","profile_user_reposts_timeline","timeline","instructions"],
     ["data","search_by_raw_query","search_timeline","timeline","instructions"],
     ["data","threaded_conversation_with_injections_v2","instructions"],
   ])

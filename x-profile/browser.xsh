@@ -27,7 +27,8 @@ async ({url, headers}) => {
   const failed = (detail) => ({status: 0, at: at(), body: "", detail, remaining: null, reset: null, retry: null, viewer: signedIn()})
   if (signedIn() !== viewer) return failed("account")
   const target = new URL(url)
-  if (target.origin !== "https://x.com" || !target.pathname.startsWith("/i/api/graphql/") ||
+  if (!["https://x.com", "https://api.x.com"].includes(target.origin) ||
+      !target.pathname.includes("/graphql/") ||
       !target.pathname.endsWith("/" + operation)) return failed("unexpected request URL")
   const {cursor, ...observed} = JSON.parse(target.searchParams.get("variables"))
   target.searchParams.set("variables", JSON.stringify({...observed, ...variables}))
@@ -36,7 +37,7 @@ async ({url, headers}) => {
   headers["x-twitter-auth-type"] = "OAuth2Session"
   headers["x-twitter-client-language"] = "en"
   try {
-    const res = await fetch(target, {headers, mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(30000)})
+    const res = await fetch(target, {headers, credentials: "include", mode: "cors", redirect: "error", signal: AbortSignal.timeout(30000)})
     const body = await res.text()
     const header = (name) => res.headers.get(name)
     return {status: res.status, at: at(), body, detail: null, remaining: header("x-rate-limit-remaining"),
@@ -110,7 +111,7 @@ export proc visit(tab: Tab, place: Str) -> Result[Unit, Error] {
 
 ## Attach to a browser and open an X page in a hidden tab.
 export proc open(run_: control.Run, driver: Path, control_url: Str, place: Str) -> Result[Tab, Error] {
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver, "-", "https://x.com"]), 48h)?
+  let handle = process.spawn_duplex(process.command_argv(driver, [driver, "-", "https://x.com", "https://api.x.com"]), 48h)?
   let _ = handle.write_stdin(bytes.from_text(control_url + "\n"), timeout: 5s)?
   let deadline = time.now() + 30000
   while true {
@@ -179,7 +180,8 @@ proc accept(raw: Raw) -> Result[Reply, Error] {
   Reply(body:, at: raw.at, remaining: whole(raw.remaining), reset: whole(raw.reset))
 }
 
-proc request(tab: Tab, operation: Str, variables: Map[Any]) -> Result[Reply, Error] {
+## One signed GraphQL request replaying a page request.
+export proc request(tab: Tab, operation: Str, variables: Map[Any]) -> Result[Reply, Error] {
   let input = json.encode({operation, variables, viewer: tab.viewer})?
   let function = REQUEST.replace("VIEWER", with: VIEWER).replace("INPUT", with: input)
   let raw = call(tab.run_, tab.handle, {op: "evaluate", path: "/" + operation, function}, 60000)?.require(Raw)?
@@ -240,7 +242,7 @@ export proc graphql(tab: Tab, place: Str, operation: Str, variables: Map[Any]) -
     control.pause(tab.run_, wait_ms)
     if cause != "rate_limit" and cause != "query" {
       match visit(tab, place) {
-        Ok(_) => ()
+        Ok(_) => { let _ = scroll(tab) }
         Err(e) => {
           match e {
             control.RunError.Network {..} | control.RunError.Silent {..} => control.note(tab.run_, e.message)
@@ -289,6 +291,29 @@ export proc captured(tab: Tab, operation: Str, limit_ms: Int) -> Result[Observed
     }
   }
 }
+
+## Run a script in the open page and return its decoded value.
+export proc evaluate(tab: Tab, function: Str, limit_ms: Int) -> Result[Any, Error] {
+  call(tab.run_, tab.handle, {op: "evaluate", function}, limit_ms)
+}
+
+## Resolve a profile from the rendered page when X no longer fetches the lookup.
+export proc profile_facts(tab: Tab, name: Str) -> Result[Map[Any]?, Error] {
+  let script = """() => {
+    const link = [...document.querySelectorAll("a")].find(a => (a.getAttribute("href") || "").includes("user_id="))
+    const userId = link ? (link.getAttribute("href").match(/user_id=(\\d+)/) || [])[1] || null : null
+    const title = document.title.replace(/^\\(\\d+\\)\\s*/, "").replace(/ \\(@[^)]*\\) on X$/, "").replace(/ \\(@[^)]*\\) \\/ X$/, "")
+    return {user_id: userId, screen_name: null, name: title || null}
+  }"""
+  let value = evaluate(tab, script, 10000)?
+  let found = value.require(Map[Any]) ?? null
+  if found == null { return null }
+  let user_id = json.get(found, ["user_id"], null).require(Str) ?? ""
+  if user_id == "" or !rx"^[0-9]+$".matches(user_id) { return null }
+  var out: Map[Any] = {user_id: user_id, screen_name: name, name: json.get(found, ["name"], null).require(Str) ?? null}
+  out
+}
+
 
 ## Scroll to the end of the page so X loads more.
 export proc scroll(tab: Tab) -> Result[Unit, Error] {

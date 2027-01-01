@@ -55,7 +55,7 @@ pure key_of(variables: Any) -> Str {
   "first"
 }
 
-cli main(control: Str, origin: Str) {
+cli main(control: Str, origin: Str, ...rest: List[Str]) {
   exit 2 if control != "-" or origin != "https://x.com"
   let dir = fp"{io.stdin_line()?.trim()}"
   var place = ""

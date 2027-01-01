@@ -243,14 +243,21 @@ pure time_of(created: Str?) -> Int { html.epoch(created) ?? 1142899200000 }
 proc connect(run_: control.Run, options: Options, url: Str, name: Str) -> Result[store.Store, Error] {
   control.say(run_, "session", f"Opening https://x.com/{name} in a hidden tab…")
   let tab = browser.open(run_, driver()?, url, name)?
-  let seen = browser.captured(tab, "UserByScreenName", 30000)?
-  guard seen != null else { fail f"X did not look up @{name}. Open https://x.com/{name} in the browser and check that it loads." }
-  let body = seen.reply?.body
-  if let reason = model.closed(body) { fail f"@{name} {reason}." }
-  let facts = model.profile(body)
-  guard facts != null else { fail f"X could not resolve @{name} to a user id. Check the handle and that the account still exists." }
-  let archive = store.open(options.out / name.lower(), model.text(facts, ["user_id"]))?
-  gather(tab, archive, name, facts, options)
+  var seen = browser.captured(tab, "UserByScreenName", 30000)?
+  if seen == null {
+    browser.visit(tab, name)
+    seen = browser.captured(tab, "UserByScreenName", 30000)?
+  }
+  var facts: Map[Any]? = null
+  if let observed = seen {
+    let body = observed.reply?.body
+    if let reason = model.closed(body) { fail f"@{name} {reason}." }
+    facts = model.profile(body)
+  }
+  if facts == null { facts = browser.profile_facts(tab, name)? }
+  guard let resolved = facts else { fail f"X could not resolve @{name} to a user id. Check the handle and that the account still exists." }
+  let archive = store.open(options.out / name.lower(), model.text(resolved, ["user_id"]))?
+  gather(tab, archive, name, resolved, options)
   browser.close(tab)
   archive
 }

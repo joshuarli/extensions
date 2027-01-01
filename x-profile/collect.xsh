@@ -101,12 +101,15 @@ proc feed(job: Job, before: Totals) -> Result[Scan, Error] {
   Scan(Totals(posts: first.totals.posts + second.totals.posts, pages: first.totals.pages + second.totals.pages), first.caught_up and second.caught_up)
 }
 
-proc feeds(tab: browser.Tab, archive: store.Store, handle: Str) -> Result[Str, Error] {
+proc feeds(tab: browser.Tab, archive: store.Store, handle: Str) -> Result[Str, Error> {
   var totals = Totals(posts: 0, pages: 0)
   var fresh = false
   for {operation, place: suffix} in FEEDS {
     let place = handle + suffix
     if suffix != "" { browser.visit(tab, place) }
+    browser.scroll(tab)?
+    control.pause(tab.run_, 2000)
+    browser.scroll(tab)?
     match feed(Job(tab:, archive:, handle:, place:, operation:), totals) {
       Ok(found) => {
         totals = Totals(posts: totals.posts + found.totals.posts, pages: totals.pages + found.totals.pages)
