@@ -70,7 +70,8 @@ export proc bound(text: Str?) -> Int? {
   timestamp(value) ?? null
 }
 
-proc millis(value: Any) -> Result[Int, Error] {
+## Parse a timestamp value as epoch milliseconds.
+export proc millis(value: Any) -> Result[Int, Error] {
   if value == null { return 0 }
   if let Ok(text) = value.require(Str) {
     guard let ms = bound(text) else { fail "Unsupported timestamp" }

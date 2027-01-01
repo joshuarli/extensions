@@ -40,7 +40,7 @@ The command leaves records.jsonl untouched and quarantines invalid lines."""
   print $help
   exit 0
 }
-if args.is_empty() or args[0] in ["", "--help", "-h"] or (args[0] == "download" and ("--help" in args or "-h" in args)) {
+if args.is_empty() or args[0] in ["", "--help", "-h"] or ((args[0] == "download" or archive_command.conversation_id(args[0]) != null) and ("--help" in args or "-h" in args)) {
   io.write_stdout(archive_command.usage(true)?)
   exit 0
 }
@@ -48,8 +48,9 @@ if args[0] in ["--version", "-v"] {
   print "chatgpt-archive-cli 0.1.0"
   exit 0
 }
-if args[0] == "download" {
-  let raw = archive_command.download(args[1..])
+let download_words = if args[0] == "download" { args[1..] } else if archive_command.conversation_id(args[0]) != null { args } else { null }
+if let words = download_words {
+  let raw = archive_command.download(words)
   if let Err(e) = raw { eprint (e.message); exit 2 }
   let parsed = json.decode(raw?)?.require(Parsed)?
   if let since = parsed.since {
@@ -78,7 +79,8 @@ if args[0] == "download" {
   match tab_result {
     Ok(tab) => {
       defer browser.close(tab)
-      match download.execute(tab, options, signals) {
+      let outcome_result = if options.target != null { download.execute_single(tab, options, signals) } else { download.execute(tab, options, signals) }
+      match outcome_result {
         Ok(outcome) => {
           print (outcome.message)
           if outcome.stopped {

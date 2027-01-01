@@ -34,9 +34,17 @@ export pure usage(with_example: Bool) -> Result[Str, Error] {
   f"""dl chatgpt — download ChatGPT conversations to your machine
 
 Usage:
-  dl chatgpt download [options]
+  dl chatgpt download [options] [URL-or-id]
   dl chatgpt dedup [--out DIR]
 {example}
+A single chat can be downloaded directly, without listing the account:
+
+  dl chatgpt 'https://chatgpt.com/c/<id>'
+  dl chatgpt download https://chatgpt.com/c/<id> [--no-media] [--out DIR]
+
+The direct form fetches only that conversation, appends it to the same
+records.jsonl and downloads only its media. It does not list or checkpoint
+the account, so a later full download still enumerates from scratch.
 Dedup rebuilds the derived indexes from saved records offline; it does not
 modify records.jsonl or connect to the browser.
 
@@ -123,7 +131,7 @@ pure record_limit(text: Str?) -> Result[Any, Error] {
 export proc download(words: List[Str]) -> Result[Str, Error] {
   let values = [option.name for option in options() if option.value != ""]
   let flags = [option.name for option in options() if option.value == ""]
-  let parsed = arguments.parse(words, values, flags, max_positionals: 0)?
+  let parsed = arguments.parse(words, values, flags, max_positionals: 1)?
   let v = parsed.values
   let field = v.get("time-field") ?? DEFAULT_FIELD
   if field not in ["created", "updated"] {
@@ -140,10 +148,33 @@ export proc download(words: List[Str]) -> Result[Str, Error] {
   if let Err(e) = limit {
     return json.encode({...bounds, kind: "value-error", message: e.message})?
   }
+  if parsed.positional.len() > 1 {
+    return json.encode({kind: "usage", message: f"Unexpected argument: {parsed.positional[1]}"})?
+  }
+  let target = if parsed.positional.is_empty() { null } else { conversation_id(parsed.positional[0]) }
+  if parsed.positional.len() == 1 and target == null {
+    return json.encode({kind: "usage", message: f"Expected a chatgpt.com/c/ URL or a conversation id, got \"{parsed.positional[0]}\"."})?
+  }
   json.encode({
-    ...bounds, kind: "download", timeField: field,
+    ...bounds, kind: "download", timeField: field, target: target,
     out: output(v, true)?, limit: limit?, maxMediaBytes: size?,
     includeArchived: "include-archived" in parsed.flags, noMedia: "no-media" in parsed.flags,
     backend: v.get("backend") ?? null, session: v.get("session") ?? null, cdpUrl: v.get("cdp-url") ?? null,
   })?
+}
+
+## Decode a conversation id from a chatgpt.com/c/ URL, or accept a bare id.
+export pure conversation_id(text: Str) -> Str? {
+  let path = if text.starts_with("https://chatgpt.com/") {
+    text[20..].split("?")[0].split("#")[0]
+  } else if text.starts_with("https://") or text.starts_with("http://") {
+    return null
+  } else {
+    return if rx"^[A-Za-z0-9_-]+$".matches(text) { text } else { null }
+  }
+  let groups = rx"^(?:g/[^/]+/)?c/([^/]+)/?$".captures(path)
+  if groups.len() != 2 { return null }
+  let decoded = groups[1].percent_decode() ?? null
+  if decoded == null or decoded == "" or "/" in decoded { return null }
+  decoded
 }

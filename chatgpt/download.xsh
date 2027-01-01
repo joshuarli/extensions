@@ -16,7 +16,7 @@ use state
 use store
 
 ## Parsed download options from the command validator.
-export type Options = {kind: Str, since: Str?, until: Str?, sinceMs: Int?, untilMs: Int?, timeField: Str, out: Str?, limit: Int?, maxMediaBytes: Int, includeArchived: Bool, noMedia: Bool, backend: Str?, session: Str?, cdpUrl: Str?}
+export type Options = {kind: Str, since: Str?, until: Str?, sinceMs: Int?, untilMs: Int?, timeField: Str, target: Str?, out: Str?, limit: Int?, maxMediaBytes: Int, includeArchived: Bool, noMedia: Bool, backend: Str?, session: Str?, cdpUrl: Str?}
 ## The printed outcome of one download run.
 export type Outcome = {message: Str, stopped: Bool}
 
@@ -191,6 +191,89 @@ proc download_media(tab: browser.Tab, current: session.Session, dir: Path, jobs:
   let sorted_errors = errors |> sort-by canonical.utf16_order(.id)
   let sorted_oversized = oversized |> sort-by canonical.utf16_order(.)
   MediaOutcome(media: history.Media(downloaded:, failed: errors.len(), skipped:, errors: sorted_errors, oversized: sorted_oversized), session: active, stopped:)
+}
+
+## Fetch one conversation by id and archive only that record.
+export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
+  if stopped_now(signals)? { fail "Stopped by user." }
+  guard let target = options.target else { fail "No conversation id given." }
+  let out_root = backend.downloads_root(options.out)?
+  let known = known_accounts(out_root)?
+  let expected: Str? = if known.len() == 1 { known[0] } else { null }
+  let current = match client.connect(tab, expected) {
+    Ok(found) => found
+    Err(e) => { fail f"Not signed in to ChatGPT in the attached browser. Sign in at https://chatgpt.com/ in that browser, then rerun. ({e.message})" }
+  }
+  var active_session = current
+  var reporter = progress.create()
+  reporter = progress.update(reporter, "session", 1, 1, "account " + current.account_id)
+  let prepared = history.prepare(out_root, expected ?? current.account_id, current.account_id)?
+  let dir = prepared.dir
+  let records_path = dir / "records.jsonl"
+  var stopped = false
+  let index = history.scan(records_path)?
+  var written = 0
+  var refreshed = 0
+  var skipped = 0
+  reporter = progress.update(reporter, "records", 0, 1, target)
+  let path = "/backend-api/conversation/" + fsutil.encode_uri_component(target)
+  match client.get(tab, active_session, path) {
+    Ok(reply) => {
+      active_session = reply.session
+      let body = reply.response.body
+      if "\n" in body or "\r" in body { fail "Expected a single conversation body." }
+      let decoded = json.decode(body)?
+      if decoded.require(Map[Any]) is Err(_) { fail f"Conversation {target} did not return a record object." }
+      guard let meta = record_meta(decoded, target) else { fail f"Conversation {target} did not return a record object." }
+      if record.needs_fetch(if target in index.by_id { index.by_id[target] } else { null }, meta.title, meta.updatedMs.float()) {
+        store.append(records_path, history.encode_record(meta, body)?)
+        if target in index.by_id { refreshed += 1 } else { written += 1 }
+      } else {
+        skipped += 1
+      }
+    }
+    Err(e) => {
+      if stopped_now(signals)? {
+        stopped = true
+      } else {
+        return Err(e)
+      }
+    }
+  }
+  reporter = progress.update(reporter, "records", written + refreshed, 1, null)
+  var media_value = history.Media(downloaded: 0, failed: 0, skipped: 0, errors: [], oversized: [])
+  if options.noMedia or stopped {
+    reporter = progress.update(reporter, "media", 0, 0, if options.noMedia { "disabled" } else { "stopped" })
+  } else {
+    let jobs = media.jobs_for(records_path, target)?
+    let outcome = download_media(tab, active_session, dir, jobs, options.maxMediaBytes, signals, reporter)?
+    media_value = outcome.media
+    active_session = outcome.session
+    if outcome.stopped { stopped = true }
+  }
+  if stopped_now(signals)? { stopped = true }
+  let counts = Counts(written:, refreshed:, skipped:)
+  let field = if options.timeField == "created" { history.Created } else { history.Updated }
+  let details = history.Details(createdAt: now_iso()?, since: null, until: null, timeField: field, media: media_value)
+  let empty = history.Listing(chats: [], pages: 0, enumerated: false)
+  let saved = history.summarize(dir, prepared.checkpoint, empty, empty, stopped)?
+  let report = json.decode(report_text(counts, media_value, details, saved, stopped, dir.display())?)?.require(ReportText)?
+  reporter = progress.update(reporter, "manifest", 1, 1, null)
+  history.publish_manifest(dir, saved, details)?
+  state.write(dir / "state.json", saved.next)?
+  progress.finish(reporter, report.progress)
+  Outcome(message: report.message, stopped:)
+}
+
+proc record_meta(body: Any, target: Str) -> history.Chat? {
+  guard let fields = body.require(Map[Any]) else { return null }
+  let title = json.get(fields, ["title"], null).require(Str) ?? ""
+  let id = json.get(fields, ["conversation_id"], null).require(Str) ?? json.get(fields, ["id"], null).require(Str) ?? ""
+  if id != "" and id != target { return null }
+  let created = listing.millis(json.get(fields, ["create_time"], null))
+  let updated = listing.millis(json.get(fields, ["update_time"], null))
+  if created is Err(_) or updated is Err(_) { return null }
+  history.Chat(id: target, title:, createdMs: created?, updatedMs: updated?)
 }
 
 ## Run one download and return its printed message and stopped flag.

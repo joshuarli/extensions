@@ -60,6 +60,27 @@ pure visit(value: Any, key: Str?) -> List[Pointer] {
   found
 }
 
+## Media jobs from only the latest version of one conversation.
+export proc jobs_for(path: Path, id: Str) -> Result[List[Job], Error] {
+  if !path.exists()? { return [] }
+  var latest: record.Saved? = null
+  for raw in path.bytes_lines()? {
+    let saved = record.decode(raw.decode_lossy())
+    if saved != null and saved.id == id { latest = saved }
+  }
+  guard let saved = latest else { return [] }
+  var pointers: Map[Pointer] = {}
+  for pointer in visit(saved.record, null) {
+    if pointer.id not in pointers or pointers[pointer.id].name == null { pointers[pointer.id] = pointer }
+  }
+  var ordered: List[Ordered] = []
+  for pointer_id in pointers.keys() {
+    let job = Job(id: pointer_id, filename: filename(pointer_id, pointers[pointer_id].name)?, path: "/backend-api/files/" + fsutil.encode_uri_component(pointer_id) + "/download")
+    ordered += [Ordered(key: canonical.utf16_order(pointer_id), job:)]
+  }
+  [item.job for item in ordered |> sort-by .key]
+}
+
 ## Keep the first filename across versions and prefer named pointers within one record.
 export proc jobs(path: Path) -> Result[List[Job], Error] {
   var all: Map[Bool] = {}
