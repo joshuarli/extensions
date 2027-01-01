@@ -1,9 +1,9 @@
-use backend
 use browser
-use command as archive_command
 use download
+use command as archive_command
 use interruption
 use listing
+use shadowdriver
 
 type Parsed = {kind: Str, message: Str?, since: Str?, until: Str?, sinceMs: Int?, untilMs: Int?}
 
@@ -51,9 +51,9 @@ if let words = download_words {
     exit 2
   }
   let options = json.decode(raw?)?.require(download.Options)?
-  let resolved = backend.resolve(options.backend, options.session, options.cdpUrl)
+  let resolved = shadowdriver.resolve("CHATGPT_ARCHIVE", "chatgpt-archive", options.backend, options.session, options.cdpUrl)
   if let Err(e) = resolved { eprint f"chatgpt-archive download failed: {e.message}"; exit 1 }
-  let tab_result: Result[browser.Tab, Error] = match backend.driver() {
+  let tab_result: Result[browser.Tab, Error] = match shadowdriver.executable("CHATGPT_ARCHIVE") {
     Ok(driver) => browser.open(driver, resolved?.endpoint ?? "")
     Err(e) => Err(e)
   }

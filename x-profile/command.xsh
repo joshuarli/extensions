@@ -10,14 +10,13 @@ use model
 use output
 use page
 use render
+use shadowdriver
 use store
 use threads
 
 error Usage = Invalid
-type Ran = {ok: Bool, out: Str, detail: Str}
 enum Action { Download, Collect, Export }
-enum Backend { Helium, Bctl }
-type Options = {handles: List[Str], action: Action, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Backend, session: Str, cdp_url: Str}
+type Options = {handles: List[Str], action: Action, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Str, session: Str?, cdp_url: Str?}
 type Summary = {folder: Str, json_file: Str, posts: Int, media: media.Tally, missing: Int, context: Int, reason: Str, pages: List[Str], failures: List[Str]}
 
 const VERSION = "x-archive-cli 0.1.0"
@@ -162,45 +161,10 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
     offline: "offline" in flags or "export-only" in flags,
     limit: if "max-media-size" in values { size(values["max-media-size"])? } else { 16777216 },
     history: span,
-    backend: if named == "bctl" { Bctl } else { Helium },
-    session: values.get("session") ?? e"X_ARCHIVE_SESSION" ?? "xarchive",
-    cdp_url: values.get("cdp-url") ?? e"X_ARCHIVE_CDP_URL" ?? "",
+    backend: named,
+    session: values.get("session") ?? null,
+    cdp_url: values.get("cdp-url") ?? null,
   )
-}
-
-pure clipped(text: Str) -> Str {
-  let line = text.trim()
-  if line.count_chars() > 400 { line[..400] } else { line }
-}
-
-proc bctl(words: List[Str], limit: Duration) -> Result[Ran, Error] {
-  let name = e"X_ARCHIVE_BCTL" ?? "bctl"
-  match process.capture(process.command_argv(name, [name, @words], timeout: limit)) {
-    Ok(found) => {
-      let out = found.stdout.decode_lossy()
-      let detail = found.stderr.decode_lossy()
-      Ran(ok: found.status.ok, out: out.trim(), detail: clipped(if detail == "" { out } else { detail }))
-    }
-    Err(e) => Ran(ok: false, out: "", detail: clipped(e.message))
-  }
-}
-
-proc endpoint(options: Options) -> Result[Str, Error] {
-  guard options.cdp_url == "" else { return options.cdp_url }
-  return "http://127.0.0.1:9222" when options.backend is Helium
-  let name = options.session
-  let up = bctl(["up", name, "--profile", name], 180s)?
-  fail f"The bctl session \"{name}\" is not available ({if up.detail == "" { "bctl failed" } else { up.detail }}). Run bctl doctor. Sign in once with: bctl profile login {name}" if !up.ok
-  let minted = bctl(["cdp-url", name], 30s)?
-  fail f"bctl could not mint a CDP URL for session \"{name}\": {minted.detail}" if !minted.ok or minted.out == ""
-  minted.out
-}
-
-proc driver() -> Result[Path, Error] {
-  let named = e"X_ARCHIVE_SHADOWDRIVER" ?? ""
-  return fp"{named}" if named != ""
-  guard let found = process.which("shadowdriver-tab") else { fail "shadowdriver-tab is not on PATH. Install it from the shadowdriver repository with: cargo install --path . --bin shadowdriver-tab" }
-  found
 }
 
 pure stopped(problem: Error?) -> Bool {
@@ -242,7 +206,7 @@ pure time_of(created: Str?) -> Int { html.epoch(created) ?? 1142899200000 }
 
 proc connect(run_: control.Run, options: Options, url: Str, name: Str) -> Result[store.Store, Error] {
   control.say(run_, "session", f"Opening https://x.com/{name} in a hidden tab…")
-  let tab = browser.open(run_, driver()?, url, name)?
+  let tab = browser.open(run_, shadowdriver.executable("X_ARCHIVE")?, url, name)?
   var seen = browser.captured(tab, "UserByScreenName", 30000)?
   if seen == null {
     browser.visit(tab, name)
@@ -375,7 +339,7 @@ pure sentence(target: Str, found: Summary) -> Str {
 }
 
 proc archive_all(run_: control.Run, options: Options) -> Result[List[Str], Error] {
-  let url = if options.action is Export { "" } else { endpoint(options)? }
+  let url = if options.action is Export { "" } else { shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdp_url)?.endpoint }
   var failures: List[Str] = []
   for index, target in options.handles {
     break when control.interrupted(run_)

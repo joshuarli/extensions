@@ -1,9 +1,10 @@
 ##! Download following and follower lists through a native browser tab.
 
-use backend
 use browser
 use interruption
+use paths
 use progress
+use shadowdriver
 use social
 use status
 use summary
@@ -18,7 +19,7 @@ on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
 let folder = process.script_path()?.resolve()?.parent()
 let root = folder.parent()
 let options = json.decode(args[0])?.require(Options)?
-let resolved = backend.resolve(options.backend, options.session, options.cdpUrl)
+let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdpUrl)
 if let Err(e) = resolved { eprint f"x lists failed: {e.message}"; exit 1 }
 let hint = if resolved?.kind == "bctl" {
   let session = resolved?.session ?? "xarchive"
@@ -26,14 +27,14 @@ let hint = if resolved?.kind == "bctl" {
 } else {
   "Not signed in to X in this Helium (no twid cookie). Sign in to x.com first."
 }
-let tab_result: Result[browser.Tab, Error] = match backend.driver() {
+let tab_result: Result[browser.Tab, Error] = match shadowdriver.executable("X_ARCHIVE") {
   Ok(driver) => browser.open(driver, resolved?.endpoint ?? "", "home", [], signals, hint)
   Err(e) => Err(e)
 }
 match tab_result {
   Ok(tab) => {
     let log = status.open()?
-    match social.download(root, tab, backend.downloads_root(options.out)?, null, log, progress.create(), true) {
+    match social.download(root, tab, paths.downloads_root(options.out)?, null, log, progress.create(), true) {
       Ok(found) => {
         let _ = browser.close(tab)
         let file = e"X_ARCHIVE_SUMMARY_FILE" ?? ""

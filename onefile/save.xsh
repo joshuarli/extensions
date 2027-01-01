@@ -3,53 +3,22 @@
 use assemble
 use repack
 use polyglot
+use shadowdriver
 
-proc endpoint(backend: Str, session: Str, explicit: Str?) -> Result[Str, Error] {
-  return explicit if explicit != null
-  return "http://127.0.0.1:9222" if backend == "helium"
-  let bctl = e"ONEFILE_BCTL" ?? "bctl"
-  let up = process.capture(process.command_argv(bctl, [bctl, "up", session, "--profile", session], timeout: 120s))?
-  guard up.status.ok else { fail f"The bctl session \"{session}\" is not available. Run `bctl doctor`." }
-  let minted = process.capture(process.command_argv(bctl, [bctl, "cdp-url", session], timeout: 30s))?
-  let value = minted.stdout.decode_lossy().trim()
-  guard minted.status.ok and value != "" else { fail f"bctl could not mint a CDP URL for session \"{session}\"." }
-  value
-}
-
-proc exchange(tab: ProcessHandle, message: Str) -> Result[Any, Error] {
-  let line = bytes.from_text(message + "\n")
-  var sent = 0
-  while sent < line.len() {
-    sent += tab.write_stdin(line.slice(sent), timeout: 5s)?
-  }
-  let response = tab.read_stdout_line(40 * 1024 * 1024, timeout: 40s)?
-  guard response != null else { fail "The browser driver closed." }
-  let reply = json.decode(response.utf8()?)?
-  guard json.get(reply, ["ok"], false) == true else {
-    let detail = json.get(reply, ["error"], null).require(Str) ?? "The browser command failed."
-    fail detail
-  }
-  json.get(reply, ["value"], null)
-}
-
-proc close(tab: ProcessHandle) {
-  # A signal can reap the driver before cleanup. Drain a live tab before cancellation.
-  let _ = tab.close_stdin()
-  let _ = tab.read_stdout(65536, timeout: 5s)
-  tab.cancel()
+proc call(tab: ProcessHandle, command: Map[Any]) -> Result[Any, Error] {
+  shadowdriver.answer(shadowdriver.send(tab, command, 30000)?)
 }
 
 proc capture(url: Str, origin: Str, control: Str) -> Result[assemble.Payload, Error] {
-  guard !rx"[\r\n]".matches(control) else { fail "Invalid browser endpoint" }
-  guard let driver = process.which("shadowdriver-tab") else { fail "Install shadowdriver-tab and place it on PATH." }
-  let tab = process.spawn_duplex(process.command_argv(driver, [driver, "-", origin]), 120s)?
-  defer { let _ = close(tab) }
-  let _ = exchange(tab, control)?
-  let landed = exchange(tab, json.encode({op: "navigate", url: url, paths: [], headers: []})?)?.require(Str)?
+  let pending = shadowdriver.start(shadowdriver.executable("ONEFILE")?, control, [origin])?
+  let tab = pending.handle
+  defer { let _ = shadowdriver.close(tab) }
+  let _ = shadowdriver.answer(pending)?
+  let landed = call(tab, {op: "navigate", url: url, paths: [], headers: []})?.require(Str)?
   guard net.parse_url(landed)?.origin == origin else { fail "Page changed origin during navigation." }
   let script = "async () => {\n" + repack.source("CAPTURE")? + "\nreturn await globalThis.onefileCapture('onefile-cli', Date.now());\n}"
-  let result = exchange(tab, json.encode({op: "evaluate", function: script})?)?
-  let observed = exchange(tab, json.encode({op: "evaluate", function: "() => location.href"})?)?.require(Str)?
+  let result = call(tab, {op: "evaluate", function: script})?
+  let observed = call(tab, {op: "evaluate", function: "() => location.href"})?.require(Str)?
   guard net.parse_url(observed)?.origin == origin else { fail "Page changed origin during capture." }
   result.require(assemble.Payload)?
 }
@@ -62,9 +31,7 @@ pure basename(title: Str) -> Str {
 
 ## Create the completed file exclusively, keeping the destination intact on collision.
 export proc write(url: Str, backend: Str, values: Map[Str], portable: Bool) -> Result[Path, Error] {
-  let session = values.get("session") ?? e"ONEFILE_SESSION" ?? "onefile"
-  let explicit = if "cdp-url" in values { values["cdp-url"] } else { e"ONEFILE_CDP_URL" ?? null }
-  let control = endpoint(backend, session, explicit)?
+  let control = shadowdriver.resolve("ONEFILE", "onefile", backend, values.get("session") ?? null, values.get("cdp-url") ?? null)?.endpoint
   guard let origin = net.parse_url(url)?.origin else { fail "Missing HTTP origin." }
   let payload = capture(url, origin, control)?
   let archive = assemble.build(payload, origin)?

@@ -4,6 +4,7 @@ use control
 use failures
 use fsutil
 use model
+use shadowdriver
 
 ## An open hidden Instagram tab.
 export type Tab = {run_: control.Run, handle: ProcessHandle}
@@ -14,7 +15,6 @@ export type ProfileSession = {username: Str, kind: Str, doc_id: Str, variables: 
 ## One decoded feed page.
 export type Page = {posts: List[Any], cursor: Str?, has_next: Bool}
 
-const LINE = 40 * 1024 * 1024
 const MAX_RETRIES = 3
 const RETRY_BASE_MS = 500
 const GRAPHQL_PATH = "/api/graphql"
@@ -175,76 +175,42 @@ const LOCATION_SCRIPT = r"""
 () => location.href
 """
 
-proc exchange(run_: control.Run, handle: ProcessHandle, command: Map[Any], limit_ms: Int) -> Result[Map[Any], Error] {
-  var sending = command
-  sending["timeout_ms"] = limit_ms
-  let line = bytes.from_text(json.encode(sending)? + "\n")
-  var sent = 0
-  while sent < line.len() {
-    match handle.write_stdin(line.slice(sent), timeout: 5s) {
-      Ok(count) => sent += count
-      Err(e) => return Err(failures.Failure.Transport(message: f"The browser driver stopped: {e.message}", operation: "session"))
-    }
+pure wrapped(problem: Error) -> Error {
+  match problem {
+    shadowdriver.Failure.Driver {message} => failures.Failure.Transport(message:, operation: "session")
+    shadowdriver.Failure.Refused {message} => failures.Failure.Transport(message:, operation: "session")
+    shadowdriver.Failure.Silent {message} => failures.Failure.Transport(message:, operation: "session")
+    other => other
   }
-  let deadline = time.now() + limit_ms + 10000
+}
+
+proc settle(run_: control.Run, pending: shadowdriver.Pending) -> Result[Any, Error] {
   while true {
     control.check(run_)?
-    match handle.read_stdout_line(LINE, timeout: 250ms) {
-      Ok(found) => {
-        if found == null {
-          return Err(failures.Failure.Transport(message: "The browser driver closed.", operation: "session"))
-        }
-        let decoded = json.decode(found as Str)?
-        let reply = model.object(decoded)
-        if json.get(reply, ["ok"], false) == true {
-          let out: Map[Any] = {ok: true, value: json.get(reply, ["value"], null), error: "", timed_out: false}
-          return out
-        }
-        let detail = f"The browser failed: {model.as_text(json.get(reply, ["error"], null)) ?? "unknown"}"
-        let timed_out = json.get(reply, ["timed_out"], false) == true
-        let out: Map[Any] = {ok: false, value: null, error: detail, timed_out: timed_out}
-        return out
-      }
-      Err(ProcessError.Timeout {..}) => {
-        if time.now() > deadline {
-          return Err(failures.Failure.Transport(message: "The browser did not answer.", operation: "session"))
-        }
-      }
-      Err(e) => return Err(failures.Failure.Transport(message: f"The browser driver failed: {e.message}", operation: "session"))
-    }
+    if let found = shadowdriver.poll(pending)? { return found.value }
   }
-  let stopped: Map[Any] = {}
-  stopped
 }
 
-## Close the tab. The driver closes it when its input ends.
-export proc close(tab: Tab) -> Result[Unit, Error] {
-  tab.handle.close_stdin()
-  while true {
-    if let Ok(found) = tab.handle.read_stdout(65536, timeout: 5s) {
-      break when found == null
-    } else {
-      break
-    }
-  }
-  tab.handle.cancel()
-  Ok(())
+proc exchange(tab: Tab, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
+  settle(tab.run_, shadowdriver.send(tab.handle, command, limit_ms)?)
 }
+
+proc call(tab: Tab, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
+  match exchange(tab, command, limit_ms) {
+    Ok(value) => value
+    Err(e) => Err(wrapped(e))
+  }
+}
+
+## Close the tab.
+export proc close(tab: Tab) -> Result[Unit, Error] { shadowdriver.close(tab.handle) }
 
 proc evaluate(tab: Tab, function: Str, limit_ms: Int) -> Result[Any, Error] {
-  let reply = exchange(tab.run_, tab.handle, {op: "evaluate", function: function}, limit_ms)?
-  if !(json.get(reply, ["ok"], false) == true) {
-    return Err(failures.Failure.Transport(message: model.as_text(json.get(reply, ["error"], null)) ?? "The browser evaluate failed.", operation: "session"))
-  }
-  json.get(reply, ["value"], null)
+  call(tab, {op: "evaluate", function: function}, limit_ms)
 }
 
 proc navigate(tab: Tab, url: Str, paths: List[Str], headers: List[Str], limit_ms: Int) -> Result[Str, Error] {
-  let reply = exchange(tab.run_, tab.handle, {op: "navigate", url: url, paths: paths, headers: headers}, limit_ms)?
-  if !(json.get(reply, ["ok"], false) == true) {
-    return Err(failures.Failure.Transport(message: model.as_text(json.get(reply, ["error"], null)) ?? "The browser navigation failed.", operation: "session"))
-  }
-  let value = model.as_text(json.get(reply, ["value"], null))
+  let value = model.as_text(call(tab, {op: "navigate", url: url, paths: paths, headers: headers}, limit_ms)?)
   if value == null { fail "The page left the Instagram origin." }
   value
 }
@@ -252,8 +218,13 @@ proc navigate(tab: Tab, url: Str, paths: List[Str], headers: List[Str], limit_ms
 # The form a page posted with its next answered request, or null when none was
 # answered in time or the answer broke off.
 proc posted_form(tab: Tab, path: Str, limit_ms: Int) -> Result[Map[Str]?, Error] {
-  let reply = exchange(tab.run_, tab.handle, {op: "response", path: path, request_body: true}, limit_ms)?
-  let body = model.as_text(json.get(reply, ["value", "request_body"], null))
+  let answer = match exchange(tab, {op: "response", path: path, request_body: true}, limit_ms) {
+    Ok(value) => value
+    Err(shadowdriver.Failure.Refused {..}) => null
+    Err(shadowdriver.Failure.Silent {..}) => null
+    Err(e) => { return Err(wrapped(e)) }
+  }
+  let body = model.as_text(json.get(answer, ["request_body"], null))
   if body == null { return null }
   match decode_form(body ?? "") {
     Ok(form) => form
@@ -310,82 +281,24 @@ proc location_href(tab: Tab) -> Result[Str, Error] {
   model.as_text(value) ?? ""
 }
 
-proc bctl(words: List[Str], limit: Duration) -> Result[Map[Any], Error] {
-  let name = e"INSTAGRAM_ARCHIVE_BCTL" ?? "bctl"
-  match process.capture(process.command_argv(name, [name, @words], timeout: limit)) {
-    Ok(found) => {
-      let out = found.stdout.decode_lossy().trim()
-      let detail = found.stderr.decode_lossy().trim()
-      let clipped = if detail == "" { out } else { detail }
-      let clipped_value = if clipped.count_chars() > 400 { clipped[..400] } else { clipped }
-      let result: Map[Any] = {ok: found.status.ok, out: out, detail: clipped_value}
-      result
-    }
-    Err(e) => {
-      let clipped = if e.message.count_chars() > 400 { e.message[..400] } else { e.message }
-      let result: Map[Any] = {ok: false, out: "", detail: clipped}
-      result
-    }
-  }
-}
-
 ## Resolve the browser CDP endpoint from options and environment.
 export proc endpoint(backend: Str?, session: Str?, cdp_url: Str?) -> Result[Str, Error] {
-  let kind = backend ?? e"INSTAGRAM_ARCHIVE_BACKEND" ?? "helium"
-  fail f"Unknown backend \"{kind}\" (expected \"helium\" or \"bctl\")." if kind not in ["helium", "bctl"]
-  if cdp_url != null { return cdp_url ?? "" }
-  let env_url = e"INSTAGRAM_ARCHIVE_CDP_URL" ?? ""
-  if env_url != "" { return env_url }
-  if kind == "helium" { return "http://127.0.0.1:9222" }
-  let name = session ?? e"INSTAGRAM_ARCHIVE_SESSION" ?? "instagram-archive"
-  let up = bctl(["up", name, "--profile", name], 180s)?
-  if !(json.get(up, ["ok"], false) == true) {
-    let detail = model.as_text(json.get(up, ["detail"], null)) ?? ""
-    fail f"The bctl session \"{name}\" is not available ({if detail == "" { "bctl failed" } else { detail }}). Run `bctl doctor`. Sign in once with `bctl profile login {name}`."
-  }
-  let minted = bctl(["cdp-url", name], 30s)?
-  let url = model.as_text(json.get(minted, ["out"], null)) ?? ""
-  if !(json.get(minted, ["ok"], false) == true) or url == "" {
-    let detail = model.as_text(json.get(minted, ["detail"], null)) ?? ""
-    fail f"bctl could not mint a CDP URL for session \"{name}\"{if detail == "" { "." } else { ": " + detail }}"
-  }
-  url
+  shadowdriver.resolve("INSTAGRAM_ARCHIVE", "instagram-archive", backend, session, cdp_url)?.endpoint
 }
 
 ## The shadowdriver-tab executable path.
-export proc driver() -> Result[Path, Error] {
-  let named = e"INSTAGRAM_ARCHIVE_SHADOWDRIVER" ?? ""
-  if named != "" { return fp"{named}" }
-  guard let found = process.which("shadowdriver-tab") else {
-    fail "shadowdriver-tab is not on PATH. Install it from the shadowdriver repository with: cargo install --path . --bin shadowdriver-tab"
-  }
-  found
-}
+export proc driver() -> Result[Path, Error] { shadowdriver.executable("INSTAGRAM_ARCHIVE") }
 
 ## Attach to a browser and open the Instagram origin in a hidden tab.
 export proc open_tab(run_: control.Run, endpoint_url: Str) -> Result[Tab, Error] {
-  let driver_bin = driver()?
-  let origin = origin_base()
-  let handle = process.spawn_duplex(process.command_argv(driver_bin, [driver_bin.display(), "-", origin]), 48h)?
+  let pending = match shadowdriver.start(driver()?, endpoint_url, [origin_base()]) {
+    Ok(found) => found
+    Err(e) => { return Err(wrapped(e)) }
+  }
+  let handle = pending.handle
   var opened = false
   defer { if !opened { handle.cancel() } }
-  let _ = handle.write_stdin(bytes.from_text(endpoint_url + "\n"), timeout: 5s)?
-  let deadline = time.now() + 30000
-  while true {
-    control.check(run_)?
-    match handle.read_stdout_line(LINE, timeout: 250ms) {
-      Ok(found) => {
-        break when found != null
-        let detail = (handle.read_stderr(2000)? ?? b"no message").utf8()?.trim()
-        return Err(failures.Failure.Transport(message: f"Could not open a browser tab: {detail}", operation: "session"))
-      }
-      Err(e) => {
-        if time.now() > deadline {
-          return Err(failures.Failure.Transport(message: f"The browser driver did not start: {e.message}", operation: "session"))
-        }
-      }
-    }
-  }
+  if let Err(e) = settle(run_, pending) { return Err(wrapped(e)) }
   let tab: Tab = {run_: run_, handle: handle}
   let _ = navigate(tab, origin_base() + "/", [], [], 40000)?
   opened = true
