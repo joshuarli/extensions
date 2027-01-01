@@ -33,7 +33,10 @@ export proc start(argv: List[Str]) -> Result[Int, Error] {
     cli_args.Run(options) => {
       if let Err(error) = download(options) {
         eprint f"youtube-transcript failed: {error.message}"
-        return 1
+        return match error {
+          client.TranscriptError.Missing {..} => 3
+          else => 1
+        }
       }
     }
   }

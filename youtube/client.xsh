@@ -13,6 +13,9 @@ type Client = {clientName: Str, clientVersion: Str}
 const WEB = Client(clientName: "WEB", clientVersion: "2.20240101.00.00")
 const CLIENTS = [Client(clientName: "IOS", clientVersion: "20.10.3"), Client(clientName: "ANDROID", clientVersion: "20.10.38"), WEB]
 
+## `Missing` means that YouTube plays the video and lists no captions. Other failures say nothing about captions.
+export error TranscriptError = Missing
+
 ## The selected transcript and player metadata.
 export type Video = {details: Map[Str], text: Str, srt: Str, languageCode: Str}
 
@@ -28,15 +31,23 @@ proc post(endpoint: Str, context: Client, options: cli_args.Options) -> Result[A
   innertube.post(endpoint, {context: {client: context}, videoId: options.id}, fields, 4s)
 }
 
-proc player(options: cli_args.Options) -> Result[Map[Any]?, Error] {
+type Player = {data: Map[Any]?, plays: Bool, refusal: Str?}
+
+proc player(options: cli_args.Options) -> Result[Player, Error] {
+  var plays = false
+  var refusal: Str? = null
   for context in CLIENTS {
     let data = post("player", context, options) ?? { |_|
       eprint f"YouTube Transcript: player data fetch failed for {context.clientName} client"
       continue
     }
-    return data.require(Map[Any])? when tracks.pick(data, options.language) != null
+    if tracks.pick(data, options.language) != null { return Player(data: data.require(Map[Any])?, plays: true, refusal: null) }
+    let status = innertube.text(data, ["playabilityStatus", "status"])
+    if status == "OK" { plays = true } else if status != null and refusal == null {
+      refusal = innertube.text(data, ["playabilityStatus", "reason"]) ?? status
+    }
   }
-  null
+  Player(data: null, plays:, refusal:)
 }
 
 ## Only public HTTPS caption links on YouTube subdomains can be fetched.
@@ -76,8 +87,13 @@ pure missing(options: cli_args.Options, attempted: Str) -> Str {
 ## Retry player selection and retain the first usable transcript as fallback.
 export proc fetch(options: cli_args.Options) -> Result[Video, Error] {
   if options.id == "" { fail missing(options, "video id") }
-  let raw = player(options)?
-  if raw == null { fail missing(options, "InnerTube player data") }
+  let first = player(options)?
+  let raw = first.data
+  if raw == null {
+    let message = missing(options, "InnerTube player data")
+    return Err(TranscriptError.Missing(message)) when first.plays
+    fail if first.refusal == null { message } else { f"{message} YouTube answered: {first.refusal}" }
+  }
   let id = json.get(raw, ["videoDetails", "videoId"], json.get(raw, ["microformat", "playerMicroformatRenderer", "externalVideoId"], null))
   let inline = if id == options.id { tracks.pick(raw, options.language) } else { null }
   let next = post("next", WEB, options) ?? { |_|
@@ -86,7 +102,7 @@ export proc fetch(options: cli_args.Options) -> Result[Video, Error] {
   }
   let details = metadata.details(raw, options.url, options.language)
   let markers = chapters.extract(next)
-  let fresh = player(options)?
+  let fresh = player(options)?.data
   let selected = tracks.pick(fresh, options.language)
   var result: Video? = null
   if inline != null and inline.baseUrl != null {

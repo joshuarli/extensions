@@ -23,6 +23,12 @@ Options:
   --help, -h  show help
   --version, -v  show version
 
+Exit status:
+  0  the transcript was written
+  1  a request failed, or YouTube does not play the video
+  2  wrong arguments
+  3  YouTube plays the video, but it has no captions
+
 Example:
   pnpm dl youtube https://www.youtube.com/watch?v=UH6HCSNs7Os --format=srt
 """
