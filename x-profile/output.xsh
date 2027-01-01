@@ -67,7 +67,7 @@ proc fill(archive: store.Store) -> Result[Map[Int], Error] {
     break when rows.is_empty()
     for row in rows {
       let id = row[0].require(Str)?
-      let raw = row[2].require(Str?)?
+      let raw = model.unpack_raw(row[2].require(Str?)?)?
       let kept = json.decode(row[1].require()?)?.require(Map[Any])?
       let post = model.rederive(kept, if raw == null { null } else { json.decode(raw)? }).remove("folder_ids")
       let found = media(post, id)
@@ -139,7 +139,7 @@ proc posts(archive: store.Store, sink: Sink, own: Bool) {
     let chunk: List[Str] = collect {
       for row in rows {
         let text = row[1].require(Str)?
-        let raw = row[2].require(Str?)?
+        let raw = model.unpack_raw(row[2].require(Str?)?)?
         let extra = if raw == null { "" } else { f",\"raw_tweet\":{raw}" }
         yield @[separator, text.byte_slice(0, text.byte_len() - 1), extra, "}"]
         separator = ",\n"

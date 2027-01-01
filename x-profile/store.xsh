@@ -72,11 +72,35 @@ export proc open(dir: Path, user: Str? = null) -> Result[Store, Error] {
   let db = sqlite.open(dir / "archive.db", busy_timeout: 5s)?
   db.begin(.Immediate)
   let _ = commit(db, migrate(db))?
+  if user != null {
+    db.begin(.Immediate)
+    match commit(db, repack_raw(db, user)) {
+      Ok(changed) => if changed.require(Bool)? { let _ = db.execute("VACUUM")? }
+      Err(e) => return Err(e)
+    }
+  }
   return Store(db:, lock:, dir:, user:) when user != null
   let found = db.query("SELECT target_user_id FROM state ORDER BY json_extract(json, '$.updated_at') DESC LIMIT 1")?.rows
   let users = if ! found.is_empty() { found } else { db.query("SELECT target_user_id FROM posts LIMIT 1")?.rows }
   fail f"The archive in {dir} is empty." if users.is_empty()
   Store(db:, lock:, dir:, user: users[0][0].require()?)
+}
+
+proc repack_raw(db: SqliteDb, user: Str) -> Result[Bool, Error] {
+  var changed = false
+  for table in ["posts", "context_posts"] {
+    var last = 0
+    while true {
+      let rows = db.query(f"SELECT rowid, raw_tweet FROM {table} WHERE target_user_id = ? AND raw_tweet IS NOT NULL AND raw_tweet NOT LIKE 'gz:%' AND rowid > ? ORDER BY rowid LIMIT 200", [user, last])?.rows
+      break when rows.is_empty()
+      for row in rows {
+        let packed = model.pack_raw(row[1].require(Str)?)?
+        if packed != null { let _ = db.execute(f"UPDATE {table} SET raw_tweet = ? WHERE rowid = ?", [packed, row[0].require(Int)?])?; changed = true }
+        last = row[0].require(Int)?
+      }
+    }
+  }
+  changed
 }
 
 ## Raised when another run holds the profile's folder.
@@ -124,12 +148,12 @@ proc put(store: Store, table: Str, rows: List[model.Saved], replace: Bool) -> Re
     var old: model.Saved? = null
     if ! found.is_empty() {
       let post = json.decode(found[0][0].require()?)?.require(Map[Any])?
-      old = model.Saved(id: row.id, post:, raw: found[0][1].require()?)
+      old = model.Saved(id: row.id, post:, raw: model.unpack_raw(found[0][1].require(Str?)?)?)
     } else { added += 1 }
     let merged = model.merge(old, row)
     let _ = store.db.execute(
       f"INSERT INTO {table} VALUES (?, ?, ?, NULLIF(?, '')) ON CONFLICT (target_user_id, tweet_id) DO UPDATE SET json = excluded.json, raw_tweet = excluded.raw_tweet",
-      [store.user, row.id, json.encode(merged.post)?, merged.raw ?? ""],
+      [store.user, row.id, json.encode(merged.post)?, model.pack_raw(merged.raw)? ?? ""],
     )?
   }
   added

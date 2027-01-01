@@ -57,6 +57,16 @@ test sizes {
   for text in ["", "-1", "1.5M", "MB", "99999999999999G"] { assert command.size(text) is Err(_), text }
 }
 
+test raw_pack_roundtrips {
+  let raw = "{\"data\":{\"user\":{\"result\":{\"__typename\":\"User\",\"rest_id\":\"100\"}}}}"
+  let packed = model.pack_raw(raw)?
+  assert packed != null and packed.starts_with("gz:")
+  assert model.unpack_raw(packed)? == raw
+  assert model.unpack_raw(raw)? == raw
+  assert model.pack_raw(null)? == null
+  assert model.unpack_raw(null)? == null
+}
+
 test months {
   let one = history.span("2021-11") ?? history.Span(from: 0, to: 0)
   assert one.from == one.to and one.from == 2021 * 12 + 10

@@ -2,6 +2,26 @@
 
 ## One archived post. Keys follow posts.json schema version 2.
 export type Post = Map[Any]
+
+## Pack a raw X payload for storage as "gz:" plus base64 zlib bytes.
+export proc pack_raw(raw: Str?) -> Result[Str?, Error] {
+  if raw == null or raw == "" { return null }
+  tempdir dir {
+    (dir / "raw").write(bytes.from_text(raw?))
+    compression.transform(dir / "raw", dir / "packed", format: "zlib", level: 6)?
+    "gz:" + (dir / "packed").read_bytes()?.base64()
+  }
+}
+
+## Unpack a stored raw payload; plain values from older archives pass through.
+export proc unpack_raw(packed: Str?) -> Result[Str?, Error] {
+  if packed == null or !packed.starts_with("gz:") { return packed }
+  tempdir dir {
+    (dir / "packed").write(packed[3..].base64_decode()?)
+    compression.transform(dir / "packed", dir / "raw", format: "zlib", decode: true)?
+    (dir / "raw").read_text()?
+  }
+}
 ## Normalized fields and the X payload they came from.
 export type Saved = {id: Str, post: Post, raw: Str?}
 ## One decoded page. strangers holds the other side of reply conversations.
@@ -16,7 +36,8 @@ export pure count(value: Any, keys: List[Any]) -> Int? { json.get(value, keys, n
 ## A list at a JSON path, empty for anything else.
 export pure items(value: Any, keys: List[Any]) -> List[Any] { json.get(value, keys, null).require(List[Any]) ?? [] }
 
-pure first(value: Any, choices: List[List[Any]]) -> Any {
+## First non-null value at any of the given paths.
+export pure first(value: Any, choices: List[List[Any]]) -> Any {
   for keys in choices {
     let found = json.get(value, keys, null)
     return found if found != null

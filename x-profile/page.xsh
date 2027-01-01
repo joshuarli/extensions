@@ -258,22 +258,38 @@ proc converse(nodes: Map[Node]) -> Result[List[Conversation], Error] {
   out |> sort-by(desc: true) .latest
 }
 
-pure part(field: Str) -> Str {
-  f"COALESCE(json_extract(raw, '$.tweet.legacy.{field}'), json_extract(raw, '$.legacy.{field}'), json_extract(raw, '$.tweet.details.{field}'), json_extract(raw, '$.details.{field}'))"
-}
-
 proc read_entries(archive: store.Store, ids: List[Str]) -> Result[Map[Entry], Error] {
-  let sql = f"""
+  let sql = """
     WITH wanted AS (
       SELECT v.id, v.json, COALESCE(p.raw_tweet, c.raw_tweet) AS raw FROM view v
       LEFT JOIN posts p ON v.own = 1 AND p.target_user_id = ?1 AND p.tweet_id = v.id
       LEFT JOIN context_posts c ON v.own = 0 AND c.target_user_id = ?1 AND c.tweet_id = v.id
       WHERE v.id IN (SELECT value FROM json_each(?2))
     )
-    SELECT id, json, CASE WHEN {part("full_text")} = json_extract(json, '$.full_text') THEN {part("display_text_range[0]")} END, {part("in_reply_to_screen_name")} FROM wanted"""
-  var out: Map[Entry] = {
-    [row[0].require(Str)?]: Entry(post: json.decode(row[1].require()?)?, visible_from: row[2].require(Int?)? ?? 0, reply_handle: row[3].require(Str?)? ?? "")
-    for row in archive.db.query(sql, [archive.user, json.encode(ids)?])?.rows
+    SELECT id, json, raw FROM wanted"""
+  var out: Map[Entry] = {}
+  for row in archive.db.query(sql, [archive.user, json.encode(ids)?])?.rows {
+    let post = json.decode(row[1].require()?)?.require(Map[Any])?
+    var visible_from = 0
+    var reply_handle = ""
+    let packed = row[2].require(Str?)?
+    if packed != null {
+      let raw = model.unpack_raw(packed)?
+      if raw != null {
+        let decoded = json.decode(raw)?
+        if model.text(decoded, [["tweet", "legacy", "full_text"], ["legacy", "full_text"], ["tweet", "details", "full_text"], ["details", "full_text"]]) == model.text(post, ["full_text"]) {
+          let range = model.first(decoded, [["tweet", "legacy", "display_text_range"], ["legacy", "display_text_range"], ["tweet", "details", "display_text_range"], ["details", "display_text_range"]])
+          let list = range.require(List[Any])?
+          let first_value = list[0]
+          match first_value.require(Int) {
+            Ok(n) => visible_from = n
+            Err(_) => visible_from = 0
+          }
+        }
+        reply_handle = model.text(decoded, [["tweet", "legacy", "in_reply_to_screen_name"], ["legacy", "in_reply_to_screen_name"], ["tweet", "details", "in_reply_to_screen_name"], ["details", "in_reply_to_screen_name"]]) ?? ""
+      }
+    }
+    out[row[0].require(Str)?] = Entry(post:, visible_from:, reply_handle:)
   }
   out
 }
