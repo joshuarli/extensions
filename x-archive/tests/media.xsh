@@ -58,8 +58,8 @@ test coordinates_workers_through_the_publisher { |ctx|
   assert summary.downloaded == 5
   assert !summary.stopped
   assert summary.progress.len() == 5
-  assert summary.downloadedDetails[0].filename == "0_0.jpg"
-  assert summary.downloadedDetails[4].filename == "4_0.jpg"
+  let filenames = [detail.filename for detail in summary.downloadedDetails] |> sort
+  assert filenames == ["0_0.jpg", "1_0.jpg", "2_0.jpg", "3_0.jpg", "4_0.jpg"]
 }
 
 test a_stopped_batch_reports_stopped_with_partial_counts { |ctx|
