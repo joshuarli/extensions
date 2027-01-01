@@ -13,6 +13,10 @@ pnpm dl youtube "https://www.youtube.com/watch?v=VIDEO_ID" --format=json --out=t
 stdout. `--language` selects a preferred caption language; leave it unset to
 use YouTube's default.
 
+A script can tell missing captions from a refused or failed request by the exit
+status: 3 means that YouTube plays the video and lists no captions, 1 is any
+other failure, and 2 is a wrong argument.
+
 The CLI uses YouTube's public `player`/`next`/caption endpoints directly over
 HTTPS. It needs no browser, CDP endpoint, or extension. It does not sign in or
 read cookies, so it can only read captions those endpoints expose publicly.
