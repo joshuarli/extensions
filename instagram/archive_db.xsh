@@ -9,7 +9,7 @@ const OWNED_VERSION = 2
 const APPLICATION_ID = 1145850183
 
 const TABLES = [
-  "CREATE TABLE collections (key TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('profile', 'saved', 'tagged')), cursor TEXT, complete INTEGER NOT NULL CHECK (complete IN (0, 1))) STRICT",
+  "CREATE TABLE collections (key TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('profile', 'saved', 'tagged', 'post')), cursor TEXT, complete INTEGER NOT NULL CHECK (complete IN (0, 1))) STRICT",
   "CREATE TABLE posts (id INTEGER PRIMARY KEY, collection TEXT NOT NULL REFERENCES collections(key), shortcode TEXT NOT NULL, username TEXT, post_type TEXT NOT NULL CHECK (post_type IN ('image', 'video', 'carousel')), caption TEXT, media_json TEXT NOT NULL CHECK (json_valid(media_json)), UNIQUE (collection, shortcode)) STRICT",
   "CREATE INDEX posts_by_collection ON posts(collection, id)",
   "CREATE TABLE membership (collection TEXT NOT NULL REFERENCES collections(key), shortcode TEXT NOT NULL, username TEXT, post_type TEXT NOT NULL CHECK (post_type IN ('image', 'video', 'carousel')), captured_at TEXT NOT NULL, complete INTEGER NOT NULL CHECK (complete IN (0, 1)), PRIMARY KEY (collection, shortcode)) STRICT",
@@ -235,6 +235,21 @@ proc read_legacy_collections(root: Path) -> Result[List[Map[Any]], Error] {
   collections
 }
 
+## Widen an older collections table to accept the post kind, preserving rows.
+export proc ensure_post_kind(db: SqliteDb) -> Result[Unit, Error] {
+  let kind_sql = db.query("SELECT sql FROM sqlite_schema WHERE name = 'collections'")?.rows[0][0].require(Str)? ?? ""
+  if "'post'" in kind_sql { return Ok(()) }
+  let _ = db.execute("PRAGMA foreign_keys = OFF")?
+  db.begin(.Immediate)?
+  let _ = db.execute("ALTER TABLE collections RENAME TO collections_old")?
+  for sql in TABLES[..1] { let _ = db.execute(sql)? }
+  let _ = db.execute("INSERT INTO collections (key, kind, cursor, complete) SELECT key, kind, cursor, complete FROM collections_old")?
+  let _ = db.execute("DROP TABLE collections_old")?
+  db.commit()?
+  let _ = db.execute("PRAGMA foreign_keys = ON")?
+  Ok(())
+}
+
 ## Open or create archive.db, importing legacy collection files once.
 export proc open_db(root: Path) -> Result[SqliteDb, Error] {
   let path = root / "archive.db"
@@ -242,14 +257,13 @@ export proc open_db(root: Path) -> Result[SqliteDb, Error] {
   let db = sqlite.open(path, busy_timeout: 0ms)?
   var keep = false
   defer { if !keep { let _ = db.close() } }
-  db.begin(.Immediate)?
   let version = archive_version(db)?
   if version != 0 {
     let _ = archive_account_id(db, version)?
-    db.commit()?
     keep = true
     return db
   }
+  db.begin(.Immediate)?
   for sql in TABLES { let _ = db.execute(sql)? }
   let legacy = read_legacy_collections(root)?
   for collection_entry in legacy {
@@ -324,7 +338,7 @@ export proc collection(db: SqliteDb, key: Str) -> Result[Map[Any]?, Error] {
   let kind = rows[0][0].require(Str)?
   let cursor = rows[0][1].require(Str?)?
   let complete_value = rows[0][2].require(Int)?
-  if kind not in ["profile", "saved", "tagged"] or (complete_value != 0 and complete_value != 1) {
+  if kind not in ["profile", "saved", "tagged", "post"] or (complete_value != 0 and complete_value != 1) {
     fail f"Invalid collection checkpoint: {key}"
   }
   let out: Map[Any] = {key: key, kind: kind, cursor: cursor, complete: complete_value == 1}

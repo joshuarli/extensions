@@ -32,6 +32,7 @@ export type Options = {
   month: Int,
   all_years: Bool,
   slugs_file: Str?,
+  slugs: List[Str]?,
   out_root: Str,
   pause_ms: Int,
   concurrency: Int,
@@ -62,6 +63,7 @@ dl letterboxd — save public Letterboxd film metadata
 
 Usage:
   dl letterboxd films [options]
+  dl letterboxd <film-url-or-slug> [options]
   dl letterboxd watched USERNAME [options]
 
 save metadata for films released in a month:
@@ -244,7 +246,24 @@ export proc parse_argv(argv: List[Str]) -> Result[Parsed, Error] {
   if command == "help" or is_help(command) { return Parsed(kind: "help", options: null, watched: null) }
   if is_version(command) { return Parsed(kind: "version", options: null, watched: null) }
   if command == "watched" { return parse_watched(rest) }
-  if command != "films" { return Err(usage(f"Unknown command \"{command}\".")) }
+  if command == "films" { return parse_films(rest, null) }
+    let slug = single_film_slug(command)?
+    if slug == null { return Err(usage(f"Unknown command \"{command}\".")) }
+    parse_films(rest, slug)
+}
+
+## A film slug from a letterboxd.com/film/<slug> URL or a hyphenated slug.
+export proc single_film_slug(text: Str) -> Result[Str?, Error] {
+  if operations.is_film_slug(text) and "-" in text { return text }
+  let found = operations.film_key(text)
+  if found is Err(_) { return null }
+  let slug = found?
+  if operations.is_film_slug(slug) { slug } else { null }
+}
+
+proc parse_films(rest: List[Str], single_slug: Str?) -> Result[Parsed, Error] {
+  let is_help = proc_name_help
+  let is_version = proc_name_version
   for argument in rest {
     if is_help(argument) { return Parsed(kind: "help", options: null, watched: null) }
   }
@@ -308,6 +327,9 @@ export proc parse_argv(argv: List[Str]) -> Result[Parsed, Error] {
   if slugs_file != null and (all_years or has_year or has_month) {
     return Err(usage("--slugs-file cannot be combined with --all, --year or --month."))
   }
+  if single_slug != null and (all_years or has_year or has_month or slugs_file != null) {
+    return Err(usage("A single film cannot be combined with --all, --year, --month or --slugs-file."))
+  }
   let year = parse_number(get_value(values, "year"), "year", 2025)?
   let month = parse_number(get_value(values, "month"), "month", 1)?
   let pause_ms = parse_number(get_value(values, "pause-ms"), "pause-ms", 250)?
@@ -327,6 +349,7 @@ export proc parse_argv(argv: List[Str]) -> Result[Parsed, Error] {
     month:,
     all_years:,
     slugs_file:,
+    slugs: if single_slug == null { null } else { [single_slug?] },
     out_root:,
     pause_ms:,
     concurrency:,
@@ -412,6 +435,10 @@ proc run_archive(
   let crawl_outcome: Result[Unit, Error] = try {
     if options.all_years {
       crawl_all(session, archive, state, run_, limits)?
+    } else if options.slugs != null {
+      let slugs = options.slugs?
+      control.status_line(f"Fetching film {slugs[0]}")?
+      crawl.crawl_slugs(session, archive, state, slugs, limits.write_batch, limits.rotation)?
     } else if options.slugs_file != null {
       let slug_file = fp"{options.slugs_file ?? ""}"
       let text = slug_file.read_text()?
@@ -453,7 +480,7 @@ proc run_archive(
   }
   if let problem = primary { return Err(problem) }
   let rotated = crawl.rotated(state)?
-  if !control.interrupted(run_)? and !rotated and !options.all_years and options.slugs_file == null {
+  if !control.interrupted(run_)? and !rotated and !options.all_years and options.slugs_file == null and options.slugs == null {
     store.record_scan(archive, options.year, options.month, store.film_count(archive)?)?
   }
   let added = crawl.added_count(state)?
@@ -580,7 +607,7 @@ export proc start(argv: List[Str], pace: Int = 100, limits: Limits = DEFAULT_LIM
     run_watched(command.watched ?? WatchedOptions(username: "", out: "", pause_ms: 250, rate: 0, cdp_url: null), run_, limits, pace)
   } else {
     run_command(command.options ?? Options(
-      year: 2025, month: 1, all_years: false, slugs_file: null, out_root: "", pause_ms: 250,
+      year: 2025, month: 1, all_years: false, slugs_file: null, slugs: null, out_root: "", pause_ms: 250,
       concurrency: 4, rate: 0, cdp_url: null,
     ), run_, limits, pace)
   }

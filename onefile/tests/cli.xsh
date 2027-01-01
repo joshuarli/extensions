@@ -29,3 +29,17 @@ test explode_command { |ctx|
   assert invalid.status.exit_code()? == 2
   assert invalid.stderr == "onefile: Missing value for --out\nTry onefile --help.\n"
 }
+
+test bare_url_is_save_and_help_lists_it { |ctx|
+  let repo = path.absolute(ctx.file)?.parent().parent().parent()
+  let runner = repo / "xsh/run"
+  let entry = repo / "onefile/main.xsh"
+  let help = run.capture --text $runner $entry --help
+  assert "  dl onefile <url> [options]" in help.stdout, help.stdout
+  let unknown = run.capture --text $runner $entry bogus
+  assert unknown.status.exit_code()? == 2
+  assert unknown.stderr == "onefile: Unknown command: bogus\nTry onefile --help.\n"
+  let bad_flag = run.capture --text $runner $entry https://example.com --bogus
+  assert bad_flag.status.exit_code()? == 2
+  assert bad_flag.stderr == "onefile: Unknown option: --bogus\nTry onefile --help.\n"
+}

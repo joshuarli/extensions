@@ -152,15 +152,28 @@ proc run_archive(options: cli_args.Options, run_: control.Run, db: SqliteDb, cli
   }
   if client == null { fail "Instagram archive command requires an admitted account." }
   let active = client?
+  var written = 0
+  var downloaded = 0
+  var skipped = 0
+  archive_db.bind_account(db, active.account_id)?
+  if options.command == "post" {
+    let shortcode = options.targets[0]
+    let summary = scan.scan_post(db, active, shortcode, options.out, run_)?
+    written += json.get(summary, ["written"], 0).require(Int) ?? 0
+    let target: Map[Any] = {key: "post-" + shortcode, kind: "post", username: null}
+    let got = get.get_target(db, active, compact.open_store(options.out)?, target, options.out, options.media_dir, null, options.max_media_bytes, options.pause_ms, run_)?
+    downloaded += json.get(got, ["downloaded"], 0).require(Int) ?? 0
+    skipped += json.get(got, ["skipped"], 0).require(Int) ?? 0
+    job.clear_job(options.out)?
+    io.write_stdout(f"post: {written} post(s) recorded, {downloaded} media file(s) downloaded, {skipped} skipped.\n")
+    io.write_stdout(f"Archive: {options.out_text}\n")
+    return 0
+  }
   let targets = targets_for(options, db)?
   if targets.is_empty() {
     return Err(cli_args.Usage.Invalid("No targets. Pass @username, --saved, or --tagged @username.\n\n" + cli_args.USAGE))
   }
-  archive_db.bind_account(db, active.account_id)?
   let store = compact.open_store(options.out)?
-  var written = 0
-  var downloaded = 0
-  var skipped = 0
   for target in targets {
     if control.interrupted(run_)? { break }
     if options.command in ["scan", "update"] {

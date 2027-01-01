@@ -37,6 +37,17 @@ proc launch(dir: Str, words: List[Str]) -> Result[Unit, Error] {
   unix.exec(process.command_argv(runner, [runner.display(), (root / dir / "main.xsh").display(), @words]))?
 }
 
+## A profile handle from @handle, a bare handle or an x.com profile URL.
+pure x_handle(target: Str) -> Str? {
+  let bare = rx"^@".replace(target, with: "")
+  let path = if bare.starts_with("http") { rx"^https://x\.com(?:[/?#]|$)".replace(bare, with: "/") } else { "/" + bare }
+  if !path.starts_with("/") { return null }
+  let parts = path.split("?")[0].split("#")[0].split("/") |> where { . != "" }
+  if parts.is_empty() or parts.len() > 2 or !rx"^[A-Za-z0-9_]{1,15}$".matches(parts[0]) { return null }
+  if parts[0].lower() in ["i", "home", "explore", "search", "notifications", "messages", "bookmarks", "compose", "settings", "privacy", "tos", "login", "signup", "premium", "jobs", "communities", "lists", "verified-orgs", "about", "download"] { return null }
+  if parts.len() == 1 or parts[1].lower() in ["with_replies", "reposts", "media", "articles", "likes", "highlights", "followers", "following", "affiliates"] { parts[0] } else { null }
+}
+
 let words = args[1..]
 if let Ok(dir) = NATIVE.get(name) { launch(dir, words)? }
 let command = if words.is_empty() { "" } else { words[0] }
@@ -45,6 +56,9 @@ if name == "x" {
   if command == "discover" { launch("x-discovery", words[1..])? }
   if !help and command == "download" and words.len() > 1 and "self" not in words {
     launch("x-profile", words[1..])?
+  }
+  if command not in ["", "lists", "download"] and x_handle(command) != null {
+    launch("x-archive", ["download"] + words)?
   }
   launch("x-archive", words)?
 }

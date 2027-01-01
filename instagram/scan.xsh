@@ -8,6 +8,43 @@ use job
 use layout
 use model
 
+## Record one post by shortcode into its own post collection, parking the job on failure.
+export proc scan_post(db: SqliteDb, client: browser.Client, shortcode: Str, root: Path, run_: control.Run) -> Result[Map[Any], Error] {
+  let key = "post-" + shortcode
+  let kind = "post"
+  var last: Str? = null
+  let outcome = try {
+    archive_db.ensure_post_kind(db)?
+    let _ = archive_db.require_kind(db, key, kind)?
+    let known = archive_db.post_shortcodes(db, key)?
+    if shortcode in known {
+      return {key: key, written: 0, total: known.len()}
+    }
+    let resolved = browser.post_page(client.tab, shortcode)?
+    if resolved.is_empty() { fail f"Instagram did not expose media for {shortcode}." }
+    var has_video = false
+    var media_new: List[Any] = []
+    for reference in resolved {
+      let kind_ref = model.as_text(json.get(reference, ["kind"], null)) ?? "image"
+      if kind_ref == "video" { has_video = true }
+      media_new += [{url: model.as_text(json.get(reference, ["url"], null)) ?? "", kind: kind_ref, width: json.get(reference, ["width"], 0), height: json.get(reference, ["height"], 0)}]
+    }
+    let post_type = if has_video { "video" } else if resolved.len() > 1 { "carousel" } else { "image" }
+    let post: model.Post = {shortcode: shortcode, username: null, postType: post_type, caption: null, media: media_new}
+    archive_db.commit_scan(db, key, kind, null, true, [post], control.now()?)?
+    control.finish(run_, f"scanned {key}: 1 new")?
+    let out: Map[Any] = {key: key, written: 1, total: 1}
+    out
+  }
+  match outcome {
+    Ok(summary) => summary
+    Err(e) => {
+      let _ = job.park_typed(root, e, key, last)?
+      Err(e)
+    }
+  }
+}
+
 ## Scan one collection target, parking the job on any typed failure but an interrupt.
 export proc scan_target(db: SqliteDb, client: browser.Client, target: Map[Any], limit: Int?, pause_ms: Int, root: Path, run_: control.Run) -> Result[Map[Any], Error] {
   let key = model.as_text(json.get(target, ["key"], null)) ?? ""

@@ -355,6 +355,26 @@ test media_failures_skip_and_post_page_resolution { |ctx|
   let _ = db.close()
 }
 
+test post_url_records_and_downloads_only_that_post { |ctx|
+  let b = bench(ctx, "https://cdn")?
+  let scripts_dir = b.scenario / "post-scripts"
+  scripts_dir.mkdir()?
+  fsutil.write_atomic_text(scripts_dir / "abc.json", (b.home / "tests/fixtures/post-scripts.json").read_text()?)?
+  let ran = go(b, ["https://www.instagram.com/p/abc/"])?
+  assert ran.code == 0, ran.err
+  assert "post: 1 post(s) recorded" in ran.out, ran.out
+  assert "navigate /p/abc/" in requests(b)?, json.encode(requests(b)?)?
+  let db = sqlite.open(b.out / "archive.db")?
+  let rows = db.query("SELECT shortcode FROM posts WHERE collection = 'post-abc'")?.rows
+  assert rows.len() == 1 and rows[0][0].require(Str)? == "abc"
+  let kind = db.query("SELECT kind FROM collections WHERE key = 'post-abc'")?.rows[0][0].require(Str)?
+  assert kind == "post", kind
+  let _ = db.close()
+  let second = go(b, ["https://www.instagram.com/p/abc/"])?
+  assert second.code == 0, second.err
+  assert "post: 0 post(s) recorded" in second.out, second.out
+}
+
 test challenge_rate_limit_and_graphql_failures_park_or_stop { |ctx|
   let b = bench(ctx, "")?
   fsutil.write_atomic_text(b.scenario / "profile-posts/first.faults", "429\n")?

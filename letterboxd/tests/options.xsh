@@ -66,7 +66,7 @@ test unknown_commands_and_unexpected_arguments_exit_two { |ctx|
 test each_option_parses_with_its_default_and_overrides {
   let parsed = command.parse_argv(["films"])?
   assert parsed.kind == "run"
-  let options = parsed.options ?? command.Options(year: 2025, month: 1, all_years: false, slugs_file: null, out_root: "", pause_ms: 250, concurrency: 4, rate: 0, cdp_url: null)
+  let options = parsed.options ?? command.Options(year: 2025, month: 1, all_years: false, slugs_file: null, slugs: null, out_root: "", pause_ms: 250, concurrency: 4, rate: 0, cdp_url: null)
   assert options.year == 2025 and options.month == 1
   assert options.pause_ms == 250 and options.concurrency == 4 and options.rate == 0
   assert !options.all_years and options.slugs_file == null and options.cdp_url == null
@@ -119,6 +119,24 @@ test option_ranges_and_combinations_are_rejected {
   assert "--slugs-file cannot be combined with --all, --year or --month." in usage_error(["films", "--slugs-file", "x", "--all"])?
   assert "--year must be between 1870 and 3000." in usage_error(["films", "--year", "1869"])?
   assert "--pause-ms must be an integer." in usage_error(["films", "--pause-ms", "1.5"])?
+}
+
+test single_film_url_and_slug_parse_to_one_slug {
+  let by_url = command.parse_argv(["https://letterboxd.com/film/companion-2025/"])?
+  assert by_url.kind == "run"
+  assert (by_url.options ?? command.Options(year: 2025, month: 1, all_years: false, slugs_file: null, slugs: null, out_root: "", pause_ms: 250, concurrency: 4, rate: 0, cdp_url: null)).slugs == ["companion-2025"]
+  let by_slug = command.parse_argv(["companion-2025", "--out", "/tmp/out"])?
+  assert (by_slug.options ?? by_url.options ?? command.Options(year: 2025, month: 1, all_years: false, slugs_file: null, slugs: null, out_root: "", pause_ms: 250, concurrency: 4, rate: 0, cdp_url: null)).slugs == ["companion-2025"]
+  assert command.single_film_slug("https://example.com/film/companion-2025/")? == null
+  assert command.single_film_slug("https://letterboxd.com/companion-2025/")? == null
+  assert command.single_film_slug("../etc")? == null
+  assert "--all cannot be combined" not in (usage_error(["companion-2025", "--all"]) ?? "")
+}
+
+test single_film_rejects_crawl_options {
+  assert "A single film cannot be combined" in (usage_error(["companion-2025", "--year", "2025"]) ?? "")
+  assert "A single film cannot be combined" in (usage_error(["companion-2025", "--slugs-file", "x"]) ?? "")
+  assert "Unexpected argument" in (usage_error(["companion-2025", "extra"]) ?? "")
 }
 
 test slug_list_ignores_blanks_and_comments_and_dedupes_case_insensitively {

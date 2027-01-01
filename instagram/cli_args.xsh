@@ -12,7 +12,7 @@ export const DEFAULT_MAX_MEDIA_BYTES = 536870912
 ## The default relative media directory of each collection.
 export const DEFAULT_MEDIA_DIRECTORY = "media"
 ## The working commands accepted as argv[0].
-export const COMMANDS = ["scan", "get", "update", "build", "compact", "info", "following"]
+export const COMMANDS = ["scan", "get", "update", "build", "compact", "info", "following", "post"]
 const FLAGS = ["saved", "tagged", "resume"]
 const VALUES = ["out", "media-dir", "pause-ms", "max-media-size", "limit", "backend", "session", "cdp-url", "expected-account-id"]
 const OFFLINE_COMMANDS = ["build", "compact", "info"]
@@ -28,6 +28,7 @@ export const USAGE = """dl ig — archive Instagram posts and reels to your mach
 
 Usage:
   dl ig <command> [options] [@username ...]
+  dl ig <post-url-or-shortcode> [options]
 
 Commands:
   scan        record profile, tagged, or saved membership
@@ -37,6 +38,7 @@ Commands:
   compact     hard-link identical media within the archive
   info        summarize the archive
   following   print the logged-in account's following list
+  post        fetch one post by URL or shortcode into its own collection
 
 Options:
   --saved              target the logged-in account's saved collection
@@ -185,13 +187,85 @@ pure expected_id_valid(value: Str) -> Bool {
   true
 }
 
+## A shortcode from an instagram.com post, reel or bare shortcode, or null.
+export pure post_shortcode(text: Str) -> Str? {
+  if rx"^[A-Za-z0-9_-]{11,22}$".matches(text) { return text }
+  let url = net.parse_url(text) ?? { |_| return null }
+  let host = url.host ?? ""
+  if host != "instagram.com" and host != "www.instagram.com" { return null }
+  let segments = [part for part in url.path.split("/") if part != ""]
+  if segments.len() < 2 or segments[0] not in ["p", "reel", "reels", "tv"] { return null }
+  let code = segments[1]
+  if rx"^[A-Za-z0-9_-]{2,22}$".matches(code) { code } else { null }
+}
+
+proc parse_post(argv: List[Str], shortcode: Str) -> Result[Parsed, Error] {
+  let rest = argv[1..]
+  if "--help" in rest or "-h" in rest { return Parsed(mode: "help", options: null) }
+  var values: Map[Str] = {}
+  var positional: List[Str] = []
+  var index = 0
+  var literal = false
+  while index < rest.len() {
+    let arg = rest[index]
+    index += 1
+    if arg == "--" and !literal { literal = true; continue }
+    if literal or !arg.starts_with("-") {
+      if !positional.is_empty() { return Err(usage(f"Unexpected argument: {arg}")) }
+      positional += [arg]
+      continue
+    }
+    let body = if arg.starts_with("--") { arg[2..] } else { arg[1..] }
+    let pieces = body.split("=", maxsplit: 1)
+    let name = pieces[0]
+    if name in VALUES {
+      if name in values { return Err(usage(f"Repeated option: --{name}")) }
+      var value = ""
+      if pieces.len() > 1 { value = pieces[1] } else if index < rest.len() and !rest[index].starts_with("-") { value = rest[index]; index += 1 }
+      if value == "" { return Err(usage(f"Missing value for --{name}")) }
+      values[name] = value
+      continue
+    }
+    if name in FLAGS {
+      if pieces.len() > 1 { return Err(usage(f"Option --{name} does not take a value")) }
+      if name in values { return Err(usage(f"Repeated option: --{name}")) }
+      values[name] = "true"
+      continue
+    }
+    return Err(usage(f"Unknown option: {arg}"))
+  }
+  if !positional.is_empty() { return Err(usage(f"Unexpected argument: {positional[0]}")) }
+  let out_text = out_root(get_value(values, "out"), e"INSTAGRAM_ARCHIVE_DOWNLOADS" ?? "", e"DL_ROOT" ?? "", e"HOME" ?? "")?
+  let options: Options = Options(
+    command: "post",
+    collection: "post",
+    out_text:,
+    out: path.absolute(fp"{out_text}")?,
+    media_dir: get_value(values, "media-dir") ?? DEFAULT_MEDIA_DIRECTORY,
+    pause_ms: integer_option(get_value(values, "pause-ms"), "pause-ms", DEFAULT_PAUSE_MS, 0)?,
+    max_media_bytes: if get_value(values, "max-media-size") == null { DEFAULT_MAX_MEDIA_BYTES } else { size(get_value(values, "max-media-size") ?? "")? },
+    limit: null,
+    resume: "resume" in values,
+    expected_account_id: get_value(values, "expected-account-id"),
+    backend: get_value(values, "backend"),
+    session: get_value(values, "session"),
+    cdp_url: get_value(values, "cdp-url"),
+    targets: [shortcode],
+  )
+  Parsed(mode: "run", options: options)
+}
+
 ## Parse argv into help, version or run options.
 export proc parse(argv: List[Str]) -> Result[Parsed, Error] {
   if argv.is_empty() { return Parsed(mode: "help", options: null) }
   let command = argv[0]
   if command in ["--help", "-h", "help"] { return Parsed(mode: "help", options: null) }
   if command in ["--version", "-v"] { return Parsed(mode: "version", options: null) }
-  if command not in COMMANDS { return Err(usage(f"Unknown command \"{command}\".")) }
+  if command not in COMMANDS {
+    let shortcode = post_shortcode(command)
+    if shortcode == null { return Err(usage(f"Unknown command \"{command}\".")) }
+    return parse_post(argv, shortcode)
+  }
   let rest = argv[1..]
   if "--help" in rest or "-h" in rest { return Parsed(mode: "help", options: null) }
   var flags: Map[Bool] = {}

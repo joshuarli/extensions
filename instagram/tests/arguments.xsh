@@ -37,6 +37,25 @@ test help_version_and_retired_commands_exit_with_two { |ctx|
   }
 }
 
+test post_url_and_shortcode_parse_to_post_command {
+  let by_url = options(["https://www.instagram.com/p/Cx9zKq2AbCd/"])?
+  assert by_url.command == "post"
+  assert by_url.targets == ["Cx9zKq2AbCd"]
+  assert by_url.collection == "post"
+  let by_reel = options(["https://instagram.com/reel/Cx9zKq2AbCd?igsh=1"]) ?
+  assert by_reel.targets == ["Cx9zKq2AbCd"]
+  let bare = options(["Cx9zKq2AbCd"])?
+  assert bare.targets == ["Cx9zKq2AbCd"]
+  assert cli_args.post_shortcode("https://example.com/p/Cx9zKq2AbCd/") == null
+  assert cli_args.post_shortcode("https://www.instagram.com/Cx9zKq2AbCd/") == null
+  assert cli_args.post_shortcode("short") == null
+}
+
+test post_rejects_extra_positional {
+  assert cli_args.parse(["Cx9zKq2AbCd", "other"]) is Err(_)
+  assert cli_args.parse(["Cx9zKq2AbCd", "--bogus"]) is Err(_)
+}
+
 test options_defaults_and_validation {
   let base = options(["get", "@alice", "--out", "/archive"])?
   assert base.command == "get" and base.collection == "profile"
