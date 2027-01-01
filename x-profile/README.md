@@ -4,8 +4,7 @@ Saves an X profile's posts, replies, reposts, reply threads and media to a
 folder, as JSON and as HTML that opens offline. It is written in XSH and
 reaches X through one hidden browser tab driven by
 [shadowdriver-tab](https://github.com/joshuarli/shadowdriver#drive-one-tab-from-another-process).
-`dl x download HANDLE` runs it; the options and output files are described in the
-[CLI guide](../x-archive-cli/README.md).
+Run `./dl x download HANDLE` or see `./dl x download --help` for the available options.
 
 ## Set up
 

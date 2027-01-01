@@ -52,13 +52,20 @@ describe.each([
   });
 });
 
-it("preserves Onefile help and rejects invalid save options before opening a browser", () => {
+describe("Onefile launcher", () => {
   const run = (...args: string[]) => spawnSync(join(import.meta.dirname, "../../dl"), ["onefile", ...args], { encoding: "utf8" });
-  expect(run("--help")).toMatchObject({ status: 0, stdout: onefileHelp, stderr: "" });
-  expect(run("--version")).toMatchObject({ status: 0, stdout: "onefile 0.1.0\n", stderr: "" });
-  for (const args of [[], ["file:///a"], ["https://example.com", "--out"], ["https://example.com", "--backend=invalid"]]) {
+
+  it("preserves help", () => {
+    expect(run("--help")).toMatchObject({ status: 0, stdout: onefileHelp, stderr: "" });
+  });
+
+  it("prints the version", () => {
+    expect(run("--version")).toMatchObject({ status: 0, stdout: "onefile 0.1.0\n", stderr: "" });
+  });
+
+  it.each([[], ["file:///a"], ["https://example.com", "--out"], ["https://example.com", "--backend=invalid"]])("rejects invalid save options before opening a browser %#", (...args) => {
     expect(run("save", ...args)).toMatchObject({ status: 2, stdout: "", stderr: expect.stringContaining("Try onefile --help.") });
-  }
+  });
 });
 
 it.each(["SIGINT", "SIGTERM"] as const)("stops Onefile and its blocked driver on %s", async signal => {

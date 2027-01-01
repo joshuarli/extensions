@@ -24,3 +24,34 @@ test informational_routes_without_node { |ctx|
     assert got.stderr.decode_lossy() == ""
   }
 }
+
+test public_entries_with_a_failing_node_shim { |ctx|
+  let root = path.absolute(ctx.file)?.parent().parent().parent()
+  let dl = root / "dl"
+  let dir = test.temp_dir(ctx)?
+  let bin = dir / "bin"
+  bin.mkdir(parents: true)?
+  let marker = dir / "node-invoked"
+  (bin / "node").write("#!/bin/sh\ntouch '" + marker.display() + "'\necho 'node is forbidden' >&2\nexit 99\n", mode: 0o755)
+  let env = {PATH: bin.display() + ":/usr/bin:/bin:/sbin", DL_ROOT: dir.display(), DL_XSH: ""}
+  let commands = [
+    ["--help"], ["--version"], ["help"],
+    ["x", "--help"], ["x", "--version"], ["x", "lists", "-h"], ["x", "download", "--help"],
+    ["x", "discover", "collect", "-h"], ["x", "discover", "report", "--help"],
+    ["onefile", "--help"], ["youtube", "--help"], ["chatgpt", "--help"],
+    ["chatgpt", "download", "--help"], ["chatgpt", "dedup", "--help"],
+    ["ig", "--help"], ["letterboxd", "--help"], ["oedo", "--help"],
+    ["hn", "--help"], ["apple-notes", "--help"],
+    ["x", "download", "invalid-name!", "--offline"], ["bad command"],
+  ]
+  for words in commands {
+    let got = process.capture(process.command_argv(dl, [dl.display(), @words], cwd: dir, env:, timeout: 20s))?
+    if words in [["x", "download", "invalid-name!", "--offline"], ["bad command"]] {
+      assert got.status.exit_code()? == 2, words.join(" ") + ": " + got.stderr.decode_lossy()
+    } else {
+      assert got.status.ok, words.join(" ") + ": " + got.stderr.decode_lossy()
+      assert got.stdout.decode_lossy() != "", words.join(" ")
+    }
+    assert !marker.exists()?, "node was invoked by: " + words.join(" ")
+  }
+}

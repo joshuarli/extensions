@@ -207,10 +207,11 @@ export proc route_challenge_state(dir: Path, clear: Bool) -> Result[Unit, Error]
   Ok(())
 }
 
-## Mark every year 1870 to 2026 complete except the skipped years.
+## Mark years through the current local year complete except the requested gaps.
 export proc months_scans(path: Path, skip: List[Int]) -> Result[Unit, Error] {
   let archive = store.open(path)?
-  for year in range(1870, 2027) {
+  let today = time.to_calendar_ms(time.now(), utc: false)?
+  for year in range(1870, today.year + 1) {
     if year in skip { continue }
     store.record_scan(archive, year, 0, 0)?
   }

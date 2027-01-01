@@ -2,7 +2,7 @@
 
 This repository builds one Chromium Manifest V3 extension from seven feature packages with shared TypeScript and Vite tooling.
 
-Open work goes in `work/tickets/` as `EXT-N` typed tickets. None is open.
+Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 
 ## Commands
 

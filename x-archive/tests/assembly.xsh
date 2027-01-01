@@ -46,11 +46,26 @@ test merge_and_assemble_against_typescript { |ctx|
   assert bookmark.merge(before, raw, null) is Err(_)
   let fixture = json.read(root / "fixtures/assembly.json")?
   let values = json.get(fixture, ["posts"])?.require(List[Any])?
-  let posts = [merged, raw] + [post(value)? for value in values]
+  var no_index = input["tweet"].require(Map[Any])?.remove("raw_tweet")
+  no_index["tweet_id"] = "29"
+  no_index["sort_index"] = null
+  let posts = [merged, post(no_index)?, raw] + [post(value)? for value in values]
   let folders = json.get(fixture, ["folders"])?.require(List[store.Folder])?
   let state = json.encode(json.get(fixture, ["state"])?)?
   let snapshot = store.Snapshot(posts:, folders:, state_json: state)
   let likes = store.Snapshot(posts:, folders: [], state_json: null)
   assert json.decode(json.encode(assemble.bookmarks(snapshot, "42", "t")?)?)? == input["bookmarks"]
   assert json.decode(json.encode(assemble.likes(likes, "42", "t")?.archive)?)? == input["likes"]
+}
+
+test null_indices_follow_empty_and_nonempty_indices {
+  let keys: List[Str?] = [null, "a", null, "b", ""]
+  var posts: List[store.Post] = []
+  for i, key in keys {
+    let row: Map[Any] = {tweet_id: f"{i}", sort_index: key, status: "available", folder_ids: [], observed_at: "now"}
+    posts += [store.Post(json: json.encode(row)?, raw_tweet: null)]
+  }
+  let snapshot = store.Snapshot(posts:, folders: [], state_json: null)
+  let result = assemble.bookmarks(snapshot, "42", "t", defer_unsupported: true)?
+  assert [row["tweet_id"].require(Str)? for row in result.bookmarks] == ["3", "1", "4", "0", "2"]
 }

@@ -48,7 +48,7 @@ const tweet = {
   tweet_id: "28", sort_index: "b", status: "available", folder_ids: [], observed_at: "now",
   full_text: "stale", raw_tweet: { rest_id: "28", legacy: { full_text: "from raw" } },
 };
-const posts = [merged, tweet, ...fixture.posts];
+const posts = [merged, { ...tweet, tweet_id: "29", raw_tweet: undefined, sort_index: null }, tweet, ...fixture.posts];
 const likes = assembleLikesArchive(posts, null, "42");
 const bookmarks = assembleBookmarkArchive(posts, fixture.folders, fixture.state, "42");
 for (const result of [likes, bookmarks]) result.export_metadata.exported_at = "t";

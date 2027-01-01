@@ -19,6 +19,8 @@ import { parseStatusTweetId } from "../../x-archive-core/src/status-url.ts";
 import { isYouTubeUrl } from "../../youtube-transcript-core/src/url.ts";
 import { decodeSuiteResponse, type SuiteResponse } from "./message-contract.ts";
 
+import { arc_state, arc_toggle, tansu_url } from "./popup-model.generated.js";
+
 const popupContext = "Popup";
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }),
@@ -88,7 +90,7 @@ if (tabId === undefined) {
     mountYouTubeTranscriptPopup({ tabId, root: ytSection });
   }
 
-  if (/^https?:/u.test(tab?.url ?? "") && (await readTansuConnection())) {
+  if (tansu_url(tab?.url ?? "") && (await readTansuConnection())) {
     tansuSection.hidden = false;
     tansuSave.addEventListener("click", () => {
       setStatus(statusElement, "Saving to Tansu…");
@@ -101,10 +103,8 @@ function wireAllowRightClick(tabId: number): void {
   void send({ kind: "allow-right-click/status", tabId })
     .then((response) => {
       if (!("status" in response)) return;
-      const active = response.status === "on";
-      arcState.textContent =
-        response.status === "" ? "Not active" : active ? "On for this tab" : "Off for this tab";
-      arcToggle.textContent = active ? "Disable right-click" : "Enable right-click";
+      arcState.textContent = arc_state(response.status);
+      arcToggle.textContent = arc_toggle(response.status);
     })
     .catch(() => {
       arcState.textContent = "Unavailable on this page";

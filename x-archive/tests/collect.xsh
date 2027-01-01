@@ -1,5 +1,7 @@
 use browser
 use collect
+use migration
+use store
 use interruption
 use progress
 use status
@@ -62,4 +64,12 @@ test collects_likes_and_refuses_uncaptured_likes { |ctx|
   let _ = browser.close(tab)
   assert outcome.state.likes == "complete"
   assert collect.count_posts(b.root, b.dir / "store", "likes")? == 1
+}
+
+test invalid_folder_rolls_back_the_collection { |ctx|
+  let root = path.absolute(ctx.file)?.parent().parent().parent()
+  let dir = test.temp_dir(ctx)?
+  let input = r"""{"records":[{"tweet_id":"42","status":"available","observed_at":"now","sort_index":null,"folder_ids":[]}],"folders":[{"id":42}]}"""
+  assert collect.seed_collection(root, dir, migration.Bookmarks, input) is Err(_)
+  assert store.read(dir / "bookmarks.db")?.posts.is_empty()
 }
