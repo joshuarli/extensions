@@ -38,6 +38,7 @@ await once(server, "listening");
 const url = "http://127.0.0.1:" + server.address().port + "/";
 const chrome = spawn(process.env.SHADOWDRIVER_CHROMIUM_BINARY, [
   "--headless", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
+  "--use-mock-keychain", "--password-store=basic",
   "--user-data-dir=" + join(out, "profile"), "about:blank",
 ], { stdio: ["ignore", "ignore", "pipe"] });
 try {
