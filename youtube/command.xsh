@@ -2,6 +2,7 @@
 
 use cli_args
 use client
+use download as media
 use metadata
 
 proc download(options: cli_args.Options) -> Result[Unit, Error] {
@@ -23,6 +24,7 @@ proc download(options: cli_args.Options) -> Result[Unit, Error] {
 
 ## Run the transcript command and return its exit status.
 export proc start(argv: List[Str]) -> Result[Int, Error] {
+  if !argv.is_empty() and argv[0] == "download" { return media.start(argv[1..]) }
   let parsed = cli_args.parse(argv)
   if let Err(error) = parsed { eprint $error.message; return 2 }
   match parsed? {

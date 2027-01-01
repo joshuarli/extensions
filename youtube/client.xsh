@@ -3,6 +3,7 @@
 use captions
 use chapters
 use cli_args
+use innertube
 use metadata
 use paragraphs
 use render
@@ -23,12 +24,8 @@ pure headers(language: Str?) -> Map[Str] {
 
 proc post(endpoint: Str, context: Client, options: cli_args.Options) -> Result[Any, Error] {
   var fields = headers(options.language)
-  fields["Content-Type"] = "application/json"
   if context.clientName == "ANDROID" { fields["User-Agent"] = "com.google.android.youtube/20.10.38 (Linux; U; Android 14)" }
-  let data = json.encode({context: {client: context}, videoId: options.id})?
-  let response = net.request({method: "POST", url: f"https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false", body: bytes.from_text(data), headers: [{name: key, value: fields[key]} for key in fields.keys()], timeout: 4s, redirects: 0})?
-  guard !response.truncated and response.status >= 200 and response.status < 300 else { fail "YouTube rejected the request." }
-  json.decode(response.body.decode_lossy())
+  innertube.post(endpoint, {context: {client: context}, videoId: options.id}, fields, 4s)
 }
 
 proc player(options: cli_args.Options) -> Result[Map[Any]?, Error] {
@@ -46,6 +43,16 @@ proc player(options: cli_args.Options) -> Result[Map[Any]?, Error] {
 export pure caption_url(value: Str) -> Bool {
   let url = net.parse_url(value) ?? { |_| return false }
   url.scheme == "https" and url.username == "" and url.password == "" and url.port == null and (url.host ?? "").ends_with(".youtube.com")
+}
+
+## Fetch a caption track as SRT text.
+export proc subtitles(track: Str) -> Result[Str, Error] {
+  guard caption_url(track) else { fail "Invalid caption URL." }
+  let response = net.request({method: "GET", url: track + "&fmt=srt", headers: [{name: "User-Agent", value: "Mozilla/5.0"}], timeout: 15s, redirects: 0})?
+  guard !response.truncated and response.status >= 200 and response.status < 300 else { fail "YouTube rejected the caption request." }
+  let text = response.body.decode_lossy()
+  fail "YouTube sent no captions." if " --> " not in text
+  text
 }
 
 proc read_track(track: tracks.Track, language: Str?, markers: List[chapters.Chapter], details: Map[Str]) -> Result[Video?, Error] {

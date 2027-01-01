@@ -91,7 +91,7 @@ export proc start(argv: List[Str]) -> Result[Int, Error] {
     let child = process.capture(process.command_argv(binary, [binary, "main.xsh", "--", signal], cwd: dir))?
     assert child.status.signaled(), child.stderr.decode_lossy()
     assert child.status.signal_number()? == number
-    assert "Stopping the transcript fetch." in child.stderr.decode_lossy()
+    assert "Stopping. Run the command again to continue." in child.stderr.decode_lossy()
     assert !(dir / "stage").exists()?
     assert !(dir / "published").exists()?
   }

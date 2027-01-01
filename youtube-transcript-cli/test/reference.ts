@@ -29,6 +29,7 @@ export const help = `youtube-transcript — fetch a YouTube transcript from the 
 
 Usage:
   dl youtube <url> [options]
+  dl youtube download <url> [options]  save video or audio (see its --help)
 
 Options:
 ${options.map((option) => `  --${option.name} ${option.value}  ${option.description}`).join("\n")}

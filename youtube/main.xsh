@@ -7,7 +7,7 @@ proc finish() {
   let rows = signals.query("SELECT signal FROM stopped")?.rows
   return Ok(()) when rows.is_empty()
   let signal = rows[0][0].require(Str)?
-  eprint "\nStopping the transcript fetch."
+  eprint "\nStopping. Run the command again to continue."
   io.flush_stderr()
   process.set_signal_action(signal, "default")
   # XSH absorbs self-signals while a hook is armed, including in cleanup.

@@ -14,6 +14,7 @@ export const HELP = """youtube-transcript — fetch a YouTube transcript from th
 
 Usage:
   dl youtube <url> [options]
+  dl youtube download <url> [options]  save video or audio (see its --help)
 
 Options:
   --language CODE  preferred transcript language, e.g. en or zh-CN
@@ -26,12 +27,13 @@ Example:
   pnpm dl youtube https://www.youtube.com/watch?v=UH6HCSNs7Os --format=srt
 """
 
-pure video_id(input: Str) -> Str? {
+## The video id named by a YouTube address, empty when it names none.
+export pure video_id(input: Str) -> Str? {
   let url = net.parse_url(input) ?? { |_| return null }
   let host = url.host ?? ""
   return url.path[1..].split("/")[0] when host == "youtu.be" and url.path != ""
   return null when host not in ["youtu.be", "youtube.com"] and !host.ends_with(".youtube.com")
-  return url.path.split("/shorts/")[1].split("/")[0] when "/shorts/" in url.path
+  for prefix in ["/shorts/", "/live/", "/embed/"] { return url.path.split(prefix)[1].split("/")[0] when prefix in url.path }
   for param in url.params { return param.value when param.name == "v" }
   ""
 }
