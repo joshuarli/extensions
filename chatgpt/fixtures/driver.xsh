@@ -30,9 +30,13 @@ cli main(control: Str, origin: Str) {
     } else if op == "evaluate" {
       if "toBase64" in text {
         let path = text.split("\"path\":\"")[1].split("\"")[0]
-        let id = path.split("/backend-api/files/")[1].split("/")[0]
+        let id = if path.starts_with("/backend-api/files/") {
+          path.split("/backend-api/files/")[1].split("/")[0]
+        } else if path.starts_with("/backend-api/estuary/content") {
+          path.split("id=")[1].split("&")[0]
+        } else { "" }
         let file = dir / "media" / f"{id}.bin"
-        if file.exists() {
+        if id != "" and file.exists() {
           say({ok: true, status: 200, bytes: file.read_bytes()?.base64(), body: ""})
         } else {
           say({ok: false, status: 404, bytes: null, body: "missing"})
