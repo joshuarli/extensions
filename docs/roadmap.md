@@ -144,7 +144,7 @@ use local fixtures and disposable profiles.
 | X discovery | Native ledgers, collection, follow and observation | Shadowdriver supplies GET URLs and opt-in POST bodies. Replay covers nested variables, top-level fields and continuation cursors. |
 | Onefile | Native save, explode and repack | Both layouts covered by round-trip tests |
 | Hacker News | Native ranked HTTP batches, safe HTML, JSON and exclusive publication | Public item 1 smoke-tested |
-| YouTube | Native public HTTP and all three output formats | Live endpoints remain unqualified |
+| YouTube | Native public HTTP and all three output formats; native video, audio and playlist downloads | Downloads were checked live on 2027-01-01, including the TV player with Node. Live checks are not in CI |
 | Apple Notes | Native HTML conversion, WebP and Tansu resume | Live Notes access remains untested |
 | Browser track | The popup uses checked XSH for right-click labels and Tansu URL eligibility | Keep Chrome APIs and DOM events in the TypeScript adapter until their replacements qualify. |
 

@@ -21,6 +21,11 @@ mkdir -p ~/.local/bin
 ln -s "$PWD/dl" ~/.local/bin/dl
 ```
 
+Give `dl` a link and it picks the command: `dl https://youtu.be/ID` saves the
+video, and `dl https://news.ycombinator.com/item?id=1` prints the discussion. A
+page with no command of its own, including a single X post, is saved with
+Onefile. Options after the link go to that command.
+
 | Command | Purpose | Default output |
 | --- | --- | --- |
 | [`dl chatgpt`](chatgpt/main.xsh) | Archive ChatGPT conversations | `$DL_ROOT/chatgpt` |
@@ -33,6 +38,7 @@ ln -s "$PWD/dl" ~/.local/bin/dl
 | [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
 | [`dl apple-notes`](apple-notes-cli/README.md) | Copy Apple Notes into Tansu once | Tansu |
 | [`dl youtube`](youtube-transcript-cli/README.md) | Fetch YouTube transcripts or subtitles | stdout |
+| [`dl youtube download`](youtube/README.md) | Save YouTube videos, audio, and playlists | `$DL_ROOT/youtube` |
 
 Set `DL_ROOT` to change the default `~/.local/share/dl`. An explicit `--out`
 takes precedence over command-specific environment overrides, which take

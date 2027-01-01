@@ -14,6 +14,24 @@ test native_commands_without_node { |ctx|
   }
 }
 
+test addresses_reach_their_command { |ctx|
+  let dl = path.absolute(ctx.file)?.parent().parent().parent() / "dl"
+  let dir = test.temp_dir(ctx)?
+  let cases = [
+    {word: "https://youtu.be/dQw4w9WgXcQ", code: 0, shown: "youtube download"},
+    {word: "https://news.ycombinator.com/item?id=1", code: 0, shown: "dl hn"},
+    {word: "https://example.com/", code: 0, shown: "dl onefile"},
+  ]
+  for item in cases {
+    let got = process.capture(process.command_argv(dl, [dl.display(), item.word, "--help"], cwd: dir, env: {PATH: "/usr/bin:/bin:/sbin"}, timeout: 20s))?
+    assert got.status.exit_code()? == item.code, got.stderr.decode_lossy()
+    assert item.shown in got.stdout.decode_lossy()
+  }
+  let channel = process.capture(process.command_argv(dl, [dl.display(), "https://www.youtube.com/@someone"], cwd: dir, env: {PATH: "/usr/bin:/bin:/sbin"}, timeout: 20s))?
+  assert channel.status.exit_code()? == 2
+  assert "video or playlist" in channel.stderr.decode_lossy()
+}
+
 test informational_routes_without_node { |ctx|
   let dl = path.absolute(ctx.file)?.parent().parent().parent() / "dl"
   let dir = test.temp_dir(ctx)?

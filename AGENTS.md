@@ -13,6 +13,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - Check types and unit tests: `pnpm run check`
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
 - Install into a running browser: `bootstrap/buildlib-tasks scripts/tasks.xsh run install` builds `dist` and loads/reloads the suite over CDP at `http://127.0.0.1:9222` (`DL_CDP_URL` overrides); with no CDP browser it prints the manual Load unpacked steps
+- Save a link: `./dl <url> [options]` picks the command (`cli/route.xsh`)
 - Run a CLI: `./dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `./dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, `pnpm run test:browser:right-click`, or `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu`
 
@@ -38,6 +39,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - Shared CLI shell for terminal CLIs: [lib/cli.ts](lib/cli.ts), [lib/progress.ts](lib/progress.ts)
 - Allow Right-Click architecture: [docs/allow-right-click.md](docs/allow-right-click.md)
 - YouTube user and message API: [extension-youtube-transcript/README.md](extension-youtube-transcript/README.md)
+- YouTube video, audio and playlist downloads (XSH; Node only for JavaScript challenges): [youtube/README.md](youtube/README.md)
 - YouTube transcript domain and [native CLI](youtube/main.xsh): [youtube-transcript-core](youtube-transcript-core/README.md), [youtube-transcript-cli](youtube-transcript-cli/README.md)
 - Shared Tansu client, connection schema and Markdown: [tansu-core](tansu-core/src); Tansu import (pages and videos to notes): [extension-tansu/README.md](extension-tansu/README.md)
 - Apple Notes import into Tansu (macOS CLI): [apple-notes-cli/README.md](apple-notes-cli/README.md)
@@ -76,6 +78,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - X CLI flags, backend selection, filesystem state, mixed batches and terminal summaries: `cd x-archive && xsht test .` (replayed Shadowdriver); archive rendering: `x-archive-core/test/render.test.ts`.
 - X profile archiver: `cd x-profile && xsht test .` runs the command against a replayed browser (also run in CI). `x-archive-core/test/profile-feeds.test.ts` and `x-profile/tests/model.xsh` hold the TypeScript and XSH decoders to one set of responses in `x-archive-core/test/fixtures/profile-feeds`; change both when either changes. The `./dl x` process boundary (arguments, exit status, Ctrl-C) is covered by `cli/test/x-routing-process.test.ts`.
 - X exported JSON/media/HTML agreement and offline determinism: `x-archive-core/test/export-contract.test.ts`. Live X and YouTube endpoints remain unqualified; other tests use fixtures or mocks.
+- YouTube downloads: `cd youtube && xsht test .` covers stream choice, challenge substitution, resume, naming and playlists against mocked responses and a stub FFmpeg. URL routing: `cli/tests/route.xsh`. Live YouTube and the real solver are not in CI.
 - Hacker News archive: public item decoding, ranked graph traversal, safe offline HTML and embedded JSON in `hackernews-archive-core/test/`; native CLI and publication in `hn/tests/`, with the TypeScript reference in `hackernews-archive-cli/test/`.
 - Instagram archive: `cd instagram && xsht test .` runs the command against a replayed browser, and one scan through real Chromium when `SHADOWDRIVER_CHROMIUM_BINARY` is set (not in CI). `cd oedo-researcher && xsht test .` does the same for Oedo without Chromium; `instagram/browser.xsh` serves both, so run both after changing it.
 - ChatGPT archive: `cd chatgpt && xsht test .` covers paging, selection, timeframe, append-only resume, cross-day checkpointing, legacy import, media pointers and the replayed-driver download runner; node hashing in `chatgpt-archive-core/test/nodes.test.ts`.
