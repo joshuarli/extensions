@@ -1,7 +1,6 @@
 ##! Download self bookmarks and likes through the native browser tab.
 
 use assemble
-use backend
 use browser
 use collect
 use debug
@@ -9,9 +8,11 @@ use interruption
 use layout
 use media
 use media_download
+use paths
 use progress
 use publish_run
 use seed
+use shadowdriver
 use social
 use status
 use store
@@ -148,7 +149,7 @@ proc finish_export(ctx_in: Ctx, kind: Str, tool_name: Str, metadata: Any, folder
 }
 
 proc collect_only_summary(ctx: Ctx, kind: Str) -> Result[MaybeSummary, Error] {
-  let dir = backend.store_path(ctx.user_id, kind)?
+  let dir = paths.store_path(ctx.user_id, kind)?
   let posts = collect.count_posts(ctx.root, dir.parent(), kind)?
   var reason = "unknown"
   if kind == "bookmarks" {
@@ -161,7 +162,7 @@ proc collect_only_summary(ctx: Ctx, kind: Str) -> Result[MaybeSummary, Error] {
 
 proc download_bookmarks(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
   var ctx = ctx_in
-  let dir = backend.store_path(ctx.user_id, "bookmarks")?.parent()
+  let dir = paths.store_path(ctx.user_id, "bookmarks")?.parent()
   if ctx.action != "export" {
     ctx = say(ctx, "collecting", "Scanning bookmarks (existing saved posts are retained)…")?
     match collect.bookmarks(ctx.tab, ctx.root, dir, ctx.user_id, ctx.log, ctx.reporter) {
@@ -180,7 +181,7 @@ proc download_bookmarks(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
     }
   }
   ctx = say(ctx, "export", "Assembling bookmarks.json…")?
-  let snapshot = store.read(backend.store_path(ctx.user_id, "bookmarks")?)?
+  let snapshot = store.read(paths.store_path(ctx.user_id, "bookmarks")?)?
   let archive = assemble.bookmarks(snapshot, ctx.user_id, now_iso()?, defer_unsupported: true)?
   if ctx.action == "export" and archive.bookmarks.is_empty() {
     fail "The local bookmarks archive is empty. Run `x download self` without --export-only."
@@ -202,7 +203,7 @@ proc download_bookmarks(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
 
 proc download_likes(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
   var ctx = ctx_in
-  let dir = backend.store_path(ctx.user_id, "likes")?.parent()
+  let dir = paths.store_path(ctx.user_id, "likes")?.parent()
   if ctx.action != "export" {
     ctx = say(ctx, "collecting", "Scanning likes (existing saved posts are retained)…")?
     match collect.likes(ctx.tab, ctx.root, dir, ctx.user_id, ctx.log, ctx.reporter) {
@@ -221,7 +222,7 @@ proc download_likes(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
     }
   }
   ctx = say(ctx, "export", "Assembling likes.json…")?
-  let snapshot = store.read(backend.store_path(ctx.user_id, "likes")?)?
+  let snapshot = store.read(paths.store_path(ctx.user_id, "likes")?)?
   let assembled = assemble.likes(snapshot, ctx.user_id, now_iso()?, defer_unsupported: true)?
   if ctx.action == "export" and assembled.archive.likes.is_empty() {
     fail "The local likes archive is empty. Run `x download self` without --export-only."
@@ -241,8 +242,8 @@ proc download_likes(ctx_in: Ctx) -> Result[MaybeSummary, Error] {
 proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summary], Error] {
   let folder = process.script_path()?.resolve()?.parent()
   let root = folder.parent()
-  let resolved = backend.resolve(options.backend, options.session, options.cdpUrl)?
-  let hint = if resolved.kind == "bctl" {
+  let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdpUrl)?
+  let hint = if resolved.session != null {
     let session = resolved.session ?? "xarchive"
     f"Not signed in to X in the bctl session \"{session}\". Run `bctl profile login {session}` once, then retry."
   } else {
@@ -251,9 +252,9 @@ proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summar
   let log = status.open()?
   var reporter = progress.create()
   reporter = status.say(log, reporter, "session", f"Connecting to {resolved.endpoint}…")?
-  let driver = backend.driver()?
+  let driver = shadowdriver.executable("X_ARCHIVE")?
   var tab = browser.open(driver, resolved.endpoint, "i/bookmarks", ["Bookmarks", "BookmarkFoldersSlice"], signals, hint)?
-  var ctx = Ctx(root:, out_root: backend.downloads_root(options.out)?, action: options.action, render: options.render, max_bytes: options.maxMediaBytes, tab:, user_id: tab.viewer, handle: "", log:, reporter:, ids: {})
+  var ctx = Ctx(root:, out_root: paths.downloads_root(options.out)?, action: options.action, render: options.render, max_bytes: options.maxMediaBytes, tab:, user_id: tab.viewer, handle: "", log:, reporter:, ids: {})
   defer browser.close(tab)
   ctx = capture_ids(ctx, ["Bookmarks"])?
   ctx = say(ctx, "session", "Reading captured X credentials…")?
@@ -265,7 +266,7 @@ proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summar
   if moved > 0 { ctx = say(ctx, "session", f"Moved {moved} existing self archive folder(s) under @{handle}/.")? }
   ctx = say(ctx, "session", "Checking legacy extension archives…")?
   var self_failures: List[Str] = []
-  if resolved.kind == "bctl" {
+  if resolved.session != null {
     ctx = say(ctx, "session", "Seeding needs the Helium extension, which the bctl appliance does not have; continuing with the local store.")?
   } else {
     match seed.seed_from_helium(ctx.root, resolved.endpoint, ctx.user_id) {

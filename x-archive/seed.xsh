@@ -1,8 +1,8 @@
 ##! Seed the local X self archive from the Helium extension's IndexedDB over CDP.
 
-use backend
 use collect
 use migration
+use paths
 use store
 
 type Bookmarks = {records: List[Any], folders: List[store.Folder], state: collect.ScanState?}
@@ -125,7 +125,7 @@ export proc seed_from_helium(root: Path, endpoint: Str, user_id: Str, suite: Pat
   let browser = dial(browser_url)?
   defer close(browser)
   let extension_id = ensure_extension(browser, suite ?? (root / "dist/extension-suite"))?
-  let dir = state_dir ?? backend.store_path(user_id, "bookmarks")?.parent()
+  let dir = state_dir ?? paths.store_path(user_id, "bookmarks")?.parent()
   let dumps = dump_indexeddb(endpoint, extension_id, user_id, dir)?
   let previous = dumps.bookmarks ?? Bookmarks(records: [], folders: [], state: null)
   let favorites = dumps.likes ?? Likes(records: [], state: null)

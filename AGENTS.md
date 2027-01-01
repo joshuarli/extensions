@@ -56,6 +56,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - Letterboxd film metadata archiver (XSH, driven through Shadowdriver), full-crawl hold, tests: [letterboxd/README.md](letterboxd/README.md)
 - Oedo Antique Market photo and vendor researcher (XSH, on the Instagram archiver's browser client): [oedo-researcher/README.md](oedo-researcher/README.md)
 - X home-feed discovery: [x-discovery/main.xsh](x-discovery/main.xsh), [docs/x-discover/README.md](docs/x-discover/README.md)
+- Browser endpoint choice and the shadowdriver-tab protocol, shared by every terminal tool that drives a tab: [shadowdriver/shadowdriver.xsh](shadowdriver/shadowdriver.xsh)
 - XSH runtime for the terminal tools, one pinned revision for all: [xsh/run](xsh/run), `xsh/runtime.lock`; `DL_XSH` names another `xsh` binary
 - X bookmarks, likes, following and followers from the terminal: [x-archive/main.xsh](x-archive/main.xsh), native browser client: [x-archive/browser.xsh](x-archive/browser.xsh)
 - X profile archiver (XSH, driven through Shadowdriver), completeness criteria: [x-profile/README.md](x-profile/README.md)
@@ -76,6 +77,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - X thread archive: conversation parsing, Markdown, page HTML and Onefile assembly in `x-archive-core/test/thread-archive.test.ts`; popup progress in `extension-x-archive/test/thread-progress.test.ts`. Reload capture, reply paging and opening the saved file from disk: `extension-onefile/test/browser/installed-x-thread.spec.ts` (needs `openssl`). Live X is not tested.
 - X profile page: conversation order, reposts, pictures and escaping in `x-archive-core/test/profile-html.test.ts`; the popup button and its stop control: `extension-onefile/test/browser/installed-x-profile.spec.ts` (needs `openssl`).
 - X CLI flags, backend selection, filesystem state, mixed batches and terminal summaries: `cd x-archive && xsht test .` (replayed Shadowdriver); archive rendering: `x-archive-core/test/render.test.ts`.
+- Shared tab driver: `cd shadowdriver && xsht test .` covers replies, failures, deadlines and endpoint choice against a stand-in driver. Each tool's own suite replays it too, so run those after changing it.
 - X profile archiver: `cd x-profile && xsht test .` runs the command against a replayed browser (also run in CI). `x-archive-core/test/profile-feeds.test.ts` and `x-profile/tests/model.xsh` hold the TypeScript and XSH decoders to one set of responses in `x-archive-core/test/fixtures/profile-feeds`; change both when either changes. The `./dl x` process boundary (arguments, exit status, Ctrl-C) is covered by `cli/test/x-routing-process.test.ts`.
 - X exported JSON/media/HTML agreement and offline determinism: `x-archive-core/test/export-contract.test.ts`. Live X and YouTube endpoints remain unqualified; other tests use fixtures or mocks.
 - YouTube downloads: `cd youtube && xsht test .` covers stream choice, challenge substitution, resume, naming and playlists against mocked responses and a stub FFmpeg. URL routing: `cli/tests/route.xsh`. Live YouTube and the real solver are not in CI.

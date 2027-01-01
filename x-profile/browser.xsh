@@ -2,6 +2,7 @@
 
 use control
 use model
+use shadowdriver
 
 ## An open tab signed in as viewer.
 export type Tab = {run_: control.Run, handle: ProcessHandle, viewer: Str}
@@ -14,7 +15,6 @@ type Captured = {url: Str, status: Int, body: Str, headers: Map[Str]}
 
 const PATHS = ["/UserByScreenName", "/UserOriginalsTimeline", "/UserRepliesTimeline", "/UserRepostsTimeline", "/TweetDetail", "/SearchTimeline"]
 const LIMITS = ["x-rate-limit-remaining", "x-rate-limit-reset", "retry-after"]
-const LINE = 40 * 1024 * 1024
 const ATTEMPTS = 10
 const VIEWER = r"(document.cookie.match(/(?:^|; )twid=u%3D(\d+)/) ?? [])[1] ?? null"
 const CHECKED = "() => ({viewer: VIEWER, challenged: [...document.scripts].some(script => script.text.includes('_cf_chl_opt'))})"
@@ -47,47 +47,27 @@ async ({url, headers}) => {
 
 pure rejected(message: Str, passing: Bool) -> Error { control.RunError.Rejected(message:, passing:) }
 
-# One command and its reply. Ctrl-C ends the wait; the command then dies with the tab.
-proc call(run_: control.Run, handle: ProcessHandle, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
-  var sending = command
-  sending["timeout_ms"] = limit_ms
-  let line = bytes.from_text(json.encode(sending)? + "\n")
-  var sent = 0
-  while sent < line.len() {
-    match handle.write_stdin(line.slice(sent), timeout: 5s) {
-      Ok(count) => sent += count
-      Err(e) => return Err(control.RunError.Network(f"The browser driver stopped: {e.message}"))
-    }
-  }
-  let deadline = time.now() + limit_ms + 10000
+proc settle(run_: control.Run, pending: shadowdriver.Pending) -> Result[Any, Error] {
   while true {
     control.check(run_)
-    match handle.read_stdout_line(LINE, timeout: 250ms) {
-      Ok(found) => {
-        return Err(control.RunError.Network("The browser driver closed.")) if found == null
-        let reply = json.decode(found as Str)?
-        return json.get(reply, ["value"], null) if json.get(reply, ["ok"], false) == true
-        let detail = f"The browser failed: {model.text(reply, ["error"]) ?? "unknown"}"
-        return Err(if json.get(reply, ["timed_out"], false) == true { control.RunError.Silent(detail) } else { control.RunError.Network(detail) })
-      }
-      Err(ProcessError.Timeout {..}) => return Err(control.RunError.Network("The browser did not answer.")) if time.now() > deadline
-      Err(e) => return Err(control.RunError.Network(f"The browser driver failed: {e.message}"))
+    match shadowdriver.poll(pending) {
+      Ok(reply) => if let found = reply { return found.value }
+      Err(shadowdriver.Failure.Silent {message}) => return Err(control.RunError.Silent(message))
+      Err(e) => return Err(control.RunError.Network(e.message))
     }
   }
 }
 
-## Close the tab. The driver closes it when its input ends, and is stopped if it does not.
-export proc close(tab: Tab) -> Result[Unit, Error] {
-  tab.handle.close_stdin()
-  while true {
-    if let Ok(found) = tab.handle.read_stdout(65536, timeout: 5s) {
-      break when found == null
-    } else {
-      break
-    }
+# One command and its reply. Ctrl-C ends the wait; the command then dies with the tab.
+proc call(run_: control.Run, handle: ProcessHandle, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
+  match shadowdriver.send(handle, command, limit_ms) {
+    Ok(pending) => settle(run_, pending)
+    Err(e) => Err(control.RunError.Network(e.message))
   }
-  tab.handle.cancel()
 }
+
+## Close the tab.
+export proc close(tab: Tab) -> Result[Unit, Error] { shadowdriver.close(tab.handle) }
 
 proc signed_in(tab: Tab) -> Result[Str, Error] {
   let page = call(tab.run_, tab.handle, {op: "evaluate", function: CHECKED.replace("VIEWER", with: VIEWER)}, 10000)?
@@ -111,23 +91,15 @@ export proc visit(tab: Tab, place: Str) -> Result[Unit, Error] {
 
 ## Attach to a browser and open an X page in a hidden tab.
 export proc open(run_: control.Run, driver: Path, control_url: Str, place: Str) -> Result[Tab, Error] {
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver, "-", "https://x.com", "https://api.x.com"]), 48h)?
-  let _ = handle.write_stdin(bytes.from_text(control_url + "\n"), timeout: 5s)?
-  let deadline = time.now() + 30000
-  while true {
-    control.check(run_)
-    match handle.read_stdout_line(LINE, timeout: 250ms) {
-      Ok(found) => {
-        break when found != null
-        let detail = (handle.read_stderr(2000)? ?? b"no message").utf8()?.trim()
-        return Err(control.RunError.Network(f"Could not open a browser tab: {detail}"))
-      }
-      Err(e) => return Err(control.RunError.Network(f"The browser driver did not start: {e.message}")) if time.now() > deadline
-    }
-  }
+  let pending = shadowdriver.start(driver, control_url, ["https://x.com", "https://api.x.com"])?
+  let handle = pending.handle
+  var opened = false
+  defer { if !opened { handle.cancel() } }
+  let _ = settle(run_, pending)?
   let tab = Tab(run_:, handle:, viewer: "")
   visit(tab, place)
   let viewer = signed_in(tab)?
+  opened = true
   Tab(run_:, handle:, viewer:)
 }
 

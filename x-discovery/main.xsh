@@ -1,15 +1,15 @@
-use backend
 use browser
+use candidates
 use collect
 use command
-use candidates
-use follow
-use ledger
 use derive
+use follow
+use interruption
+use ledger
 use observe
 use records
 use report
-use interruption
+use shadowdriver
 
 let signals = interruption.open()?
 defer interruption.finish(signals)
@@ -68,15 +68,15 @@ proc host(opts: command.Options) -> Result[Int, Error] {
   let override = opts.out ?? e"X_DISCOVERY_OUT" ?? ""
   let out_dir = if override == "" { downloads()? / "x/discovery" / opts.project } else { fp"{override}" }
   let cdp_url = opts.cdpUrl ?? e"X_DISCOVERY_CDP_URL" ?? "http://127.0.0.1:9222"
-  let resolved = backend.resolve(opts.backend, opts.session, cdp_url)?
-  let hint = if resolved.kind == "bctl" {
+  let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", opts.backend, opts.session, cdp_url)?
+  let hint = if resolved.session != null {
     let session_name = resolved.session ?? "xarchive"
     f"Not signed in to X in the bctl session \"{session_name}\". Run `bctl profile login {session_name}` once, then retry."
   } else {
     "Not signed in to X in this Helium (no twid cookie). Sign in to x.com first."
   }
   let root = process.script_path()?.resolve()?.parent().parent()
-  let tab_result: Result[browser.Tab, Error] = match backend.driver() {
+  let tab_result: Result[browser.Tab, Error] = match shadowdriver.executable("X_ARCHIVE") {
     Ok(driver) => browser.open(driver, resolved.endpoint, "home", [], signals, hint)
     Err(e) => Err(e)
   }

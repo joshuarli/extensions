@@ -2,6 +2,7 @@
 
 use interruption
 use model
+use shadowdriver
 
 ## A failed X request, classified as the TypeScript host classifies it.
 export error Failure = Stopped(message: Str) | Auth(message: Str) | RateLimit(message: Str, wait_ms: Int) | Query(message: Str, transient: Bool) | Network(message: Str) | Response(message: Str) | Silent
@@ -15,7 +16,6 @@ type Raw = {status: Int, at: Str, body: Str, detail: Str?, remaining: Str?, rese
 export type Captured = {url: Str, status: Int, body: Str, headers: Map[Str], request_body: Str?}
 
 const LIMITS = ["x-rate-limit-remaining", "x-rate-limit-reset", "retry-after"]
-const LINE = 40 * 1024 * 1024
 const ATTEMPTS = 10
 const PAGE_DELAY_MS = 2500
 const VIEWER = r"(document.cookie.match(/(?:^|; )twid=u%3D(\d+)/) ?? [])[1] ?? null"
@@ -48,50 +48,27 @@ async ({url, headers}) => {
 
 pure failure(message: Str) -> Error { Failure.Network(message) }
 
-# One command and its reply. Ctrl-C during the wait stops after the current command settles.
-proc call(tab: Tab, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
-  var sending = command
-  sending["timeout_ms"] = limit_ms
-  let line = bytes.from_text(json.encode(sending)? + "\n")
-  var sent = 0
-  while sent < line.len() {
-    match tab.handle.write_stdin(line.slice(sent), timeout: 5s) {
-      Ok(count) => sent += count
-      Err(e) => return Err(failure(f"The browser driver stopped: {e.message}"))
-    }
-  }
-  let deadline = time.now() + limit_ms + 10000
+proc settle(pending: shadowdriver.Pending, signals: SqliteDb) -> Result[Any, Error] {
   while true {
-    if let _ = interruption.stopped(tab.signals)? { return Err(Failure.Stopped("Stopped by user.")) }
-    match tab.handle.read_stdout_line(LINE, timeout: 250ms) {
-      Ok(found) => {
-        if found == null { return Err(failure("The browser driver closed.")) }
-        let reply = json.decode(found as Str)?
-        if json.get(reply, ["ok"], false) == true { return json.get(reply, ["value"], null) }
-        let detail = model.text(reply, ["error"]) ?? "unknown"
-        return if json.get(reply, ["timed_out"], false) == true { Err(Failure.Silent()) } else { Err(failure(f"The browser failed: {detail}")) }
-      }
-      Err(ProcessError.Timeout {..}) => {
-        if time.now() > deadline { return Err(failure("The browser did not answer.")) }
-      }
-      Err(e) => return Err(failure(f"The browser driver failed: {e.message}"))
+    if let _ = interruption.stopped(signals)? { return Err(Failure.Stopped("Stopped by user.")) }
+    match shadowdriver.poll(pending) {
+      Ok(reply) => if let found = reply { return found.value }
+      Err(shadowdriver.Failure.Silent {..}) => return Err(Failure.Silent())
+      Err(e) => return Err(failure(e.message))
     }
   }
 }
 
-## Close the tab. The driver closes it when its input ends, and is stopped if it does not.
-export proc close(tab: Tab) -> Result[Unit, Error] {
-  let _ = tab.handle.close_stdin()
-  while true {
-    if let Ok(found) = tab.handle.read_stdout(65536, timeout: 5s) {
-      break when found == null
-    } else {
-      break
-    }
+# One command and its reply. Ctrl-C during the wait stops after the current command settles.
+proc call(tab: Tab, command: Map[Any], limit_ms: Int) -> Result[Any, Error] {
+  match shadowdriver.send(tab.handle, command, limit_ms) {
+    Ok(pending) => settle(pending, tab.signals)
+    Err(e) => Err(failure(e.message))
   }
-  let _ = tab.handle.cancel()
-  Ok(())
 }
+
+## Close the tab.
+export proc close(tab: Tab) -> Result[Unit, Error] { shadowdriver.close(tab.handle) }
 
 proc signed_in(tab: Tab) -> Result[Str, Error] {
   let page = call(tab, {op: "evaluate", function: CHECKED.replace("VIEWER", with: VIEWER)}, 10000)?
@@ -117,13 +94,15 @@ export proc visit(tab: Tab, place: Str, paths: List[Str]) -> Result[Unit, Error]
 
 ## Attach to a browser and open an X page in a hidden tab.
 export proc open(driver: Path, endpoint: Str, place: Str, paths: List[Str], signals: SqliteDb, hint: Str) -> Result[Tab, Error] {
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver, "-", "https://x.com"]), 48h)?
-  let _ = handle.write_stdin(bytes.from_text(endpoint + "\n"), timeout: 5s)?
-  let greeting = handle.read_stdout_line(1048576, timeout: 30s)?
-  if greeting == null { return Err(failure("The browser driver closed while connecting.")) }
+  let pending = shadowdriver.start(driver, endpoint, ["https://x.com"])?
+  let handle = pending.handle
+  var opened = false
+  defer { if !opened { handle.cancel() } }
+  let _ = settle(pending, signals)?
   var tab = Tab(handle:, viewer: "", signals:, hint:)
   visit(tab, place, paths)?
   let viewer = signed_in(tab)?
+  opened = true
   tab = Tab(handle:, viewer:, signals:, hint:)
   tab
 }

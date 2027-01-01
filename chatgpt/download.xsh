@@ -1,15 +1,15 @@
 ##! Download ChatGPT conversations and media through one browser tab.
 
-use backend
 use browser
 use canonical
 use client
 use fsutil
 use history
-use jsonutil
 use interruption
+use jsonutil
 use listing
 use media
+use paths
 use progress
 use render
 use session
@@ -192,7 +192,7 @@ proc download_media(tab: browser.Tab, current: session.Session, dir: Path, jobs:
 export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
   if stopped_now(signals)? { fail "Stopped by user." }
   guard let target = options.target else { fail "No conversation id given." }
-  let out_root = backend.downloads_root(options.out)?
+  let out_root = paths.downloads_root(options.out)?
   let known = known_accounts(out_root)?
   let expected: Str? = if known.len() == 1 { known[0] } else { null }
   let current = match client.connect(tab, expected) {
@@ -300,7 +300,7 @@ proc fetch_and_save(tab: browser.Tab, current: session.Session, dir: Path, chat:
 ## Run one download and return its printed message and stopped flag.
 export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
   if stopped_now(signals)? { fail "Stopped by user." }
-  let out_root = backend.downloads_root(options.out)?
+  let out_root = paths.downloads_root(options.out)?
   let known = known_accounts(out_root)?
   let expected: Str? = if known.len() == 1 { known[0] } else { null }
   let current = match client.connect(tab, expected) {
