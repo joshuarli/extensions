@@ -68,7 +68,7 @@ proc normalized(path_text: Str) -> Str {
 }
 
 proc ensure_extension(browser: Session, suite: Path) -> Result[Str, Error] {
-  let listed = ok(call(browser, "Extensions.getExtensions")?)?
+  let listed = ok(call(browser, .ListExtensions)?)?
   let extensions = json.get(listed, ["extensions"], []).require(List[Extension])? ?? []
   let wanted = normalized(suite.display())
   for entry in extensions {
@@ -77,17 +77,17 @@ proc ensure_extension(browser: Session, suite: Path) -> Result[Str, Error] {
   guard suite.is_dir()? else {
     fail f"The dl extension is not loaded in this browser and {suite.display()} is missing. Run `bootstrap/buildlib-tasks scripts/tasks.xsh run dist` first."
   }
-  let loaded = ok(call(browser, "Extensions.loadUnpacked", {path: wanted})?)?
+  let loaded = ok(call(browser, .LoadUnpacked, {path: wanted})?)?
   let id = json.get(loaded, ["id"], "").require(Str)? ?? ""
   guard id != "" else { fail "CDP loaded the dl extension but returned no extension id." }
   id
 }
 
-proc worker_target(endpoint: Str, id: Str) -> Result[Target?, Error] {
+proc worker_url(endpoint: Str, id: Str) -> Result[Str?, Error] {
   for _ in range(25) {
     for target in targets(endpoint)? {
       if target.type == "service_worker" and target.url.starts_with("chrome-extension://" + id + "/") {
-        return target
+        return target.webSocketDebuggerUrl
       }
     }
     time.sleep(200ms)
@@ -104,14 +104,14 @@ proc local_count(file: Path) -> Result[Int, Error] {
 }
 
 proc dump_indexeddb(endpoint: Str, extension_id: Str, user_id: Str, dir: Path) -> Result[Dump, Error] {
-  guard let target = worker_target(endpoint, extension_id)? else {
+  guard let url = worker_url(endpoint, extension_id)? else {
     fail f"The dl extension ({extension_id}) has no running service worker; open it once in this browser."
   }
-  let worker = dial(target.webSocketDebuggerUrl)?
+  let worker = dial(url)?
   defer close(worker)
   let counts = {bookmarks: local_count(dir / "bookmarks.db")?, likes: local_count(dir / "likes.db")?}
   let expression = DUMP_JS + "(" + json.encode({userId: user_id, counts})? + ")"
-  let reply = ok(call(worker, "Runtime.evaluate", {expression: expression, returnByValue: true, awaitPromise: true}, 30000)?)?
+  let reply = ok(call(worker, .Evaluate, {expression: expression, returnByValue: true, awaitPromise: true})?)?
   let text = json.get(reply, ["result", "value"], null).require(Str?) ?? null
   guard let content = text else { fail "The dl extension returned no legacy archive dump." }
   json.decode(content)?.require(Dump)
@@ -250,13 +250,19 @@ proc dial(ws_url: Str) -> Result[Session, Error] {
   Session(socket:)
 }
 
-proc call(session: Session, method: Str, params: Map[Any] = {}, limit_ms: Int = 30000) -> Result[Any, Error] {
+enum Method: Str {
+  ListExtensions = "Extensions.getExtensions",
+  LoadUnpacked = "Extensions.loadUnpacked",
+  Evaluate = "Runtime.evaluate",
+}
+
+proc call(session: Session, method: Method, params: Map[Any] = {}) -> Result[Any, Error] {
   let id = time.now() % 1000000000
   let command = json.encode({id: id, method: method, params: params})?
   frame(session.socket, 1, bytes.from_text(command))?
-  let deadline = time.now() + limit_ms * 1000000
+  let deadline = time.monotonic()? + 30000000000
   while true {
-    guard time.now() < deadline else { fail f"CDP command {method} timed out" }
+    guard time.monotonic()? < deadline else { fail f"CDP command {method} timed out" }
     let reply = json.decode(read_frame(session.socket)?.utf8()?)?
     if json.get(reply, ["id"], null) == id {
       let failure = json.get(reply, ["error"], null)
