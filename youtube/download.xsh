@@ -52,7 +52,9 @@ proc ffmpeg(words: List[Str]) -> Result[Unit, Error] {
 
 proc picture(url: Str?, folder: Path) -> Result[Path?, Error] {
   return null when url == null
-  let response = net.request({method: "GET", url, timeout: 20s, redirects: 0, fail_status: true}) ?? { |_| return null }
+  let address = net.parse_url(url) ?? { |_| return null }
+  return null unless address.scheme == "https" and (address.host ?? "").ends_with(".ytimg.com")
+  let response = net.request({method: "GET", url, timeout: 20s, redirects: 0, fail_status: true, max_body_bytes: 10000000}) ?? { |_| return null }
   let jpeg = response.body.len() > 3 and response.body[0..3].hex() == "ffd8ff"
   return null unless jpeg
   let file = folder / "thumbnail.jpg"
@@ -128,12 +130,12 @@ proc save(id: Str, options: download_args.Options, folder: Path, prefix: Str) ->
   if film == null {
     ffmpeg(["-i", sound.display(), "-i", meta.display(), "-map", "0:a", "-map_metadata", "1", "-map_chapters", "1"] + label + ["-c", "copy", staged.display()])?
   } else {
-    subtitles(video, folder, name)?
     let cover = picture(video.thumbnail, work)?
     if cover == null { eprint f"{id}: thumbnail is unavailable" }
     let inputs = ["-i", film.display(), "-i", sound.display(), "-i", meta.display()] + (if cover == null { [] } else { ["-i", cover.display()] })
     let maps = ["-map", "0:v", "-map", "1:a", "-map_metadata", "2", "-map_chapters", "2"] + (if cover == null { [] } else { ["-map", "3:v", "-disposition:v:1", "attached_pic"] })
     ffmpeg(inputs + maps + label + ["-c", "copy", "-movflags", "+faststart", staged.display()])?
+    subtitles(video, folder, name)?
   }
   let target = folder / f"{name}.{extension}"
   staged.rename(to: target, overwrite: true)
@@ -167,7 +169,7 @@ proc save_all(id: Str, options: download_args.Options, folder: Path) -> Result[I
 ## Run the download command and return its exit status.
 export proc start(argv: List[Str]) -> Result[Int, Error] {
   let parsed = download_args.parse(argv)
-  if let Err(error) = parsed { eprint $error.message; return 2 }
+  if let Err(error) = parsed { eprint f"youtube download: {error.message}\nRun `dl youtube download --help` for usage."; return 2 }
   match parsed? {
     download_args.Help => { io.write_stdout(download_args.HELP); return 0 }
     download_args.Run(options) => {

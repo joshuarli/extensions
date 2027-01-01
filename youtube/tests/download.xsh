@@ -39,7 +39,7 @@ test download_arguments {
       if let download_args.Playlist(id) = options.target { assert id == "PL123" } else { fail "expected a playlist" }
     } else { fail "expected options" }
   }
-  for argv in [["https://example.com/watch?v=dQw4w9WgXcQ"], [LINK, "--playlist"], [LINK, LINK], [LINK, "--audio", "--audio"], [LINK, "--audio=yes"], [LINK, "--max-height", "tall"], [LINK, "--out"], [LINK, "--format=srt"], ["https://youtu.be/../../etc"]] {
+  for argv in [["https://example.com/watch?v=dQw4w9WgXcQ"], [LINK, "--playlist"], [LINK, LINK], [LINK, "--audio", "--audio"], [LINK, "--audio=yes"], [LINK, "--max-height", "tall"], [LINK, "--out"], [LINK, "--out", "--audio"], [LINK, "--format=srt"], ["https://youtu.be/../../etc"]] {
     assert download_args.parse(argv) is Err(_), argv.join(" ")
   }
 }

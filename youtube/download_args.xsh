@@ -78,7 +78,7 @@ export pure parse(argv: List[Str]) -> Result[Parsed, Error] {
     if name == "--audio" { kind = .Audio; continue }
     if name == "--playlist" { whole = true; continue }
     var value = ""
-    if pieces.len() == 2 { value = pieces[1] } else if index < argv.len() { value = argv[index]; index += 1 }
+    if pieces.len() == 2 { value = pieces[1] } else if index < argv.len() and !argv[index].starts_with("-") { value = argv[index]; index += 1 }
     return usage(f"Missing value for {name}") when value == ""
     if name == "--out" { out = value } else {
       height = value.parse_int() ?? 0

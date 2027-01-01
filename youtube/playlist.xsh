@@ -38,10 +38,10 @@ export proc read(id: Str) -> Result[Playlist, Error] {
     break when token == null
     let page = innertube.post("browse", {context: {client: WEB}, continuation: token}, {}, 15s)?
     let more = videos(page)
-    break when more.is_empty()
     ids += more
-    token = continuation(page)
+    token = if more.is_empty() { null } else { continuation(page) }
   }
+  fail f"The playlist has more than {PAGES} pages." if token != null
   fail "The playlist has no videos." if ids.is_empty()
   Playlist(title: title ?? "", ids:)
 }
