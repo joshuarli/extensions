@@ -54,15 +54,26 @@ async () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     const text = (buf) => new TextDecoder().decode(buf);
     if (!response.ok) return {ok: false, status: response.status, bytes: null, body: text(bytes.slice(0, 200))};
-    let errorBody = null;
+    let signed = null;
     try {
       const value = JSON.parse(text(bytes.slice(0, 2048)));
       if (value !== null && typeof value === "object" && !Array.isArray(value) && value.status === "error" &&
           (typeof value.error_code === "string" || typeof value.error_type === "string")) {
-        errorBody = text(bytes.slice(0, 200));
+        return {ok: false, status: response.status, bytes: null, body: text(bytes.slice(0, 200))};
       }
+      if (value !== null && typeof value === "object" && !Array.isArray(value) && value.status === "success" &&
+          typeof value.download_url === "string") signed = value.download_url;
     } catch (_) {}
-    if (errorBody !== null) return {ok: false, status: response.status, bytes: null, body: errorBody};
+    if (signed !== null) {
+      const signedUrl = new URL(signed);
+      if (signedUrl.origin !== location.origin || signedUrl.pathname !== "/backend-api/estuary/content") {
+        return {ok: false, status: 0, bytes: null, body: "Unexpected download URL"};
+      }
+      const follow = await fetch(signedUrl, {credentials: "include", headers, redirect: "error", signal: AbortSignal.timeout(30000)});
+      const raw = new Uint8Array(await follow.arrayBuffer());
+      if (!follow.ok) return {ok: false, status: follow.status, bytes: null, body: text(raw.slice(0, 200))};
+      return {ok: true, status: follow.status, bytes: toBase64(raw), body: ""};
+    }
     return {ok: true, status: response.status, bytes: toBase64(bytes), body: ""};
   } catch (error) {
     return {ok: false, status: 0, bytes: null, body: String(error).slice(0, 200)};

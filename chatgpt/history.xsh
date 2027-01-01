@@ -1,10 +1,8 @@
 ##! Maintain a conversation history across local runs.
 
-use canonical
 use fsutil
-use record
+use media
 use state
-use store
 
 ## Listing metadata used for both selection and checkpoint coverage.
 export type Chat = {id: Str, title: Str, createdMs: Int, updatedMs: Int}
@@ -14,93 +12,120 @@ export enum Field: Str { Created = "created", Updated = "updated" }
 export type Window = {field: Field, since: Int?, until: Int?}
 ## Listing data for one scope, including incomplete or disabled scopes.
 export type Listing = {chats: List[Chat], pages: Int, enumerated: Bool}
-## An account verified against the existing state and manifest.
-export type History = {dir: Path, checkpoint: state.State, saved: Map[record.Version], undecodable: Int}
+## One saved chat: its Markdown file plus the metadata that decides refreshes.
+export type Entry = {id: Str, title: Str, createdMs: Int, updatedMs: Int, url: Str, file: Str, sha256: Str, media: List[MediaRef]}
+## One media file referenced by a saved chat.
+export type MediaRef = {id: Str, filename: Str}
+## The saved-chat index held in manifest.json.
+export type Manifest = {entries: List[Entry]}
 ## Position in listing order and whether the record replaces an earlier version.
 export type Pick = {index: Int, refresh: Bool}
 ## Distinct eligible records and the count of previously seen listing entries.
 export type Selection = {todo: List[Pick], skipped: Int}
+## The fields used to decide whether a conversation needs another fetch.
+export type Version = {title: Str, updated_ms: Float, digest: Str}
+
+## An account verified against the existing state and manifest.
+export type Prepared = {dir: Path, checkpoint: state.State, manifest: Manifest}
 
 proc regular(file: Path) {
   if file.exists(follow_symlinks: false)? and !file.is_file()? { fail f"Expected a regular file at {file}" }
 }
 
-proc import_legacy(root: Path, target: Path, existing: Map[record.Version]) {
-  var seen: Map[Bool] = {}
-  for dir in root.glob("chatgpt-*")? |> sort {
-    continue when !rx"^chatgpt-\d{4}-\d{2}-\d{2}$".matches(dir.name()) or !dir.is_dir()?
-    let path = dir / "records.jsonl"
-    continue when !path.exists()? or !path.is_file()?
-    var lines: Map[Str] = {}
-    var order: List[Str] = []
-    for raw in path.bytes_lines()? {
-      let line = raw.decode_lossy()
-      let item = record.decode(line)
-      continue when item == null
-      continue when item.id in existing or item.id in seen
-      if item.id not in lines { order += [item.id] }
-      lines[item.id] = line
-    }
-    for id in order {
-      store.append(target, lines[id])
-      seen[id] = true
-    }
+pure decode_entry(value: Any) -> Entry? {
+  guard let fields = value.require(Map[Any]) else { return null }
+  let id = json.get(fields, ["id"], null).require(Str) ?? ""
+  let title = json.get(fields, ["title"], null).require(Str) ?? ""
+  let created = json.get(fields, ["createdMs"], null).require(Int) ?? 0
+  let updated = json.get(fields, ["updatedMs"], null).require(Int) ?? 0
+  let url = json.get(fields, ["url"], null).require(Str) ?? ""
+  let file = json.get(fields, ["file"], null).require(Str) ?? ""
+  let sha256 = json.get(fields, ["sha256"], null).require(Str) ?? ""
+  if id == "" or file == "" or sha256 == "" { return null }
+  var media: List[MediaRef] = []
+  for item in json.get(fields, ["media"], null).require(List[Any]) ?? [] {
+    let media_id = json.get(item, ["id"], null).require(Str) ?? ""
+    let filename = json.get(item, ["filename"], null).require(Str) ?? ""
+    if media_id != "" and filename != "" { media += [MediaRef(id: media_id, filename:)] }
   }
+  Entry(id:, title:, createdMs: created, updatedMs: updated, url:, file:, sha256:, media:)
 }
 
-## Index the last valid version of each conversation, ignoring torn lines.
-export proc scan(path: Path) -> Result[record.Scan, Error] {
-  regular(path)
-  var by_id: Map[record.Version] = {}
-  var undecodable = 0
-  if path.exists()? {
-    for raw in path.bytes_lines()? {
-      let line = raw.decode_lossy()
-      continue when line == ""
-      let item = record.decode(line)
-      if item == null { undecodable += 1 } else { by_id[item.id] = record.version_of(item) }
-    }
+## Read the saved-chat index, treating a missing or pre-v2 manifest as empty.
+export proc read_manifest(dir: Path) -> Result[Manifest, Error] {
+  let path = dir / "manifest.json"
+  if !path.exists()? { return Manifest(entries: []) }
+  let fields = json.read(path)?.require(Map[Any]) ?? {}
+  if json.get(fields, ["version"], null) != 2 { return Manifest(entries: []) }
+  var entries: List[Entry] = []
+  for item in json.get(fields, ["chats"], null).require(List[Any]) ?? [] {
+    guard let entry = decode_entry(item) else { fail f"The archive manifest at {path} is unreadable." }
+    entries += [entry]
   }
-  record.Scan(by_id:, undecodable:)
+  Manifest(entries: entries |> sort-by .id)
 }
 
-## Account directory and checkpoint after first-run imports.
-export type Prepared = {dir: Path, checkpoint: state.State}
-
-## Validate the account before creating a directory or importing any legacy data.
+## Account directory and checkpoint after validating the manifest.
 export proc prepare(root: Path, expected: Str, current: Str) -> Result[Prepared, Error] {
   if current.trim() == "" or current != expected { fail "The archive account changed." }
   let safe = rx"[^A-Za-z0-9_-]+".replace(current, with: "_")[..80]
   let dir = root / f"chatgpt-{safe}"
   if dir.exists(follow_symlinks: false)? and !dir.is_dir()? { fail "Invalid archive directory" }
   let file = dir / "state.json"
-  let records = dir / "records.jsonl"
   let manifest = dir / "manifest.json"
-  for path in [file, records, manifest] { regular(path) }
+  for path in [file, manifest] { regular(path) }
   let checkpoint = state.read(file, current)?
   if manifest.exists()? {
     if json.get(json.read(manifest)?, ["accountId"], null) != current { fail "The manifest belongs to another account." }
   }
   dir.mkdir(parents: true)?
-  if !file.exists()? {
-    import_legacy(root, records, scan(records)?.by_id)
+  Prepared(dir:, checkpoint:, manifest: read_manifest(dir)?)
+}
+
+## The resume index for a manifest.
+export pure index_of(manifest: Manifest) -> Map[Version] {
+  var by_id: Map[Version] = {}
+  for entry in manifest.entries { by_id[entry.id] = Version(title: entry.title, updated_ms: entry.updatedMs.float(), digest: entry.sha256) }
+  by_id
+}
+
+## Find one saved chat by id.
+export pure find_entry(manifest: Manifest, id: Str) -> Entry? {
+  for entry in manifest.entries {
+    if entry.id == id { return entry }
   }
-  Prepared(dir:, checkpoint:)
+  null
 }
 
-## Load saved versions for local selection and checkpoint coverage.
-export proc resume(root: Path, expected: Str, current: Str) -> Result[History, Error] {
-  let account = prepare(root, expected, current)?
-  let index = scan(account.dir / "records.jsonl")?
-  History(dir: account.dir, checkpoint: account.checkpoint, saved: index.by_id, undecodable: index.undecodable)
+## Insert or replace one chat, keeping entries sorted by id.
+export pure upsert(manifest: Manifest, entry: Entry) -> Manifest {
+  var entries: List[Entry] = []
+  for saved in manifest.entries {
+    if saved.id != entry.id { entries += [saved] }
+  }
+  entries += [entry]
+  Manifest(entries: entries |> sort-by .id)
 }
 
-pure covered(chat: Chat, saved: Map[record.Version]) -> Bool {
-  chat.id in saved and !record.needs_fetch(saved[chat.id], chat.title, chat.updatedMs.float())
+## Publish one chat as clean Markdown and return its manifest entry.
+export proc write_chat(dir: Path, chat: Chat, markdown: Str, media: List[media.Pointer]) -> Result[Entry, Error] {
+  let name = fsutil.encode_uri_component(chat.id) + ".md"
+  let path = dir / name
+  fsutil.write_atomic_text(path, markdown, mode: 0o600.clear_bits(fs.umask()?))?
+  Entry(id: chat.id, title: chat.title, createdMs: chat.createdMs, updatedMs: chat.updatedMs, url: "https://chatgpt.com/c/" + fsutil.encode_uri_component(chat.id), file: name, sha256: bytes.from_text(markdown).sha256().hex(), media: [MediaRef(id: ref.id, filename: ref.filename ?? "") for ref in media if ref.filename != null])
+}
+
+pure covered(chat: Chat, saved: Map[Version]) -> Bool {
+  chat.id in saved and !needs_fetch(saved[chat.id], chat.title, chat.updatedMs.float())
+}
+
+## A listing entry needs a new version if it is missing, newer, or renamed.
+export pure needs_fetch(saved: Version?, title: Str, updated_ms: Float) -> Bool {
+  if saved == null { true } else { saved.updated_ms < updated_ms or saved.title != title }
 }
 
 ## Examine all pages, including changes beyond fully covered pages.
-export pure select_chats(saved: Map[record.Version], chats: List[Chat], window: Window, limit: Int?) -> Result[Selection, Error] {
+export pure select_chats(saved: Map[Version], chats: List[Chat], window: Window, limit: Int?) -> Result[Selection, Error] {
   var seen: Map[Bool] = {}
   var todo: List[Pick] = []
   var skipped = 0
@@ -118,23 +143,7 @@ export pure select_chats(saved: Map[record.Version], chats: List[Chat], window: 
   Selection(todo:, skipped:)
 }
 
-## Keep the body in its original key order while hashing a canonical copy.
-export pure encode_record(chat: Chat, source: Str) -> Result[Str, Error] {
-  if "\n" in source or "\r" in source { fail "Expected a single conversation body." }
-  let digest = bytes.from_text(canonical.encode(record.decode_json(source)?)?).sha256().hex()
-  let url = "https://chatgpt.com/c/" + fsutil.encode_uri_component(chat.id)
-  let header = {format: "chatgpt-archive-record", version: 1, id: chat.id, title: chat.title, createdMs: chat.createdMs, updatedMs: chat.updatedMs, url, recordSha256: digest}
-  let prefix = json.encode(header, field_order: ["format", "version", "id", "title", "createdMs", "updatedMs", "url", "recordSha256"])?
-  prefix[..prefix.count_chars() - 1] + ",\"record\":" + source + "}"
-}
-
-## Write one complete version. Earlier lines, including a torn tail, stay unchanged.
-export proc append(history: History, current: Str, chat: Chat, body: Any) {
-  if history.checkpoint.account_id != current { fail "The archive account changed." }
-  store.append(history.dir / "records.jsonl", encode_record(chat, json.encode(body)?)?)
-}
-
-pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.Version], stopped: Bool) -> state.Checkpoint {
+pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[Version], stopped: Bool) -> state.Checkpoint {
   var complete = listing.enumerated and !stopped
   for chat in listing.chats {
     if !covered(chat, saved) { complete = false; break }
@@ -146,25 +155,19 @@ pure checkpoint(previous: state.Checkpoint, listing: Listing, saved: Map[record.
 export type Failure = {id: Str, error: Str}
 ## Media outcomes for this run.
 export type Media = {downloaded: Int, failed: Int, skipped: Int, errors: List[Failure], oversized: List[Str]}
-proc length(path: Path) -> Result[UInt?, Error] {
-  if !path.exists()? { return null }
-  with file = fs.open_file(path)? { file.size()? }
-}
+
+## The aggregate used to publish a manifest.
+export type Summary = {entries: List[Entry], archived: Int, next: state.State}
 
 ## Aggregate the saved history once for the manifest and both scope checkpoints.
-export type Summary = {index: record.Scan, archived: Int, digest: Str, next: state.State}
-
-## Include every record version and torn line in the digest, but only valid IDs in coverage.
-export proc summarize(dir: Path, prior: state.State, active: Listing, archived: Listing, stopped: Bool) -> Result[Summary, Error] {
-  let path = dir / "records.jsonl"
-  let before = length(path)?
-  let index = scan(path)?
+export proc summarize(prior: state.State, active: Listing, archived: Listing, stopped: Bool, manifest: Manifest) -> Result[Summary, Error] {
   var ids: Map[Bool] = {}
-  for chat in archived.chats { if chat.id in index.by_id { ids[chat.id] = true } }
-  let digest = if path.exists()? { hash.digest_file(path, "sha256")?.hex() } else { b"".sha256().hex() }
-  if length(path)? != before { fail "Archive length changed during finalization." }
-  let next = state.State(account_id: prior.account_id, active: checkpoint(prior.active, active, index.by_id, stopped), archived: checkpoint(prior.archived, archived, index.by_id, stopped))
-  Summary(index:, archived: ids.len(), digest:, next:)
+  for chat in archived.chats {
+    if find_entry(manifest, chat.id) != null { ids[chat.id] = true }
+  }
+  let saved = index_of(manifest)
+  let next = state.State(account_id: prior.account_id, active: checkpoint(prior.active, active, saved, stopped), archived: checkpoint(prior.archived, archived, saved, stopped))
+  Summary(entries: manifest.entries, archived: ids.len(), next:)
 }
 
 ## Run metadata preserved alongside the summary of the saved records.
@@ -174,16 +177,25 @@ pure indent(text: Str, spaces: Str) -> Str {
   text.replace("\n", with: "\n" + spaces)
 }
 
-## Preserve the reference key order at each nesting level and the final newline.
-export pure manifest(summary: Summary, details: Details) -> Result[Str, Error] {
-  let header = {format: "chatgpt-archive", version: 1, accountId: summary.next.account_id, createdAt: details.createdAt, since: details.since, until: details.until, timeField: details.timeField, total: summary.index.by_id.len(), archived: summary.archived, sha256OfRecords: summary.digest}
-  let prefix = json.encode(header, pretty: true, field_order: ["format", "version", "accountId", "createdAt", "since", "until", "timeField", "total", "archived", "sha256OfRecords"])?
+## The manifest document: run metadata, every saved chat, and media outcomes.
+export pure manifest_text(summary: Summary, details: Details) -> Result[Str, Error] {
+  let header = {format: "chatgpt-archive", version: 2, accountId: summary.next.account_id, createdAt: details.createdAt, since: details.since, until: details.until, timeField: details.timeField, total: summary.entries.len(), archived: summary.archived}
+  let prefix = json.encode(header, pretty: true, field_order: ["format", "version", "accountId", "createdAt", "since", "until", "timeField", "total", "archived"])?
+  let chat_lines: List[Str] = collect {
+    for entry in summary.entries {
+      let media = [json.encode({id: ref.id, filename: ref.filename}, pretty: true, field_order: ["id", "filename"])? for ref in entry.media]
+      let media_text = if media.is_empty() { "[]" } else { "[\n" + [indent(item, "        ") for item in media].join(",\n") + "\n      ]" }
+      yield "    {\n      \"id\": " + json.encode(entry.id)? + ",\n      \"title\": " + json.encode(entry.title)? + ",\n      \"createdMs\": " + f"{entry.createdMs}" + ",\n      \"updatedMs\": " + f"{entry.updatedMs}" + ",\n      \"url\": " + json.encode(entry.url)? + ",\n      \"file\": " + json.encode(entry.file)? + ",\n      \"sha256\": " + json.encode(entry.sha256)? + ",\n      \"media\": " + media_text + "\n    }"
+    }
+  }
+  let chats = if chat_lines.is_empty() { "[]" } else { "[\n" + chat_lines.join(",\n") + "\n  ]" }
   let media = details.media
   let failures = [indent(json.encode(item, pretty: true, field_order: ["id", "error"])?, "      ") for item in media.errors]
   let errors = if failures.is_empty() { "[]" } else { "[\n      " + failures.join(",\n      ") + "\n    ]" }
   let oversized = indent(json.encode(media.oversized, pretty: true)?, "    ")
   let lines = [
     prefix[..prefix.count_chars() - 2] + ",",
+    f"  \"chats\": {chats},",
     "  \"media\": {",
     f"    \"downloaded\": {media.downloaded},",
     f"    \"failed\": {media.failed},",
@@ -200,17 +212,8 @@ export pure manifest(summary: Summary, details: Details) -> Result[Str, Error] {
 export proc publish_manifest(dir: Path, summary: Summary, details: Details) -> Result[Unit, Error] {
   let media = details.media
   if media.downloaded < 0 or media.failed < 0 or media.skipped < 0 { fail "Invalid archive media counts." }
-  let text = manifest(summary, details)?
+  let text = manifest_text(summary, details)?
   let root = fs.open_root(dir)?
   let name: RelPath = p"manifest.json".require()?
   root.write_atomic(name, text, mode: 0o600.clear_bits(fs.umask()?))
-}
-
-## Finalize from stored versions, never the number of attempted downloads.
-export proc finish(history: History, current: Str, active: Listing, archived: Listing, field: Field, since: Str?, end_at: Str?, created: Str, media: Media, stopped: Bool) -> Result[record.Scan, Error] {
-  if history.checkpoint.account_id != current { fail "The archive account changed." }
-  let summary = summarize(history.dir, history.checkpoint, active, archived, stopped)?
-  publish_manifest(history.dir, summary, Details(createdAt: created, since:, until: end_at, timeField: field, media:))
-  state.write(history.dir / "state.json", summary.next)
-  summary.index
 }

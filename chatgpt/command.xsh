@@ -35,18 +35,15 @@ export pure usage(with_example: Bool) -> Result[Str, Error] {
 
 Usage:
   dl chatgpt download [options] [URL-or-id]
-  dl chatgpt dedup [--out DIR]
 {example}
 A single chat can be downloaded directly, without listing the account:
 
   dl chatgpt 'https://chatgpt.com/c/<id>'
   dl chatgpt download https://chatgpt.com/c/<id> [--no-media] [--out DIR]
 
-The direct form fetches only that conversation, appends it to the same
-records.jsonl and downloads only its media. It does not list or checkpoint
-the account, so a later full download still enumerates from scratch.
-Dedup rebuilds the derived indexes from saved records offline; it does not
-modify records.jsonl or connect to the browser.
+The direct form fetches only that conversation, writes the same Markdown
+file and downloads only its media. It does not list or checkpoint the
+account, so a later full download still enumerates from scratch.
 
 Options:
 {rows.join("\n")}
@@ -68,13 +65,14 @@ Timeframe:
   The filter is applied to conversation metadata before full conversations
   are fetched.
 
-Resume:
-  Each account archives to DIR/chatgpt-<account-id>/: records.jsonl,
-  media/, state.json and manifest.json. The records file is append-only: a
-  rerun skips saved ids, appends missing ones and appends a new line for any
-  chat updated since it was saved. state.json checkpoints the conversation
+Layout:
+  Each account archives to DIR/chatgpt-<account-id>/: one <id>.md per chat
+  (clean Markdown, no metadata), media/, state.json and manifest.json.
+  manifest.json holds every chat's id, title, times, file, digest and media
+  pointers, plus run counts. A rerun skips saved ids and rewrites only chats
+  updated since they were saved. state.json checkpoints the conversation
   lists, so a completed archive stops listing at the first page already
-  covered by saved records. Use --limit for a timeboxed run and rerun to
+  covered by saved chats. Use --limit for a timeboxed run and rerun to
   continue on any later day. manifest.json is rewritten at the end of every
   run from what was saved, including a stopped run.
 
@@ -85,7 +83,7 @@ Resume:
 Media:
   Referenced images, files and other media are downloaded into the account's
   media/ folder and counted in manifest.json. Files already on disk are
-  skipped; oversized files stay referenced in records.jsonl and are listed
+  skipped; oversized files stay referenced in manifest.json and are listed
   under media.oversized so a later run with a larger limit can fetch them.
   Downloads are best-effort: a missing library file, an expired link or a
   non-2xx body is reported as a failure without failing the archive. Use
@@ -103,16 +101,9 @@ proc output(values: Map[Str], host: Bool) -> Result[Str?, Error] {
     if host and home == "" { return null }
     root = f"{home}/.local/share/dl"
   }
-  # Node resolved shared roots lexically. Offline dedup follows the directory on disk.
   if !host { return f"{root}/chatgpt" }
   let base = if root.starts_with("/") { fp"{root}" } else { fs.cwd()? / root }
   (base / "chatgpt").normalize().display()
-}
-
-## Parse the offline command for direct dispatch or the host.
-export proc dedup_root(words: List[Str], host: Bool) -> Result[Str?, Error] {
-  let parsed = arguments.parse(words, ["out"], [], max_positionals: 0)?
-  output(parsed.values, host)
 }
 
 # Preserve the original spelling for Number() syntax outside safe decimal conversion.

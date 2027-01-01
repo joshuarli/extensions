@@ -1,7 +1,6 @@
 use backend
 use browser
 use command as archive_command
-use dedup
 use download
 use interruption
 use listing
@@ -22,24 +21,6 @@ on SIGINT [fs, process, error, io] {
 }
 on SIGTERM [fs, process, error] { interruption.stop(signals, "TERM") }
 
-if !args.is_empty() and args[0] == "dedup" and ("--help" in args or "-h" in args) {
-  let help = r"""dl chatgpt dedup — rebuild the local conversation indexes offline
-
-Usage:
-  dl chatgpt dedup [--out DIR]
-
-Options:
-  --out DIR   root containing chatgpt-* account folders
-  --help, -h  show this help
-
-Example:
-  dl chatgpt dedup --out ./archive
-
-The default root is CHATGPT_ARCHIVE_DOWNLOADS or $DL_ROOT/chatgpt.
-The command leaves records.jsonl untouched and quarantines invalid lines."""
-  print $help
-  exit 0
-}
 if args.is_empty() or args[0] in ["", "--help", "-h"] or ((args[0] == "download" or archive_command.conversation_id(args[0]) != null) and ("--help" in args or "-h" in args)) {
   io.write_stdout(archive_command.usage(true)?)
   exit 0
@@ -111,14 +92,5 @@ if let words = download_words {
     }
   }
 }
-if args[0] != "dedup" {
-  eprint f"Unknown command \"{args[0]}\".\n\n{archive_command.usage(true)?}"
-  exit 2
-}
-let root = archive_command.dedup_root(args[1..], false)
-if let Err(e) = root { eprint (e.message); exit 2 }
-guard let dir = root? else { eprint "Set HOME, DL_ROOT, CHATGPT_ARCHIVE_DOWNLOADS or --out."; exit 2 }
-match dedup.run_offline(fp"{dir}") {
-  Ok(code) => exit code
-  Err(e) => { eprint f"chatgpt-archive dedup failed: {e.message}"; exit 1 }
-}
+eprint f"Unknown command \"{args[0]}\".\n\n{archive_command.usage(true)?}"
+exit 2

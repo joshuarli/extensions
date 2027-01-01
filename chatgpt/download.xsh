@@ -6,14 +6,14 @@ use canonical
 use client
 use fsutil
 use history
+use jsonutil
 use interruption
 use listing
 use media
 use progress
-use record
+use render
 use session
 use state
-use store
 
 ## Parsed download options from the command validator.
 export type Options = {kind: Str, since: Str?, until: Str?, sinceMs: Int?, untilMs: Int?, timeField: Str, target: Str?, out: Str?, limit: Int?, maxMediaBytes: Int, includeArchived: Bool, noMedia: Bool, backend: Str?, session: Str?, cdpUrl: Str?}
@@ -46,7 +46,7 @@ proc known_accounts(root: Path) -> Result[List[Str], Error] {
     continue when rx"^chatgpt-[0-9]{4}-[0-9]{2}-[0-9]{2}$".matches(entry.name)
     let path = entry.path / "manifest.json"
     guard let raw = fsutil.read_text_or_null(path)? else { continue }
-    let value = record.decode_json(raw) ?? null
+    let value = jsonutil.decode_json(raw) ?? null
     if value.require(List[Any]) is Ok(_) { continue }
     guard let fields = value.require(Map[Any]) else { fail f"The archive manifest at {path} is unreadable." }
     let id = json.get(fields, ["accountId"], null).require(Str) ?? ""
@@ -121,14 +121,9 @@ proc media_note(media: history.Media) -> Str {
 
 proc report_text(counts: Counts, media: history.Media, details: history.Details, saved: history.Summary, stopped: Bool, output: Str) -> Result[Str, Error] {
   let window = timeframe(details)
-  let undecodable = saved.index.undecodable
   var progress_text = f"archived {counts.written}, refreshed {counts.refreshed}, skipped {counts.skipped}, media {media.downloaded}/{media.failed}/{media.skipped}, output {output}"
   var message = f"Archived {counts.written} conversation(s), refreshed {counts.refreshed}, skipped {counts.skipped} already saved. "
   message += media_note(media) + f" Timeframe: {window}. Output: {output}"
-  if undecodable > 0 {
-    progress_text += f", {undecodable} undecodable record line(s) kept"
-    message += f" {undecodable} undecodable record line(s) kept in records.jsonl."
-  }
   if stopped {
     progress_text += ", stopped"
     message += " Stopped early; rerun to resume."
@@ -193,7 +188,7 @@ proc download_media(tab: browser.Tab, current: session.Session, dir: Path, jobs:
   MediaOutcome(media: history.Media(downloaded:, failed: errors.len(), skipped:, errors: sorted_errors, oversized: sorted_oversized), session: active, stopped:)
 }
 
-## Fetch one conversation by id and archive only that record.
+## Fetch one conversation by id and archive only that chat.
 export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
   if stopped_now(signals)? { fail "Stopped by user." }
   guard let target = options.target else { fail "No conversation id given." }
@@ -209,25 +204,22 @@ export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb
   reporter = progress.update(reporter, "session", 1, 1, "account " + current.account_id)
   let prepared = history.prepare(out_root, expected ?? current.account_id, current.account_id)?
   let dir = prepared.dir
-  let records_path = dir / "records.jsonl"
+  var manifest = prepared.manifest
   var stopped = false
-  let index = history.scan(records_path)?
   var written = 0
   var refreshed = 0
   var skipped = 0
   reporter = progress.update(reporter, "records", 0, 1, target)
-  let path = "/backend-api/conversation/" + fsutil.encode_uri_component(target)
-  match client.get(tab, active_session, path) {
-    Ok(reply) => {
-      active_session = reply.session
-      let body = reply.response.body
-      if "\n" in body or "\r" in body { fail "Expected a single conversation body." }
-      let decoded = json.decode(body)?
-      if decoded.require(Map[Any]) is Err(_) { fail f"Conversation {target} did not return a record object." }
-      guard let meta = record_meta(decoded, target) else { fail f"Conversation {target} did not return a record object." }
-      if record.needs_fetch(if target in index.by_id { index.by_id[target] } else { null }, meta.title, meta.updatedMs.float()) {
-        store.append(records_path, history.encode_record(meta, body)?)
-        if target in index.by_id { refreshed += 1 } else { written += 1 }
+  let saved_entry = history.find_entry(manifest, target)
+  match fetch_body(tab, active_session, target) {
+    Ok(fetched) => {
+      active_session = fetched.session
+      guard let meta = record_meta(fetched.decoded, target) else { fail f"Conversation {target} did not return a record object." }
+      let prior = if saved_entry == null { null } else { history.Version(title: saved_entry?.title ?? "", updated_ms: saved_entry?.updatedMs.float() ?? 0.0, digest: saved_entry?.sha256 ?? "") }
+      if history.needs_fetch(prior, meta.title, meta.updatedMs.float()) {
+        let entry = save_body(dir, meta, fetched.decoded, manifest)?
+        manifest = history.upsert(manifest, entry)
+        if saved_entry == null { written += 1 } else { refreshed += 1 }
       } else {
         skipped += 1
       }
@@ -245,7 +237,8 @@ export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb
   if options.noMedia or stopped {
     reporter = progress.update(reporter, "media", 0, 0, if options.noMedia { "disabled" } else { "stopped" })
   } else {
-    let jobs = media.jobs_for(records_path, target)?
+    let entry = history.find_entry(manifest, target)
+    let jobs = if entry == null { [] } else { media.jobs_for_entry({media: [{id: ref.id, filename: ref.filename} for ref in entry?.media]}, {})? }
     let outcome = download_media(tab, active_session, dir, jobs, options.maxMediaBytes, signals, reporter)?
     media_value = outcome.media
     active_session = outcome.session
@@ -256,7 +249,7 @@ export proc execute_single(tab: browser.Tab, options: Options, signals: SqliteDb
   let field = if options.timeField == "created" { history.Created } else { history.Updated }
   let details = history.Details(createdAt: now_iso()?, since: null, until: null, timeField: field, media: media_value)
   let empty = history.Listing(chats: [], pages: 0, enumerated: false)
-  let saved = history.summarize(dir, prepared.checkpoint, empty, empty, stopped)?
+  let saved = history.summarize(prepared.checkpoint, empty, empty, stopped, manifest)?
   let report = json.decode(report_text(counts, media_value, details, saved, stopped, dir.display())?)?.require(ReportText)?
   reporter = progress.update(reporter, "manifest", 1, 1, null)
   history.publish_manifest(dir, saved, details)?
@@ -276,6 +269,34 @@ proc record_meta(body: Any, target: Str) -> history.Chat? {
   history.Chat(id: target, title:, createdMs: created?, updatedMs: updated?)
 }
 
+type FetchOutcome = {session: session.Session, entry: history.Entry, written: Bool}
+type FetchedBody = {session: session.Session, decoded: Any}
+
+pure entry_to_map(entry: history.Entry) -> Map[Any] {
+  {media: [{id: ref.id, filename: ref.filename} for ref in entry.media]}
+}
+
+proc fetch_body(tab: browser.Tab, current: session.Session, id: Str) -> Result[FetchedBody, Error] {
+  let path = "/backend-api/conversation/" + fsutil.encode_uri_component(id)
+  let reply = client.get(tab, current, path)?
+  let body = reply.response.body
+  if "\n" in body or "\r" in body { fail "Expected a single conversation body." }
+  let decoded = json.decode(body)?
+  if decoded.require(Map[Any]) is Err(_) { fail f"Conversation {id} did not return a record object." }
+  FetchedBody(session: reply.session, decoded:)
+}
+
+proc save_body(dir: Path, chat: history.Chat, decoded: Any, manifest: history.Manifest) -> Result[history.Entry, Error] {
+  let pointers = media.collect(decoded)?
+  let markdown = render.render(decoded, chat.title, pointers)?
+  history.write_chat(dir, chat, markdown, pointers)?
+}
+
+proc fetch_and_save(tab: browser.Tab, current: session.Session, dir: Path, chat: history.Chat, manifest: history.Manifest) -> Result[FetchOutcome, Error] {
+  let fetched = fetch_body(tab, current, chat.id)?
+  FetchOutcome(session: fetched.session, entry: save_body(dir, chat, fetched.decoded, manifest)?, written: history.find_entry(manifest, chat.id) == null)
+}
+
 ## Run one download and return its printed message and stopped flag.
 export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Result[Outcome, Error] {
   if stopped_now(signals)? { fail "Stopped by user." }
@@ -291,7 +312,7 @@ export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Re
   reporter = progress.update(reporter, "session", 1, 1, "account " + current.account_id)
   let prepared = history.prepare(out_root, expected ?? current.account_id, current.account_id)?
   let dir = prepared.dir
-  let records_path = dir / "records.jsonl"
+  var manifest = prepared.manifest
   var stopped = false
   var active_listing = history.Listing(chats: [], pages: 0, enumerated: false)
   var archived_listing = history.Listing(chats: [], pages: 0, enumerated: false)
@@ -332,8 +353,7 @@ export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Re
   chats += archived_listing.chats
   let field = if options.timeField == "created" { history.Created } else { history.Updated }
   let window = history.Window(field:, since: options.sinceMs, until: options.untilMs)
-  let index = history.scan(records_path)?
-  let selection = history.select_chats(index.by_id, chats, window, options.limit)?
+  let selection = history.select_chats(history.index_of(manifest), chats, window, options.limit)?
   var written = 0
   var refreshed = 0
   reporter = progress.update(reporter, "records", 0, selection.todo.len(), null)
@@ -345,22 +365,12 @@ export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Re
     }
     let chat = chats[pick.index]
     reporter = progress.update(reporter, "records", sent, selection.todo.len(), chat.title)
-    var path = "/backend-api/conversation/" + fsutil.encode_uri_component(chat.id)
-    match client.get(tab, active_session, path) {
-      Ok(reply) => {
-        active_session = reply.session
-        let body = reply.response.body
-        if "\n" in body or "\r" in body {
-          fail "Expected a single conversation body."
-        }
-        let decoded = json.decode(body)?
-        if decoded.require(Map[Any]) is Err(_) {
-          fail f"Conversation {chat.id} did not return a record object."
-        }
-        let line = history.encode_record(chat, body)?
-        store.append(records_path, line)
+    match fetch_and_save(tab, active_session, dir, chat, manifest) {
+      Ok(found) => {
+        active_session = found.session
+        manifest = history.upsert(manifest, found.entry)
         sent += 1
-        if pick.refresh { refreshed += 1 } else { written += 1 }
+        if found.written { written += 1 } else { refreshed += 1 }
       }
       Err(e) => {
         if stopped_now(signals)? {
@@ -378,7 +388,7 @@ export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Re
   } else if stopped {
     reporter = progress.update(reporter, "media", 0, 0, "stopped")
   } else {
-    let jobs = media.jobs(records_path)?
+    let jobs = media.jobs([entry_to_map(entry) for entry in manifest.entries])?
     let outcome = download_media(tab, active_session, dir, jobs, options.maxMediaBytes, signals, reporter)?
     media_value = outcome.media
     active_session = outcome.session
@@ -387,7 +397,7 @@ export proc execute(tab: browser.Tab, options: Options, signals: SqliteDb) -> Re
   if stopped_now(signals)? { stopped = true }
   let counts = Counts(written:, refreshed:, skipped: selection.skipped)
   let details = history.Details(createdAt: now_iso()?, since: options.since, until: options.until, timeField: field, media: media_value)
-  let saved = history.summarize(dir, prepared.checkpoint, active_listing, archived_listing, stopped)?
+  let saved = history.summarize(prepared.checkpoint, active_listing, archived_listing, stopped, manifest)?
   let report = json.decode(report_text(counts, media_value, details, saved, stopped, dir.display())?)?.require(ReportText)?
   reporter = progress.update(reporter, "manifest", 1, 1, null)
   history.publish_manifest(dir, saved, details)?

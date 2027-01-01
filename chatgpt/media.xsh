@@ -1,13 +1,30 @@
-##! Plan media from saved conversation versions and publish complete files.
+##! Plan media from conversation bodies and publish complete files.
 
 use canonical
-use record
 use fsutil
+use jsonutil
 
 ## An attachment identified by the first record that referred to it.
 export type Job = {id: Str, filename: Str, path: Str}
-type Pointer = {id: Str, name: Str?}
+## One referenced file, before its download filename is assigned.
+export type Pointer = {id: Str, name: Str?, filename: Str?}
+## A saved media reference carried by a manifest chat entry.
+export type MediaRef = {id: Str, filename: Str}
 type Ordered = {key: Str, job: Job}
+
+## Walk a conversation body and collect its referenced files.
+export proc collect(body: Any) -> Result[List[Pointer], Error] {
+  var pointers: Map[Pointer] = {}
+  for pointer in visit(body, null) {
+    if pointer.id not in pointers or pointers[pointer.id].name == null { pointers[pointer.id] = pointer }
+  }
+  var out: List[Pointer] = []
+  for id in pointers.keys() {
+    let pointer = pointers[id]
+    out += [Pointer(id:, name: pointer.name, filename: filename(id, pointer.name)?)]
+  }
+  out |> sort-by .id
+}
 
 pure step(hash: Int, unit: Int) -> Int {
   (hash.word_xor(unit) * 16777619).word_and(4294967295)
@@ -39,11 +56,18 @@ pure visit(value: Any, key: Str?) -> List[Pointer] {
   if let Ok(text) = value.require(Str) {
     if key == "library_file_id" or text.starts_with("file-service://") {
       let id = identifier(text)
-      if id != "" { found += [Pointer(id:, name: null)] }
+      if id != "" { found += [Pointer(id:, name: null, filename: null)] }
     }
   } else if let Ok(items) = value.require(List[Any]) {
     for item in items { found += visit(item, null) }
   } else if let Ok(fields) = value.require(Map[Any]) {
+    if "library_file_id" in fields {
+      let file_id = json.get(fields, ["id"], null).require(Str) ?? ""
+      let lib_id = identifier(json.get(fields, ["library_file_id"], null).require(Str) ?? "")
+      let name = json.get(fields, ["name"], null).require(Str) ?? ""
+      let id = if file_id != "" { file_id } else { lib_id }
+      if id != "" { found += [Pointer(id:, name: if name == "" { null } else { name }, filename: null)] }
+    }
     if key == "asset_pointer" {
       var name: Str? = null
       for field in ["file_name", "filename"] {
@@ -52,54 +76,42 @@ pure visit(value: Any, key: Str?) -> List[Pointer] {
       }
       for field in ["file_id", "id", "asset_pointer", "fileId"] {
         let id = identifier(json.get(fields, [field], null).require(Str) ?? "")
-        if id != "" { found += [Pointer(id:, name:)]; break }
+        if id != "" { found += [Pointer(id:, name:, filename: null)]; break }
       }
     }
-    for field in fields.keys() { found += visit(fields[field], field) }
+    for field in fields.keys() {
+      continue when field == "library_file_id" and "id" in fields
+      found += visit(fields[field], field)
+    }
   }
   found
 }
 
-## Media jobs from only the latest version of one conversation.
-export proc jobs_for(path: Path, id: Str) -> Result[List[Job], Error] {
-  if !path.exists()? { return [] }
-  var latest: record.Saved? = null
-  for raw in path.bytes_lines()? {
-    let saved = record.decode(raw.decode_lossy())
-    if saved != null and saved.id == id { latest = saved }
-  }
-  guard let saved = latest else { return [] }
+## Jobs for one conversation, keeping the first filename across versions.
+export proc jobs_for_entry(entry: Map[Any], seen: Map[Bool]) -> Result[List[Job], Error] {
   var pointers: Map[Pointer] = {}
-  for pointer in visit(saved.record, null) {
-    if pointer.id not in pointers or pointers[pointer.id].name == null { pointers[pointer.id] = pointer }
+  for pointer in json.get(entry, ["media"], null).require(List[Any]) ?? [] {
+    let id = json.get(pointer, ["id"], null).require(Str) ?? ""
+    let filename = json.get(pointer, ["filename"], null).require(Str) ?? ""
+    if id == "" or filename == "" or id in seen { continue }
+    if id not in pointers { pointers[id] = Pointer(id:, name: null, filename:) }
   }
   var ordered: List[Ordered] = []
-  for pointer_id in pointers.keys() {
-    let job = Job(id: pointer_id, filename: filename(pointer_id, pointers[pointer_id].name)?, path: "/backend-api/files/" + fsutil.encode_uri_component(pointer_id) + "/download")
-    ordered += [Ordered(key: canonical.utf16_order(pointer_id), job:)]
+  for id in pointers.keys() {
+    let job = Job(id:, filename: pointers[id].filename ?? "", path: "/backend-api/files/" + fsutil.encode_uri_component(id) + "/download")
+    ordered += [Ordered(key: canonical.utf16_order(id), job:)]
   }
   [item.job for item in ordered |> sort-by .key]
 }
 
-## Keep the first filename across versions and prefer named pointers within one record.
-export proc jobs(path: Path) -> Result[List[Job], Error] {
-  var all: Map[Bool] = {}
+## Jobs for every saved chat, keeping the first filename for each file.
+export proc jobs(entries: List[Map[Any]]) -> Result[List[Job], Error] {
+  var seen: Map[Bool] = {}
   var ordered: List[Ordered] = []
-  return [] if !path.exists()?
-  for raw in path.bytes_lines()? {
-    let saved = record.decode(raw.decode_lossy())
-    continue when saved == null
-    var pointers: Map[Pointer] = {}
-    for pointer in visit(saved.record, null) {
-      let id = pointer.id
-      continue when id in all
-      if id not in pointers or pointers[id].name == null { pointers[id] = pointer }
-    }
-    for id in pointers.keys() {
-      all[id] = true
-      let job = Job(id:, filename: filename(id, pointers[id].name)?, path: "/backend-api/files/" + fsutil.encode_uri_component(id) + "/download")
-      let key = canonical.utf16_order(id)
-      ordered += [Ordered(key:, job:)]
+  for entry in entries {
+    for job in jobs_for_entry(entry, seen)? {
+      seen[job.id] = true
+      ordered += [Ordered(key: canonical.utf16_order(job.id), job:)]
     }
   }
   [item.job for item in ordered |> sort-by .key]
@@ -131,7 +143,7 @@ export proc publish(dir: Path, name: Str, data: Bytes, limit: Int, length: Int? 
   if data.len() == 0 { fail "empty media response" }
   let raw = data[..2048].decode_lossy()
   let text = if raw.starts_with("\u{feff}") { raw[1..] } else { raw }
-  let preview = record.decode_json(text) ?? null
+  let preview = jsonutil.decode_json(text) ?? null
   if json.get(preview, ["status"], null) == "error" {
     for field in ["error_code", "error_type"] {
       if json.get(preview, [field], null).require(Str) is Ok(_) { return Err(Attachment.Response(text[..200])) }
