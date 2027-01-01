@@ -60,6 +60,13 @@ test exit_status_separates_missing_captions_from_refusals { |ctx|
     for answer in answers { test.mock(ctx, "net.request", {url: PLAYER}, Ok(response(PLAYER, answer))) }
     assert command.start([LINK])? == code
   }
+  for _ in range(3) { test.mock(ctx, "net.request", {url: PLAYER}, Ok(response(PLAYER, refuses))) }
+  if let .Run(options) = cli_args.parse([LINK])? {
+    match client.fetch(options) {
+      Err(error) => { assert "YouTube answered: Sign in to confirm" in error.message }
+      Ok(_) => { fail "expected a refusal" }
+    }
+  }
 }
 
 test prefers_a_second_player_track_and_falls_back_when_unavailable { |ctx|
