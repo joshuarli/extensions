@@ -107,3 +107,37 @@ test release_index_completeness_rejects_empty_and_truncated_nonfinal_pages {
   let final = model.ReleaseIndexPage(entries: [model.ReleaseIndexEntry(href: "https://letterboxd.com/film/example/", position: 1)], hasNext: false)
   assert operations.assert_complete_release_index_page(final, 2)? == ()
 }
+
+test watched_urls_validate_member_usernames {
+  assert operations.watched_url("some-user")? == "https://letterboxd.com/some-user/films/"
+  assert operations.watched_url("SomeUser")? == "https://letterboxd.com/someuser/films/"
+  assert operations.watched_page_url("some-user", 2)? == "https://letterboxd.com/some-user/films/page/2/"
+  assert operations.is_member_username("some-user")
+  assert !operations.is_member_username("")
+  assert !operations.is_member_username("../films")
+  assert !operations.is_member_username("a b")
+  assert !operations.is_member_username("-leading")
+  let message = match operations.watched_url("a/b") {
+    Ok(_) => { fail "expected invalid username" }
+    Err(error) => error.message
+  }
+  assert "Invalid Letterboxd member username: a/b" in message, message
+  let page_message = match operations.watched_page_url("some-user", 0) {
+    Ok(_) => { fail "expected invalid page" }
+    Err(error) => error.message
+  }
+  assert "Invalid release index page: 0" in page_message, page_message
+}
+
+test watched_csv_formats_half_star_ratings_and_quotes {
+  let entries = [
+    model.WatchedEntry(title: "The Good, the Bad and the Ugly", ratingHalves: 8, href: "https://letterboxd.com/film/the-good-the-bad-and-the-ugly/"),
+    model.WatchedEntry(title: "By the Stream", ratingHalves: 7, href: "https://letterboxd.com/film/by-the-stream/"),
+    model.WatchedEntry(title: "Living the Land", ratingHalves: 6, href: "https://letterboxd.com/film/living-the-land/"),
+    model.WatchedEntry(title: "Half \"Star\" Film", ratingHalves: 1, href: "https://letterboxd.com/film/half-star/"),
+    model.WatchedEntry(title: "Unrated", ratingHalves: null, href: "https://letterboxd.com/film/unrated/"),
+  ]
+  let expected = "title,rating\n\"The Good, the Bad and the Ugly\",4\nBy the Stream,3.5\nLiving the Land,3\n\"Half \"\"Star\"\" Film\",0.5\nUnrated,\n"
+  assert operations.watched_csv(entries) == expected, operations.watched_csv(entries)
+  assert operations.watched_csv([]) == "title,rating\n"
+}

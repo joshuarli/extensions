@@ -565,6 +565,46 @@ async function letterboxdPage(request) {
     };
   }
 
+  function stripYearSuffix(name) {
+    return name.replace(/ \(\d{4}\)$/u, "");
+  }
+
+  function parseWatchedPage(html) {
+    const document = documentFromHtml(html);
+    const entries = Array.from(document.querySelectorAll("li.griditem")).flatMap((item) => {
+      const link = item.querySelector("[data-item-link]");
+      const href = link === null ? null : absoluteLetterboxdUrl(link.getAttribute("data-item-link"));
+      const name = link === null ? null : link.getAttribute("data-item-name");
+      if (href === null || name === null || name === "") return [];
+      const ratingElement = item.querySelector(".poster-viewingdata .rating");
+      const ratingHalves = ratingElement === null ? null : parseStarRating(elementText(ratingElement)) * 2;
+      return [{ title: stripYearSuffix(name), ratingHalves, href }];
+    });
+    return {
+      entries,
+      hasNext: document.querySelector(".pagination a.next") !== null,
+    };
+  }
+
+  async function readWatched(url) {
+    try {
+      const responses = await fetchBatch([url]);
+      const page = parseWatchedPage(responses[0].text);
+      await sleep(cfg.pause_ms);
+      return { url, kind: "ok", page, error: null, challengeUrl: null };
+    } catch (error) {
+      const kind = failureKind(error);
+      await sleep(cfg.pause_ms);
+      return {
+        url,
+        kind,
+        page: null,
+        error: kind === "challenge" ? null : errorMessage(error),
+        challengeUrl: kind === "challenge" ? error.challengeUrl : null,
+      };
+    }
+  }
+
   function errorMessage(error) {
     if (error && error.name === "TimeoutError") return "Letterboxd fetch timed out.";
     if (error && typeof error.message === "string") return error.message;
@@ -663,6 +703,9 @@ async function letterboxdPage(request) {
   }
   if (op === "index") {
     return await Promise.all((request.targets || []).map((url) => readIndex(url)));
+  }
+  if (op === "watched") {
+    return await Promise.all((request.targets || []).map((url) => readWatched(url)));
   }
   if (op === "challenge") {
     return await challengeState(request.url);

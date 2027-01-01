@@ -160,6 +160,44 @@ export proc absolute_letterboxd_url(href: Str?) -> Result[Str?, Error] {
   }
 }
 
+## Whether a member username is a plain Letterboxd path segment.
+export pure is_member_username(username: Str) -> Bool {
+  username.count_chars() <= 100 and SLUG.matches(username)
+}
+
+## The watched-films URL for a member username.
+export proc watched_url(username: Str) -> Result[Str, Error] {
+  fail f"Invalid Letterboxd member username: {username}" if !is_member_username(username)
+  Ok(f"{ORIGIN}/{username.lower()}/films/")
+}
+
+## The paginated watched-films URL for a member username.
+export proc watched_page_url(username: Str, page: Int) -> Result[Str, Error] {
+  fail f"Invalid release index page: {page}" if page < 1
+  Ok(f"{watched_url(username)?}page/{page}/")
+}
+
+pure csv_field(value: Str) -> Str {
+  if value != "" and ("," in value or "\"" in value or "\n" in value or "\r" in value) {
+    "\"" + value.replace("\"", with: "\"\"") + "\""
+  } else {
+    value
+  }
+}
+
+## A watched CSV document, one row per entry in page order.
+export pure watched_csv(entries: List[model.WatchedEntry]) -> Str {
+  var out = "title,rating\n"
+  for entry in entries {
+    let rating = if let halves = entry.ratingHalves {
+      let whole = halves / 2
+      if halves % 2 == 0 { f"{whole}" } else { f"{whole}.5" }
+    } else { "" }
+    out += f"{csv_field(entry.title)},{csv_field(rating)}\n"
+  }
+  out
+}
+
 ## The film slug in a Letterboxd film URL.
 export proc film_key(url: Str) -> Result[Str, Error] {
   let parts = parse_url(url)?

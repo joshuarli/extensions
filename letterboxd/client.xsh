@@ -272,6 +272,27 @@ export proc read_films(client: Client, urls: List[Str], captured_at: Str) -> Res
   Ok(out)
 }
 
+## Read watched pages in one page.js evaluate call with batch retries.
+export proc read_watched_pages(client: Client, urls: List[Str]) -> Result[List[model.WatchedPageResult], Error] {
+  let request = page_request(client, "watched", urls, null)
+  let timeout = operation_timeout(client, urls.len(), request.pause_ms)
+  let found = page.call(client.tab, request, timeout)?
+  let parsed = found.require(List[model.WatchedPageResult])?
+  var out: List[model.WatchedPageResult] = []
+  for result in parsed {
+    if result.kind == "ok" {
+      if let page = result.page {
+        out += [model.WatchedPageResult(url: result.url, kind: "ok", page: page, error: null, challengeUrl: null)]
+      } else {
+        out += [model.WatchedPageResult(url: result.url, kind: "error", page: null, error: f"Letterboxd returned no watched record for {result.url}", challengeUrl: null)]
+      }
+    } else {
+      out += [model.WatchedPageResult(url: result.url, kind: result.kind, page: null, error: result.error, challengeUrl: result.challengeUrl)]
+    }
+  }
+  Ok(out)
+}
+
 ## Read up to concurrency release index pages in one page.js evaluate call with batch retries.
 export proc read_index_pages(client: Client, urls: List[Str]) -> Result[List[model.IndexPageResult], Error] {
   let items = resolve_batch(client, "index", urls, null)?

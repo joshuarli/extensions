@@ -50,6 +50,12 @@ export type FilmMetadata = {
 export type ReleaseIndexEntry = {href: Str, position: Int}
 ## One release index fragment.
 export type ReleaseIndexPage = {entries: List[ReleaseIndexEntry], hasNext: Bool}
+## One watched film in page order, with the member's rating in half-stars or null.
+export type WatchedEntry = {title: Str, ratingHalves: Int?, href: Str}
+## One page of a member's watched films.
+export type WatchedPage = {entries: List[WatchedEntry], hasNext: Bool}
+## One watched-page result returned by page.js.
+export type WatchedPageResult = {url: Str, kind: Str, page: WatchedPage?, error: Str?, challengeUrl: Str?}
 ## One film page result returned by page.js.
 export type FilmPageResult = {url: Str, kind: Str, film: FilmMetadata?, error: Str?, challengeUrl: Str?}
 ## One release index page result returned by page.js.

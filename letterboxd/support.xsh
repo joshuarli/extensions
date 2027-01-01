@@ -184,6 +184,12 @@ export proc route_index_page(dir: Path, fixtures: Path, year: Int, page: Int, fi
   Ok(())
 }
 
+## Route one watched page by exact URL.
+export proc route_watched_page(dir: Path, url: Str, entries: List[Any], has_next: Bool) -> Result[Unit, Error] {
+  write_result(dir, "watched", sha(url), {kind: "ok", page: {entries: entries, hasNext: has_next}})?
+  Ok(())
+}
+
 ## Route one release index page with the given film slugs as its entries.
 export proc route_custom_index(dir: Path, year: Int, page: Int, slugs: List[Str]) -> Result[Unit, Error] {
   var entries: List[Any] = []

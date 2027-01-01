@@ -63,6 +63,24 @@ proc film_result(url: Str, spec: Any) -> Map[Any] {
   out
 }
 
+proc watched_result(url: Str, spec: Any) -> Map[Any] {
+  let record: Map[Any] = match spec.require(Map[Any]) {
+    Ok(found) => found
+    Err(_) => {}
+  }
+  let kind = json.get(record, ["kind"], "ok").require(Str) ?? "ok"
+  let page = json.get(record, ["page"], null)
+  let message = json.get(record, ["error"], null).require(Str?) ?? null
+  let challenge = json.get(record, ["challengeUrl"], null).require(Str?) ?? null
+  var out: Map[Any] = {}
+  out = out.set("url", url)
+  out = out.set("kind", kind)
+  out = out.set("page", page)
+  out = out.set("error", if kind == "ok" { null } else { message ?? f"Letterboxd failed to read {url}" })
+  out = out.set("challengeUrl", if kind == "challenge" { challenge ?? url } else { null })
+  out
+}
+
 proc index_result(url: Str, spec: Any) -> Map[Any] {
   let record: Map[Any] = match spec.require(Map[Any]) {
     Ok(found) => found
@@ -91,7 +109,7 @@ proc missing_index(url: Str) -> Map[Any] {
 
 proc handle_page(dir: Path, input: Map[Any]) -> Result[Any, Error] {
   let op = json.get(input, ["op"], "").require(Str) ?? ""
-  if op == "films" or op == "index" {
+  if op == "films" or op == "index" or op == "watched" {
     let urls_value = json.get(input, ["targets"], []).require(List[Any])?
     var results: List[Any] = []
     var labels: List[Str] = []
@@ -105,12 +123,18 @@ proc handle_page(dir: Path, input: Map[Any]) -> Result[Any, Error] {
         let spec = read_record(dir, "films", key, fallback)?
         if json.get(spec, ["hang"], false) == true { time.sleep(1m) }
         results += [film_result(url, spec)]
-      } else {
+      } else if op == "index" {
         log_line(dir, f"index {url}")?
         let key = sha(base_no_query(url))
         let fallback = missing_index(url)
         let spec = read_record(dir, "index", key, fallback)?
         results += [index_result(url, spec)]
+      } else {
+        log_line(dir, f"watched-page {url}")?
+        let key = sha(url)
+        let fallback = watched_result(url, {kind: "error", error: f"Letterboxd returned HTTP 404 for {url}", page: null})
+        let spec = read_record(dir, "watched", key, fallback)?
+        results += [watched_result(url, spec)]
       }
     }
     let joined = labels.join(" ")

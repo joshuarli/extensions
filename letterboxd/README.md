@@ -11,6 +11,15 @@ XSH and reaches Letterboxd through one hidden browser tab driven by
 2. Run `./dl letterboxd films --year 2025 --month 1`, or `xsh/run letterboxd/main.xsh films` directly.
    `--help` lists every option.
 
+## Watched films as CSV
+
+`./dl letterboxd watched USERNAME --out USERNAME-watched.csv` writes one
+`title,rating` row per watched film, in page order. Ratings are the member's
+star ratings (for example `3.5`); watched films without a rating get an empty
+rating. The default output is `<username>-watched.csv` in the current directory.
+`--cdp-url` or `LETTERBOXD_CDP_URL` attaches to an existing browser instead of
+the dedicated profile. No archive is written.
+
 The launcher uses the runtime pinned in `xsh/runtime.lock` through
 the vendored Buildlib bootstrap. Set `DL_XSH` to an `xsh` binary
 to override it.
