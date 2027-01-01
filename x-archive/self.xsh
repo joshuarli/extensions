@@ -243,7 +243,7 @@ proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summar
   let folder = process.script_path()?.resolve()?.parent()
   let root = folder.parent()
   let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdpUrl)?
-  let hint = if resolved.kind == "bctl" {
+  let hint = if resolved.session != null {
     let session = resolved.session ?? "xarchive"
     f"Not signed in to X in the bctl session \"{session}\". Run `bctl profile login {session}` once, then retry."
   } else {
@@ -266,7 +266,7 @@ proc run_self(options: Options, signals: SqliteDb) -> Result[List[summary.Summar
   if moved > 0 { ctx = say(ctx, "session", f"Moved {moved} existing self archive folder(s) under @{handle}/.")? }
   ctx = say(ctx, "session", "Checking legacy extension archives…")?
   var self_failures: List[Str] = []
-  if resolved.kind == "bctl" {
+  if resolved.session != null {
     ctx = say(ctx, "session", "Seeding needs the Helium extension, which the bctl appliance does not have; continuing with the local store.")?
   } else {
     match seed.seed_from_helium(ctx.root, resolved.endpoint, ctx.user_id) {

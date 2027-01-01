@@ -69,7 +69,7 @@ proc host(opts: command.Options) -> Result[Int, Error] {
   let out_dir = if override == "" { downloads()? / "x/discovery" / opts.project } else { fp"{override}" }
   let cdp_url = opts.cdpUrl ?? e"X_DISCOVERY_CDP_URL" ?? "http://127.0.0.1:9222"
   let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", opts.backend, opts.session, cdp_url)?
-  let hint = if resolved.kind == "bctl" {
+  let hint = if resolved.session != null {
     let session_name = resolved.session ?? "xarchive"
     f"Not signed in to X in the bctl session \"{session_name}\". Run `bctl profile login {session_name}` once, then retry."
   } else {

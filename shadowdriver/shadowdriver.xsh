@@ -2,8 +2,8 @@
 
 ## Driver: the process stopped or went quiet. Refused: a command failed. Silent: a command ran out of time in the page.
 export error Failure = Driver(message: Str) | Refused(message: Str) | Silent(message: Str)
-## The browser a command attaches to. Session names the bctl session, if one is used.
-export type Resolved = {kind: Str, session: Str?, endpoint: Str}
+## The browser a command attaches to. Session names the bctl session, and is null for Helium.
+export type Resolved = {session: Str?, endpoint: Str}
 ## A message sent to the driver whose answer has not been read.
 export type Pending = {handle: ProcessHandle, deadline: Int, starting: Bool}
 ## An answer from the driver.
@@ -45,13 +45,13 @@ export proc resolve(prefix: Str, default_session: Str, backend: Str?, session: S
   let name = session ?? setting(prefix, "SESSION") ?? default_session
   let used = if kind == "bctl" { name } else { null }
   let given = cdp_url ?? setting(prefix, "CDP_URL") ?? ""
-  return Resolved(kind:, session: used, endpoint: given) if given != ""
-  return Resolved(kind:, session: used, endpoint: "http://127.0.0.1:9222") if kind == "helium"
+  return Resolved(session: used, endpoint: given) if given != ""
+  return Resolved(session: used, endpoint: "http://127.0.0.1:9222") if kind == "helium"
   let up = bctl(prefix, ["up", name, "--profile", name], 180s)?
   fail f"The bctl session \"{name}\" is not available ({if up.detail == "" { "bctl failed" } else { up.detail }}). Run bctl doctor. Sign in once with: bctl profile login {name}" if !up.ok
   let minted = bctl(prefix, ["cdp-url", name], 30s)?
   fail f"bctl could not mint a CDP URL for session \"{name}\": {minted.detail}" if !minted.ok or minted.out == ""
-  Resolved(kind:, session: used, endpoint: minted.out)
+  Resolved(session: used, endpoint: minted.out)
 }
 
 ## The shadowdriver-tab executable: PREFIX_SHADOWDRIVER, else the one on PATH.

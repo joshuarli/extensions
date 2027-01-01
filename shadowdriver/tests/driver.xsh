@@ -71,10 +71,10 @@ cdp-url:*) echo ws://127.0.0.1:2/minted ;;
 esac
 """)?
     env ({DEMO_BCTL: bctl.display(), DEMO_BACKEND: "bctl", DEMO_SESSION: "named", DEMO_CDP_URL: ""}) {
-      assert shadowdriver.resolve("DEMO", "demo", null, null, null)? == shadowdriver.Resolved(kind: "bctl", session: "named", endpoint: "ws://127.0.0.1:2/minted")
+      assert shadowdriver.resolve("DEMO", "demo", null, null, null)? == shadowdriver.Resolved(session: "named", endpoint: "ws://127.0.0.1:2/minted")
       assert (dir / "bctl.log").read_text()? == "up named --profile named\ncdp-url named\n"
-      assert shadowdriver.resolve("DEMO", "demo", "helium", null, null)? == shadowdriver.Resolved(kind: "helium", session: null, endpoint: "http://127.0.0.1:9222")
-      assert shadowdriver.resolve("DEMO", "demo", null, null, "ws://given")? == shadowdriver.Resolved(kind: "bctl", session: "named", endpoint: "ws://given")
+      assert shadowdriver.resolve("DEMO", "demo", "helium", null, null)? == shadowdriver.Resolved(session: null, endpoint: "http://127.0.0.1:9222")
+      assert shadowdriver.resolve("DEMO", "demo", null, null, "ws://given")? == shadowdriver.Resolved(session: "named", endpoint: "ws://given")
       let broken = shadowdriver.resolve("DEMO", "demo", null, "broken", null)
       assert broken is Err(_)
       if let Err(e) = broken { assert "no image" in e.message and "bctl profile login broken" in e.message }

@@ -21,7 +21,7 @@ let root = folder.parent()
 let options = json.decode(args[0])?.require(Options)?
 let resolved = shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdpUrl)
 if let Err(e) = resolved { eprint f"x lists failed: {e.message}"; exit 1 }
-let hint = if resolved?.kind == "bctl" {
+let hint = if resolved?.session != null {
   let session = resolved?.session ?? "xarchive"
   f"Not signed in to X in the bctl session \"{session}\". Run `bctl profile login {session}` once, then retry."
 } else {
