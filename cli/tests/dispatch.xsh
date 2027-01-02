@@ -2,7 +2,7 @@ test native_commands_without_node { |ctx|
   let root = path.absolute(ctx.file)?.parent().parent().parent()
   let dl = root / "dl"
   let dir = test.temp_dir(ctx)?
-  for words in [["--help"], ["--version"], ["chatgpt", "--help"], ["onefile", "--help"], ["apple-notes", "--help"], ["hn", "--help"], ["youtube", "--help"], ["ig", "--help"], ["letterboxd", "--help"], ["oedo", "--help"], ["x", "download", "invalid-name!", "--offline"], ["x", "invalid-name!"], ["bad command"]] {
+  for words in [["--help"], ["--version"], ["chatgpt", "--help"], ["onefile", "--help"], ["apple-notes", "--help"], ["hn", "--help"], ["youtube", "--help"], ["ig", "--help"], ["letterboxd", "--help"], ["oedo", "--help"], ["resolve", "--help"], ["x", "download", "invalid-name!", "--offline"], ["x", "invalid-name!"], ["bad command"]] {
     let got = process.capture(process.command_argv(dl, [dl.display(), @words], cwd: dir, env: {PATH: "/usr/bin:/bin:/sbin", DL_ROOT: dir.display()}, timeout: 20s))?
     if words[0] in ["x", "bad command"] {
       assert got.status.exit_code()? == 2, got.stderr.decode_lossy()
@@ -58,7 +58,7 @@ test public_entries_with_a_failing_node_shim { |ctx|
     ["x", "discover", "collect", "-h"], ["x", "discover", "report", "--help"],
     ["onefile", "--help"], ["youtube", "--help"], ["chatgpt", "--help"],
     ["chatgpt", "download", "--help"],
-    ["ig", "--help"], ["letterboxd", "--help"], ["oedo", "--help"],
+    ["ig", "--help"], ["letterboxd", "--help"], ["oedo", "--help"], ["resolve", "--help"],
     ["hn", "--help"], ["apple-notes", "--help"],
     ["x", "download", "invalid-name!", "--offline"], ["x", "invalid-name!"], ["bad command"],
   ]

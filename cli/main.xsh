@@ -24,6 +24,7 @@ Commands:
   letterboxd  archive public Letterboxd film metadata
   oedo        research Oedo Antique Market photos and vendors
   hn          archive a Hacker News discussion
+  resolve     bypass an ad link through bypass.vip (Helium CDP, human handoff)
   apple-notes copy Apple Notes into Tansu once
   help        show this help
 
@@ -31,7 +32,7 @@ DL_ROOT sets the download root for chatgpt, ig, letterboxd, onefile, x and YouTu
 
 Run `dl <command> --help` for a command's options.
 """
-const NATIVE: Map[Str] = {onefile: "onefile", ig: "instagram", letterboxd: "letterboxd", oedo: "oedo-researcher", hn: "hn", youtube: "youtube", "apple-notes": "apple-notes"}
+const NATIVE: Map[Str] = {onefile: "onefile", ig: "instagram", letterboxd: "letterboxd", oedo: "oedo-researcher", hn: "hn", youtube: "youtube", resolve: "resolve", "apple-notes": "apple-notes"}
 
 let root = process.script_path()?.resolve()?.parent().parent()
 if args.is_empty() or args[0] in ["", "help", "--help", "-h"] {
