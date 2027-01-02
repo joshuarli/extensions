@@ -235,8 +235,9 @@ proc dial(ws_url: Str) -> Result[Session, Error] {
     + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
   let _ = socket.send(bytes.from_text(request), timeout: 5s)?
   var head = b""
+  # The browser may send its first frame right behind the headers, and that belongs to the session.
   while !(b"\r\n\r\n" in head) {
-    let chunk = socket.recv(4096, timeout: 5s)?
+    let chunk = socket.recv(1, timeout: 5s)?
     guard chunk != b"" else { fail "CDP socket closed during the WebSocket upgrade" }
     head = bytes.concat([head, chunk])
   }
