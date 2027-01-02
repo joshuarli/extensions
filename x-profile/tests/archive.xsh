@@ -441,6 +441,17 @@ test wrong_usage_exits_with_two { |ctx|
   }
 }
 
+test a_dangling_out_symlink_names_the_missing_target { |ctx|
+  let b = bench(ctx)?
+  let link = b.dir / "dl"
+  fs.symlink(b.dir / "absent-volume", link)?
+  let argv = [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), "ada", "--out", f"{link}/x", "--cdp-url", b.scenario.display(), "--offline"]
+  let got = process.capture(process.command_argv(b.xsh, argv, env: {XSH_MODULE_PATH: b.home.display(), X_ARCHIVE_SHADOWDRIVER: (b.dir / "driver").display()}))?
+  let ran = Ran(got.status.exit_code() ?? 255, got.stderr.decode_lossy())
+  assert ran.code == 2, ran.err
+  assert "passes through" in ran.err and "absent-volume" in ran.err, ran.err
+}
+
 test an_archive_from_the_first_schema_is_upgraded { |ctx|
   let b = bench(ctx)?
   (b.out / "ada").mkdir()

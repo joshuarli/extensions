@@ -104,6 +104,30 @@ proc downloads() -> Result[Path, Error] {
   (if root == "" { fp"{e"HOME"?}" / ".local/share/dl" } else { fp"{root}" }) / "x"
 }
 
+# The first dangling symlink on the way to out, or null. A dangling link
+# (an unmounted volume, say) makes every mkdir beneath it fail with
+# "File exists (os error 17)", so name it before any browser work.
+proc dangling_link(out: Path) -> Result[Path?, Error] {
+  var p = out
+  while true {
+    match p.is_symlink() {
+      Ok(true) => if !p.exists()? { return Ok(p) }
+      else => {}
+    }
+    let parent = p.parent()
+    return Ok(null) if parent == p
+    p = parent
+  }
+}
+
+proc check_out(out: Path) -> Result[Unit, Error] {
+  if let link = dangling_link(out)? {
+    let wanted = link.readlink()?
+    return Err(usage(f"The downloads root {out} passes through {link}, a symlink to {wanted}, which does not exist. Mount the volume, or pass --out to a directory that does."))
+  }
+  Ok(())
+}
+
 proc parse(argv: List[Str]) -> Result[Options, Error] {
   var flags: Set[Str] = set.empty()
   var values: Map[Str] = {}
@@ -151,10 +175,12 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
   return Err(usage("--history needs X, so it cannot be used with --export-only.")) if span != null and "export-only" in flags
   let named = values.get("backend") ?? e"X_ARCHIVE_BACKEND" ?? "helium"
   return Err(usage(f"Unknown backend \"{named}\" (expected \"helium\" or \"bctl\").")) if named not in ["helium", "bctl"]
+  let out = if "out" in values { fp"{values["out"]}" } else { downloads()? }
+  check_out(out)?
   Options(
     handles: targets,
     action: if "export-only" in flags { Export } else if "collect-only" in flags { Collect } else { Download },
-    out: if "out" in values { fp"{values["out"]}" } else { downloads()? },
+    out: out,
     render: "no-render" not in flags,
     single_file: "single-file" in flags,
     context: "no-context" not in flags,
