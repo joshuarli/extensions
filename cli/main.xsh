@@ -65,7 +65,7 @@ if name == "x" {
   if !help and command == "download" and words.len() > 1 and "self" not in words {
     launch("x-profile", words[1..])?
   }
-  if command not in ["", "lists", "download"] and route.x_handle(command) != null {
+  if (command.starts_with("@") or "://" in command) and route.x_handle(command) != null {
     launch("x-archive", ["download"] + words)?
   }
   launch("x-archive", words)?
