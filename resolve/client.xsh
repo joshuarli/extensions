@@ -1,294 +1,121 @@
-##! Submit an ad link through bypass.vip in a hidden Shadowdriver tab.
+##! Submit an ad link through bypass.vip and wait for its result popup.
 
 use browser
 use control
-use vision
 
-## The bypass.vip origin.
-export const ORIGIN = "https://bypass.vip"
+const ORIGIN = "https://bypass.vip"
 
-## Retry, pacing and wait rules for a run.
+## Time limits for a run.
 export type Timing = {
-  challenge_wait_ms: Int,
-  challenge_poll_ms: Int,
-  submit_timeout_ms: Int,
-  navigation_timeout_ms: Int,
+  result_wait_ms: Int,
+  poll_ms: Int,
+  command_timeout_ms: Int,
 }
 
-## Default timing rules.
+## Default time limits.
 export const DEFAULT_TIMING = Timing(
-  challenge_wait_ms: 300000,
-  challenge_poll_ms: 1000,
-  submit_timeout_ms: 60000,
-  navigation_timeout_ms: 30000,
+  result_wait_ms: 300000,
+  poll_ms: 1000,
+  command_timeout_ms: 30000,
 )
 
 ## One connected bypass.vip browser session.
-export type Client = {tab: browser.Tab, run_: control.Run, timing: Timing, backend: vision.Backend?}
+export type Client = {tab: browser.Tab, run_: control.Run, timing: Timing}
 
-## What a submission attempt returned.
-export type Outcome = {kind: Str, result: Str?, message: Str?}
+# What the page shows: a result, an error, an open hCaptcha check, or none of them yet.
+enum State { Resolved, Failed, Check, Waiting }
+type Shown = {state: State, text: Str}
 
-# Poll the result popup for a visible link, an error message or nothing yet.
+# The page shows every outcome in its popup: a link for a result, text for an error.
 const READ_SCRIPT = r"""
 () => {
   const popup = document.getElementById('popup');
   const body = document.getElementById('popup-body');
-  if (!popup || !body || popup.style.display !== 'block') return null;
-  const link = body.querySelector('a');
-  if (link && link.href) return {kind: 'resolved', result: link.href, message: null};
-  const text = (body.textContent || '').trim();
-  if (text !== '') return {kind: 'error', result: null, message: text};
-  return null;
+  if (popup && body && popup.style.display === 'block') {
+    const link = body.querySelector('a');
+    if (link && link.href) return {kind: 'resolved', text: link.href};
+    return {kind: 'error', text: (body.textContent || '').trim()};
+  }
+  const open = Array.from(document.querySelectorAll('iframe')).some(frame => {
+    if (!/^https:\/\/([^/]+\.)?hcaptcha\.com\//.test(frame.src)) return false;
+    const box = frame.getBoundingClientRect();
+    return box.width > 100 && box.height > 100 && box.right > 0 && box.bottom > 0
+      && frame.checkVisibility({visibilityProperty: true, opacityProperty: true});
+  });
+  return {kind: open ? 'check' : 'waiting', text: ''};
 }
 """
 
-# Fill the input and submit through the site's own form, waiting for the popup.
-# The invisible hCaptcha executes inside the page; when a human must complete
-# it, the attempt returns pending and the caller shows the page.
+# Returns null once the link is submitted, or why it could not be.
 const SUBMIT_SCRIPT = r"""
 async () => {
   const input = document.getElementById('bypassInput');
   const button = document.getElementById('submitButton');
-  if (!input || !button) return {kind: 'error', result: null, message: 'Bypass.vip form not found. The page layout may have changed.'};
-  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  const started = Date.now();
-  while (typeof window.hcaptcha !== 'object' || button.disabled) {
-    if (Date.now() - started > 15000) break;
-    setValue.call(input, __LINK__);
+  if (!input || !button) return 'Bypass.vip form not found. The page layout may have changed.';
+  const deadline = Date.now() + 15000;
+  while (true) {
+    input.value = __LINK__;
     input.dispatchEvent(new Event('input', {bubbles: true}));
-    await new Promise(r => setTimeout(r, 200));
+    if (!button.disabled) break;
+    if (Date.now() > deadline) return 'Bypass.vip did not accept the link, or its hCaptcha script did not load.';
+    await new Promise(resolve => setTimeout(resolve, 200));
   }
-  if (button.disabled) return {kind: 'pending', result: null, message: null};
   button.click();
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    const popup = document.getElementById('popup');
-    if (popup && popup.style.display === 'block') {
-      const body = document.getElementById('popup-body');
-      const link = body ? body.querySelector('a') : null;
-      if (link && link.href) return {kind: 'resolved', result: link.href, message: null};
-      const text = body ? (body.textContent || '').trim() : '';
-      if (text !== '') return {kind: 'error', result: null, message: text};
-    }
-    // The challenge frame is open: hand off to the solver at once instead
-    // of waiting out the popup deadline.
-    if (Array.from(document.querySelectorAll('iframe')).some(f => { const r = f.getBoundingClientRect(); return r.width > 100 && r.height > 100; })) {
-      return {kind: 'pending', result: null, message: null};
-    }
-    await new Promise(r => setTimeout(r, 250));
-  }
-  return {kind: 'pending', result: null, message: null};
+  return null;
 }
 """
 
-## Open the visible tab and reach the bypass.vip origin.
-export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TIMING, backend: vision.Backend? = null) -> Result[Client, Error> {
-  control.check(run_)?
-  let tab = browser.open(run_, browser.driver()?, cdp_url, ORIGIN)?
-  let reached = try {
-    let _ = browser.navigate(tab, ORIGIN + "/", timing.navigation_timeout_ms)?
-    Ok(())
+## Open the visible tab and reach bypass.vip.
+export proc connect(run_: control.Run, cdp_url: Str, timing: Timing = DEFAULT_TIMING) -> Result[Client, Error] {
+  let tab = browser.open(run_, cdp_url, ORIGIN)?
+  if let Err(error) = browser.navigate(tab, ORIGIN + "/", timing.command_timeout_ms) {
+    let _ = browser.close(tab)
+    return Err(error)
   }
-  match reached {
-    Ok(_) => Ok(Client(tab:, run_:, timing:, backend:)),
-    Err(error) => {
-      let _ = browser.close(tab)
-      Err(error)
-    }
-  }
+  Ok(Client(tab:, run_:, timing:))
 }
 
-## Close the hidden tab.
-export proc close(client: Client) -> Result[Unit, Error] {
-  browser.close(client.tab)
-}
+## Close the tab.
+export proc close(client: Client) -> Result[Unit, Error] { browser.close(client.tab) }
 
-proc outcome_of(value: Any) -> Result[Outcome, Error] {
-  let record = value.require(Map[Any])?
-  let kind = json.get(record, ["kind"], "").require(Str) ?? ""
-  if kind not in ["resolved", "error", "pending"] { fail f"Bypass.vip returned an unknown submission state: {kind}" }
-  Outcome(
-    kind:,
-    result: json.get(record, ["result"], null).require(Str?)?,
-    message: json.get(record, ["message"], null).require(Str?)?,
-  )
-}
-
-## Submit once in the hidden tab and read whatever the page reports.
-export proc submit(client: Client, link: Str) -> Result[Outcome, Error] {
+proc submit(client: Client, link: Str) -> Result[Unit, Error] {
   let script = SUBMIT_SCRIPT.replace("__LINK__", with: json.encode(link)?)
-  let value = browser.evaluate(client.tab, script, client.timing.submit_timeout_ms + 15000)?
-  outcome_of(value)
+  let refusal = browser.evaluate(client.tab, script, client.timing.command_timeout_ms)?.require(Str?)?
+  if refusal != null { fail refusal }
+  Ok(())
 }
 
-## Read the popup without resubmitting, for the poll after a handoff.
-export proc poll(client: Client) -> Result[Outcome?, Error] {
-  let value = browser.evaluate(client.tab, READ_SCRIPT, client.timing.navigation_timeout_ms)?
-  if value == null { return null }
-  let outcome = outcome_of(value)?
-  if outcome.kind == "pending" { return null }
-  Ok(outcome)
+proc read(client: Client) -> Result[Shown, Error] {
+  let found = browser.evaluate(client.tab, READ_SCRIPT, client.timing.command_timeout_ms)?
+  let kind = json.get(found, ["kind"], "").require(Str)?
+  let text = json.get(found, ["text"], "").require(Str)?
+  let state: State = if kind == "resolved" { Resolved } else if kind == "error" { Failed } else if kind == "check" { Check } else if kind == "waiting" { Waiting } else { fail f"The page reader returned an unknown state: {kind}" }
+  Ok(Shown(state:, text:))
 }
 
-# Wait until the challenge frame is rendered on screen (not parked off it).
-proc await_challenge_frame(client: Client) -> Result[Unit, Error> {
-  let deadline = time.now() + client.timing.navigation_timeout_ms
-  while time.now() < deadline {
-    let ready = browser.evaluate(client.tab, "() => Array.from(document.querySelectorAll('iframe')).some(f => { const r = f.getBoundingClientRect(); return r.width > 100 && r.height > 100 && r.x >= 0 && r.y >= 0; })", 10000)?
-    if ready.require(Bool) ?? false { return Ok(()) }
-    control.pause(client.run_, client.timing.challenge_poll_ms)?
-  }
-  fail "The challenge frame did not appear."
-}
-
-## Solve the open challenge with the vision backend: screenshot, ask the
-## model for the target, click it, and wait for the popup. Returns the
-## outcome once the page reports one, or pending when the challenge is
-## still open. The tab is visible from the start, so the click lands on
-## the same page the model saw.
-export proc solve_once(client: Client, link: Str, deadline: Int) -> Result[Outcome, Error> {
-  let timing = client.timing
-  let frame_value = browser.evaluate(client.tab, "() => { const f = Array.from(document.querySelectorAll('iframe')).find(i => { const r = i.getBoundingClientRect(); return r.width > 100 && r.height > 100 && r.x >= 0 && r.y >= 0; }); if (!f) return null; const r = f.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }", 10000)?
-  if frame_value == null {
-    # The widget reset after a failed attempt: submit afresh.
-    return submit(client, link)
-  }
-  await_challenge_frame(client)?
-  let frame = frame_value.require(Map[Any])?
-  let box = {x: json.get(frame, ["x"], 0).require(Int) ?? 0, y: json.get(frame, ["y"], 0).require(Int) ?? 0, w: json.get(frame, ["w"], 0).require(Int) ?? 0, h: json.get(frame, ["h"], 0).require(Int) ?? 0}
-  let geometry = browser.evaluate(client.tab, "() => ({dpr: window.devicePixelRatio || 1})", 10000)?.require(Map[Any])?
-  let scale = json.get(geometry, ["dpr"], 1.0).require(Float) ?? 1.0
-  guard let backend = client.backend else { fail "No vision backend configured." }
-  let png = browser.screenshot_clip(client.tab, box, timing.navigation_timeout_ms)?
-  match vision.is_memory_challenge(backend, png) {
-    Ok(true) => return solve_memory(client, link)
-    else => ()
-  }
-  let debug = e"RESOLVE_DEBUG" ?? ""
-  if debug != "" { fp"{debug}".write(png)? }
-  var tried: List[vision.Point] = []
-  var current = png
-  for _ in range(3) {
-    if time.now() > deadline { break }
-    let located = vision.locate(backend, current, box.w, box.h, 2.0, box.x, box.y, tried)
-    let candidates = match located {
-      Ok(value) => value
-      Err(_) => {
-        # A slow vision call must not kill the run: re-screenshot and retry.
-        current = browser.screenshot_clip(client.tab, box, timing.navigation_timeout_ms)?
-        continue
-      }
-    }
-    if debug != "" { eprint f"locate -> {json.encode(candidates)?} box {json.encode(box)?} scale {scale}" }
-    var clicked = false
-    for point in candidates.points {
-      tried += [point]
-      browser.click(client.tab, point.x, point.y, timing.navigation_timeout_ms)?
-      control.pause(client.run_, 1500)?
-      if let found = poll(client)? { return found }
-      clicked = true
-    }
-    if !clicked { break }
-    # Re-screenshot: a wrong click may have refreshed the round.
-    current = browser.screenshot_clip(client.tab, box, timing.navigation_timeout_ms)?
-    match vision.is_memory_challenge(backend, current) {
-      Ok(true) => return solve_memory(client, link)
-      else => ()
-    }
-  }
-  Outcome(kind: "pending", result: null, message: null)
-}
-
-## Solve a memory challenge: enumerate the islands once, watch the
-## animal hop, and click the island never visited. The animal visits
-## islands in turn; once every island but one has been seen, the
-## remaining one is the answer.
-export proc solve_memory(client: Client, link: Str) -> Result[Outcome, Error> {
-  let timing = client.timing
-  guard let backend = client.backend else { fail "No vision backend configured." }
-  let frame_value = browser.evaluate(client.tab, "() => { const f = Array.from(document.querySelectorAll('iframe')).find(i => { const r = i.getBoundingClientRect(); return r.width > 100 && r.height > 100 && r.x >= 0 && r.y >= 0; }); if (!f) return null; const r = f.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; }", 10000)?
-  if frame_value == null { return submit(client, link) }
-  let frame = frame_value.require(Map[Any])?
-  let box = {x: json.get(frame, ["x"], 0).require(Int) ?? 0, y: json.get(frame, ["y"], 0).require(Int) ?? 0, w: json.get(frame, ["w"], 0).require(Int) ?? 0, h: json.get(frame, ["h"], 0).require(Int) ?? 0}
-  let first_png = browser.screenshot_clip(client.tab, box, timing.navigation_timeout_ms)?
-  let islands = vision.islands(backend, first_png)?
-  if islands.len() < 2 { fail "The vision model found fewer than two islands." }
-  var visited: List[Int] = []
-  let deadline = time.now() + timing.challenge_wait_ms
-  while time.now() < deadline {
-    let png = browser.screenshot_clip(client.tab, box, timing.navigation_timeout_ms)?
-    if let found = poll(client)? { return found }
-    if let animal = vision.animal_at(backend, png)? {
-      let point = vision.Point(x: animal.x / 2 + box.x, y: animal.y / 2 + box.y)
-      var nearest: Int? = null
-      var best = 1000000000
-      for index in range(islands.len()) {
-        let island = vision.Point(x: islands[index].x / 2 + box.x, y: islands[index].y / 2 + box.y)
-        let dx = point.x - island.x
-        let dy = point.y - island.y
-        let distance = if dx < 0 { -dx } else { dx } + (if dy < 0 { -dy } else { dy })
-        if distance < best { best = distance; nearest = index }
-      }
-      if let island = nearest {
-        if island not in visited { visited += [island] }
-      }
-    }
-    if visited.len() == islands.len() - 1 {
-      var remaining: Int? = null
-      for index in range(islands.len()) {
-        if index not in visited { remaining = index }
-      }
-      if let target = remaining {
-        let point = vision.Point(x: islands[target].x / 2 + box.x, y: islands[target].y / 2 + box.y)
-        browser.click(client.tab, point.x, point.y, timing.navigation_timeout_ms)?
-        control.pause(client.run_, 1500)?
-        if let found = poll(client)? { return found }
-        return Outcome(kind: "pending", result: null, message: null)
-      }
-    }
-    control.pause(client.run_, 1000)?
-  }
-  Outcome(kind: "pending", result: null, message: null)
-}
-
-## Submit, then solve the challenge with the vision model until the page
-## reports a result or the wait ends. Without a backend the run falls
-## back to the visible tab and waits for a human.
-export proc await_human(client: Client, link: Str) -> Result[Outcome, Error> {
-  let timing = client.timing
-  control.status_line(f"Bypass.vip is showing a challenge. Solving it with the vision model; waiting up to {control.seconds_text(timing.challenge_wait_ms)}s.")?
-  browser.reveal(client.tab, timing.navigation_timeout_ms)?
-  let deadline = time.now() + timing.challenge_wait_ms
-  var attempt = submit(client, link)?
-  if attempt.kind != "pending" { return attempt }
-  if client.backend == null {
-    control.status_line("No vision backend configured. Complete the check in the browser window.")?
-    while time.now() < deadline {
-      control.pause(client.run_, timing.challenge_poll_ms)?
-      if let found = poll(client)? { return found }
-      attempt = submit(client, link)?
-      if attempt.kind != "pending" { return attempt }
-    }
-    return Outcome(kind: "pending", result: null, message: null)
-  }
-  while time.now() < deadline {
-    control.pause(client.run_, timing.challenge_poll_ms)?
-    if let found = poll(client)? { return found }
-    attempt = solve_once(client, link, deadline)?
-    if attempt.kind != "pending" { return attempt }
-  }
-  Outcome(kind: "pending", result: null, message: null)
-}
-
-## Submit until a result or error appears, handing off to a human once when
-## the page waits on a challenge. A second pending result fails the run.
+## Submit the link once and return the resolved URL. When the page opens an
+## hCaptcha check, bring the tab forward and wait for a person to complete it.
 export proc resolve_link(client: Client, link: Str) -> Result[Str, Error] {
-  let first = submit(client, link)?
-  if first.kind == "resolved" { return first.result ?? "" }
-  if first.kind == "error" { fail first.message ?? "Bypass.vip could not resolve the link." }
-  let handed = await_human(client, link)?
-  if handed.kind == "resolved" { return handed.result ?? "" }
-  if handed.kind == "error" { fail handed.message ?? "Bypass.vip could not resolve the link." }
-  fail "Bypass.vip still waits on a challenge. Complete the check in the browser and run again."
+  let timing = client.timing
+  submit(client, link)?
+  let deadline = time.now() + timing.result_wait_ms
+  var asked = false
+  while true {
+    let shown = read(client)?
+    if shown.state is Resolved { return shown.text }
+    if shown.state is Failed {
+      let reason = if shown.text == "" { "Bypass.vip could not resolve the link." } else { shown.text }
+      fail if asked { f"{reason} If the hCaptcha check expired or was closed, run again." } else { reason }
+    }
+    if shown.state is Check and !asked {
+      asked = true
+      browser.reveal(client.tab, timing.command_timeout_ms)?
+      control.status_line("Bypass.vip needs an hCaptcha check. Complete it in the browser tab that just opened.")?
+    }
+    if time.now() > deadline {
+      let waited = control.seconds_text(timing.result_wait_ms)
+      fail if asked { f"The hCaptcha check was not completed within {waited}s. Run again to retry." } else { f"Bypass.vip gave no result within {waited}s." }
+    }
+    control.pause(client.run_, timing.poll_ms)?
+  }
 }

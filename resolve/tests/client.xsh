@@ -31,55 +31,92 @@ test error_submission_reports_the_page_message { |ctx|
   assert "reveal" not in lines
 }
 
-test pending_submission_reveals_the_submitting_tab_and_resumes_after_handoff { |ctx|
+test an_open_check_reveals_the_tab_and_resumes_once_completed { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"
-  support.route_state(scenario, "pending", RESULT)?
-  let fake_omp = dir / "fake-omp"
-  fake_omp.write("#!/bin/sh\necho '{\"points\": [{\"x\": 100, \"y\": 200}]}'\n")?
-  fake_omp.chmod(0o755)?
+  support.route_state(scenario, "check", RESULT)?
   let script = r"""xsh=$1
 knobs=$2
 shift 2
 scenario=$RESOLVE_TEST_SCENARIO
-"$xsh" "$knobs" "$@" > "$scenario/stdout" 2> "$scenario/stderr" &
+"$xsh" "$knobs" "$@" &
 pid=$!
 i=0
 while [ "$i" -lt 200 ]; do
-  if grep -q "^click " "$scenario/requests" 2>/dev/null; then break; fi
+  if grep -q "^reveal" "$scenario/requests" 2>/dev/null; then break; fi
   sleep 0.1
   i=$((i+1))
 done
-# The vision click landed; the challenge clears for the next poll.
-printf '%s' 'https://example.com/destination' > "$scenario/result"
 touch "$scenario/clear"
 wait "$pid"
-code=$?
-printf 'exit=%s\n' "$code" > "$scenario/code"
-cat "$scenario/stdout"
-cat "$scenario/stderr" >&2
 """
-  let ran = support.run_with_human(ctx, scenario, [LINK], script, {RESOLVE_OMP: fake_omp.display(), RESOLVE_TEST_CHALLENGE_WAIT: "10000"})?
+  let ran = support.run_with_human(ctx, scenario, [LINK], script, {RESOLVE_TEST_RESULT_WAIT: "30000"})?
   assert ran.code == 0, ran.err
   assert ran.out == RESULT + "\n", ran.out
-  assert (scenario / "code").read_text()?.trim() == "exit=0", ran.out
-  assert "Bypass.vip is showing a challenge. Solving it with the vision model;" in ran.err, ran.err
+  assert ran.err.trim() == "Bypass.vip needs an hCaptcha check. Complete it in the browser tab that just opened.", ran.err
   let lines = support.request_lines(scenario)?
-  assert "reveal" in lines
-  assert "hide" not in lines
+  assert (lines |> where . == "reveal" |> count()) == 1
+  assert (lines |> where . == "evaluate submit" |> count()) == 1
 }
 
-test pending_submission_times_out_without_a_human { |ctx|
+test a_stop_signal_during_a_check_ends_the_run_by_that_signal { |ctx|
   let dir = test.temp_dir(ctx)?
   let scenario = dir / "scenario"
-  support.route_state(scenario, "pending")?
-  let ran = support.run_scenario(ctx, scenario, [LINK], {RESOLVE_TEST_CHALLENGE_WAIT: "50", RESOLVE_NO_VISION: "1"})?
+  support.route_state(scenario, "check")?
+  let script = r"""xsh=$1
+knobs=$2
+shift 2
+scenario=$RESOLVE_TEST_SCENARIO
+"$xsh" "$knobs" "$@" &
+pid=$!
+i=0
+while [ "$i" -lt 200 ]; do
+  if grep -q "^reveal" "$scenario/requests" 2>/dev/null; then break; fi
+  sleep 0.1
+  i=$((i+1))
+done
+kill -INT "$pid"
+wait "$pid"
+"""
+  let ran = support.run_with_human(ctx, scenario, [LINK], script, {RESOLVE_TEST_RESULT_WAIT: "30000"})?
+  assert "reveal" in support.request_lines(scenario)?
+  assert ran.code == 130, ran.err
+  assert ran.out == ""
+  assert "Interrupted." in ran.err, ran.err
+}
+
+test an_unfinished_check_times_out_without_resubmitting { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  support.route_state(scenario, "check")?
+  let ran = support.run_scenario(ctx, scenario, [LINK])?
   assert ran.code == 1, ran.out
-  assert "Bypass.vip still waits on a challenge." in ran.err, ran.err
+  assert "The hCaptcha check was not completed within 0.2s." in ran.err, ran.err
   assert ran.out == ""
   let lines = support.request_lines(scenario)?
-  assert "reveal" in lines
-  assert "hide" not in lines
+  assert (lines |> where . == "reveal" |> count()) == 1
+  assert (lines |> where . == "evaluate submit" |> count()) == 1
+}
+
+test a_silent_page_times_out_without_asking_for_a_person { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  support.route_state(scenario, "waiting")?
+  let ran = support.run_scenario(ctx, scenario, [LINK])?
+  assert ran.code == 1, ran.out
+  assert "Bypass.vip gave no result within 0.2s." in ran.err, ran.err
+  assert "reveal" not in support.request_lines(scenario)?
+}
+
+test a_form_that_cannot_be_submitted_fails_at_once { |ctx|
+  let dir = test.temp_dir(ctx)?
+  let scenario = dir / "scenario"
+  support.route_state(scenario, "waiting")?
+  (scenario / "refusal").write("Bypass.vip form not found.")?
+  let ran = support.run_scenario(ctx, scenario, [LINK])?
+  assert ran.code == 1, ran.out
+  assert ran.err.trim() == "Bypass.vip form not found.", ran.err
+  assert "evaluate poll" not in support.request_lines(scenario)?
 }
 
 test input_link_is_never_echoed_on_stderr { |ctx|

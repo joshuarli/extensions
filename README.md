@@ -36,7 +36,7 @@ Onefile. Options after the link go to that command.
 | [`dl x`](extension-x-archive/README.md) | Archive X bookmarks, likes, and [profiles](x-profile/README.md) | `$DL_ROOT/x` |
 | [`dl x discover`](docs/x-discover/README.md) | Analyze X feeds and track discovery candidates | `$DL_ROOT/x/discovery/<project>` |
 | [`dl hn`](extension-hackernews-archive/README.md) | Archive Hacker News discussions | stdout |
-| [`dl resolve`](resolve/README.md) | Bypass an ad link through bypass.vip (Helium CDP, human hCaptcha handoff) | stdout |
+| [`dl resolve`](resolve/README.md) | Bypass an ad link through bypass.vip (Helium CDP; you complete any hCaptcha check) | stdout |
 | [`dl apple-notes`](apple-notes-cli/README.md) | Copy Apple Notes into Tansu once | Tansu |
 | [`dl youtube`](youtube-transcript-cli/README.md) | Fetch YouTube transcripts or subtitles | stdout |
 | [`dl youtube download`](youtube/README.md) | Save YouTube videos, audio, and playlists | `$DL_ROOT/youtube` |

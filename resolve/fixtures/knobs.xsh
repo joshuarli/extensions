@@ -10,10 +10,9 @@ proc int_var(name: Str, value: Str, fallback: Int) -> Int {
 }
 
 let timing = client.Timing(
-  challenge_wait_ms: int_var("challenge_wait", e"RESOLVE_TEST_CHALLENGE_WAIT" ?? "", 300000),
-  challenge_poll_ms: int_var("challenge_poll", e"RESOLVE_TEST_CHALLENGE_POLL" ?? "", 1000),
-  submit_timeout_ms: int_var("submit_timeout", e"RESOLVE_TEST_SUBMIT_TIMEOUT" ?? "", 60000),
-  navigation_timeout_ms: int_var("navigation_timeout", e"RESOLVE_TEST_NAVIGATION_TIMEOUT" ?? "", 30000),
+  result_wait_ms: int_var("result_wait", e"RESOLVE_TEST_RESULT_WAIT" ?? "", 300000),
+  poll_ms: int_var("poll", e"RESOLVE_TEST_POLL" ?? "", 1000),
+  command_timeout_ms: int_var("command_timeout", e"RESOLVE_TEST_COMMAND_TIMEOUT" ?? "", 30000),
 )
 let limits = command.Limits(timing:)
 exit command.start(args, int_var("pace", e"RESOLVE_TEST_PACE" ?? "", 0), limits)?

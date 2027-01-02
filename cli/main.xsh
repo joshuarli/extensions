@@ -24,7 +24,7 @@ Commands:
   letterboxd  archive public Letterboxd film metadata
   oedo        research Oedo Antique Market photos and vendors
   hn          archive a Hacker News discussion
-  resolve     bypass an ad link through bypass.vip (Helium CDP, human handoff)
+  resolve     bypass an ad link through bypass.vip (Helium CDP; you complete any check)
   apple-notes copy Apple Notes into Tansu once
   help        show this help
 

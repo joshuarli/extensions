@@ -3,7 +3,6 @@
 use backend
 use client
 use control
-use vision
 
 error Usage = Invalid
 
@@ -28,11 +27,10 @@ dl resolve — bypass an ad link through bypass.vip and print the resolved URL
 Usage:
   dl resolve <url> [options]
 
-The link is submitted through bypass.vip in a hidden browser tab attached
-to Helium over CDP (port 9222 by default). When the invisible hCaptcha
-needs a human, the page opens in a visible tab for you to complete; the
-run then resumes and prints the resolved URL on stdout. No API key, no
-Python and no extra browser framework are involved. The input URL is
+The link is submitted through bypass.vip in a visible tab of Helium,
+attached over CDP (port 9222 by default). When the page opens an hCaptcha
+check, the tab comes to the front for you to complete it; the run waits up
+to five minutes, then prints the resolved URL on stdout. The input URL is
 never stored or printed.
 
 Options:
@@ -46,7 +44,8 @@ Start Helium with CDP enabled first (the usr launcher does this). The
 browser stays user-owned: resolve never launches or terminates it, and
 only opens a tab on it.
 
-SIGINT, SIGTERM, SIGHUP and SIGQUIT stop the run. The result is printed
+Ctrl-C (SIGINT), SIGTERM, SIGHUP and SIGQUIT close the tab and end the run
+by that signal (130 in a shell for Ctrl-C); a second one forces it. The result is printed
 once, on stdout, when it is known.
 """
 
@@ -121,7 +120,7 @@ export proc parse_argv(argv: List[Str]) -> Result[Parsed, Error] {
   if positionals.is_empty() { return Err(usage("Missing link URL.")) }
   if positionals.len() > 1 { return Err(usage(f"Unexpected argument: {positionals[1]}")) }
   let link = positionals[0]
-  if !valid_link(link) { return Err(usage(f"Not an http(s) URL: {link}")) }
+  if !valid_link(link) { return Err(usage("The link is not an http(s) URL.")) }
   Parsed(
     kind: "run",
     options: Options(
@@ -138,8 +137,7 @@ type Parsed = {kind: Str, options: Options?}
 proc run_command(options: Options, run_: control.Run, limits: Limits) -> Result[Unit, Error] {
   let resolved = backend.resolve(options.backend, options.cdp_url)?
   backend.attachable(resolved.endpoint)?
-  let vision_backend = if (e"RESOLVE_NO_VISION" ?? "") == "" { vision.default_backend()? } else { null }
-  let session = client.connect(run_, resolved.endpoint, limits.timing, vision_backend)?
+  let session = client.connect(run_, resolved.endpoint, limits.timing)?
   let outcome: Result[Str, Error] = try { client.resolve_link(session, options.link)? }
   match outcome {
     Ok(url) => {
