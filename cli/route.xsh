@@ -28,6 +28,10 @@ export pure choose(input: Str, rest: List[Str]) -> Route? {
     return Route(name: "youtube", words: ["download", input] + rest)
   }
   if host in ["x.com", "twitter.com"] {
+    let parts = [part for part in url.path.split("/") if part != ""]
+    if parts.len() == 3 and parts[1].lower() == "status" and rx"^[0-9]{1,20}$".matches(parts[2]) {
+      return Route(name: "x", words: ["post", input] + rest)
+    }
     let handle = x_handle("https://x.com" + url.path)
     if handle != null { return Route(name: "x", words: ["download", handle] + rest) }
   }

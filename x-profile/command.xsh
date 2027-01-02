@@ -15,8 +15,8 @@ use store
 use threads
 
 error Usage = Invalid
-enum Action { Download, Collect, Export }
-type Options = {handles: List[Str], action: Action, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Str, session: Str?, cdp_url: Str?}
+enum Action { Download, Collect, Export, Post }
+type Options = {targets: List[Str], action: Action, out: Path, render: Bool, single_file: Bool, context: Bool, offline: Bool, limit: Int, history: history.Span?, backend: Str, session: Str?, cdp_url: Str?}
 type Summary = {folder: Str, json_file: Str, posts: Int, media: media.Tally, missing: Int, context: Int, reason: Str, pages: List[Str], failures: List[Str]}
 
 const VERSION = "x-archive-cli 0.1.0"
@@ -28,11 +28,13 @@ const UNITS: Map[Int] = {b: 1, k: 1024, kb: 1024, m: 1048576, mb: 1048576, g: 10
 const PRIVACY = "This report holds no authorization headers, cookies or CSRF tokens."
 const USAGE = """Archive X profiles: posts, replies, reposts, threads and media, as JSON and offline HTML.
 
-Usage: x-profile [OPTIONS] HANDLE...
+Usage: x-profile [OPTIONS] HANDLE... | STATUS...
 
 HANDLE is @handle, a bare handle or an x.com profile address. Several are
 archived one after another; a failure stops the run. Running the same command
 again resumes from the saved pages, or fetches only what is new.
+A STATUS address (x.com/handle/status/ID) downloads just that post and its
+media into the author's archive, which is created if needed.
 Ctrl-C stops after the current page and exports what was saved. Press it again
 to exit at once.
 
@@ -40,6 +42,7 @@ to exit at once.
   x-profile someone --single-file        Also write one HTML file with its pictures
   x-profile someone --export-only        Rebuild every file from the saved data
   x-profile someone --history 2021-11    Also search one month for missed posts
+  x-profile https://x.com/someone/status/123  Download one post and its media
 
 Options:
   --export-only          skip X; rebuild JSON and HTML from saved data
@@ -71,6 +74,16 @@ Exit status: 0 done, 1 failed or finished with failures, 2 wrong usage.
 """
 
 pure usage(message: Str) -> Error { Usage.Invalid(f"{message}\n\n{USAGE}") }
+
+## The post id in a status address, or null.
+export pure post_id(target: Str) -> Str? {
+  let bare = rx"^@".replace(target, with: "")
+  let path = if bare.starts_with("http") { rx"^https://(x|twitter)\.com(?:[/?#]|$)".replace(bare, with: "/") } else { return null }
+  if !path.starts_with("/") { return null }
+  let parts = path.split("?")[0].split("#")[0].split("/") |> where { . != "" }
+  return null if parts.len() != 3 or parts[1].lower() != "status" or !rx"^[0-9]{1,20}$".matches(parts[2])
+  parts[2]
+}
 
 ## The profile name in a handle or profile address, or null.
 export pure handle(target: Str) -> Str? {
@@ -163,12 +176,18 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
       } else { return Err(usage(f"Unknown option: {arg}")) }
     }
   }
-  return Err(usage("Name at least one profile: @handle or a profile address.")) if targets.is_empty()
+  return Err(usage("Name at least one profile or post: @handle, a profile address, or a status address.")) if targets.is_empty()
   return Err(usage("--export-only and --collect-only are mutually exclusive.")) if "export-only" in flags and "collect-only" in flags
   return Err(usage("--single-file needs an export, so it cannot be used with --collect-only.")) if "single-file" in flags and "collect-only" in flags
-  for target in targets {
-    return Err(usage(f"Could not read a profile handle from \"{target}\". Pass @handle, a bare handle, or an x.com profile URL.")) if handle(target) == null
+  let is_post = [target for target in targets if post_id(target) != null]
+  let is_handle = [target for target in targets if post_id(target) == null and handle(target) != null]
+  if is_post.len() != targets.len() and is_handle.len() != targets.len() {
+    for target in targets {
+      return Err(usage(f"Could not read a profile handle or post from \"{target}\". Pass @handle, a bare handle, a profile address, or a status address.")) if handle(target) == null and post_id(target) == null
+    }
   }
+  return Err(usage("--export-only and --collect-only cannot be used with a post address.")) if is_post.len() == targets.len() and ("export-only" in flags or "collect-only" in flags)
+  return Err(usage("--history cannot be used with a post address.")) if is_post.len() == targets.len() and "history" in values
   let months = values.get("history") ?? ""
   let span = if months == "" { null } else { history.span(months) }
   return Err(usage(f"--history takes all, YYYY-MM or YYYY-MM..YYYY-MM, got \"{months}\".")) if months != "" and span == null
@@ -178,8 +197,8 @@ proc parse(argv: List[Str]) -> Result[Options, Error] {
   let out = if "out" in values { fp"{values["out"]}" } else { downloads()? }
   check_out(out)?
   Options(
-    handles: targets,
-    action: if "export-only" in flags { Export } else if "collect-only" in flags { Collect } else { Download },
+    targets: targets,
+    action: if is_post.len() == targets.len() { Post } else if "export-only" in flags { Export } else if "collect-only" in flags { Collect } else { Download },
     out: out,
     render: "no-render" not in flags,
     single_file: "single-file" in flags,
@@ -344,7 +363,28 @@ proc publish(run_: control.Run, archive: store.Store, name: Str, options: Option
   Summary(folder: name.lower(), json_file: "posts.json", posts: totals["total"], media: tally, missing: tally.failed + totals["missing"], context: totals["context"], reason: model.text(state, ["reason"]) ?? "not_scanned", pages:, failures:)
 }
 
+# Download one post and its media into its author's archive.
+proc download_post(run_: control.Run, options: Options, url: Str, id: Str) -> Result[Summary, Error] {
+  let tab = browser.open(run_, shadowdriver.executable("X_ARCHIVE")?, url, f"i/web/status/{id}")?
+  let post = threads.fetch_post(tab, id, control.now()?)?
+  let author = json.get(post.post, ["author"], null).require(Map[Any]) ?? {}
+  let author_id = model.text(author, ["user_id"]) ?? ""
+  let author_name = model.text(author, ["screen_name"]) ?? ""
+  let archive = store.open(options.out / author_name.lower(), author_id)?
+  let state: store.State = {...store.state(archive)?, started_at: control.now()?, updated_at: control.now()?, posts: "partial", reason: "single_post", operation: "TweetDetail", profile: author}
+  let _ = store.save_state(archive, state)?
+  store.save_viewer(archive, tab.viewer)
+  let done: store.State = {...state, posts: "complete", reason: "single_post"}
+  let _ = store.save_page(archive, [post], [], control.now()?, done)?
+  browser.close(tab)
+  publish(run_, archive, author_name, options)
+}
+
 proc one(run_: control.Run, target: Str, options: Options, url: Str) -> Result[Summary, Error] {
+  if options.action is Post {
+    guard let id = post_id(target) else { fail f"Could not read a post id from \"{target}\"." }
+    return download_post(run_, options, url, id)
+  }
   let name = handle(target) ?? ""
   let saved = if options.action is Export { store.open(options.out / name.lower())? } else { connect(run_, options, url, name)? }
   return publish(run_, saved, name, options) unless options.action is Collect
@@ -367,9 +407,9 @@ pure sentence(target: Str, found: Summary) -> Str {
 proc archive_all(run_: control.Run, options: Options) -> Result[List[Str], Error] {
   let url = if options.action is Export { "" } else { shadowdriver.resolve("X_ARCHIVE", "xarchive", options.backend, options.session, options.cdp_url)?.endpoint }
   var failures: List[Str] = []
-  for index, target in options.handles {
+  for index, target in options.targets {
     break when control.interrupted(run_)
-    eprint f"[{index + 1}/{options.handles.len()}] {target}"
+    eprint f"[{index + 1}/{options.targets.len()}] {target}"
     var own = run_
     own.started = time.now()
     let found = one(own, target, options, url)?

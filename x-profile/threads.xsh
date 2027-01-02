@@ -14,6 +14,18 @@ export type Tally = {stored: Int, fetched: Int, failed: Int, gone: Int}
 
 type Answer = {reply: browser.Reply, thread: model.Thread}
 
+## Fetch one post for a single-post download. The post lands in its
+## author's archive, created on first use, so the media pipeline below
+## sees exactly one post's jobs.
+export proc fetch_post(tab: browser.Tab, id: Str, at: Str) -> Result[model.Saved, Error] {
+  let reply = browser.graphql(tab, f"i/web/status/{id}", "TweetDetail", {focalTweetId: id})?
+  let decoded = model.thread(reply.body, id, tab.viewer, reply.at)?
+  fail f"X could not find post {id}." unless decoded.found
+  let found = if ! decoded.own.is_empty() { decoded.own[0] } else if ! decoded.ancestors.is_empty() { decoded.ancestors[0] } else { null }
+  fail f"X did not return post {id}." if found == null
+  found
+}
+
 proc fetch(tab: browser.Tab, archive: store.Store, id: Str) -> Result[Answer, Error] {
   let reply = browser.graphql(tab, f"i/web/status/{id}", "TweetDetail", {focalTweetId: id})?
   let thread = model.thread(reply.body, id, archive.user, reply.at)?

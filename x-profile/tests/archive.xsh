@@ -432,6 +432,63 @@ test a_failed_page_leaves_the_other_files_whole { |ctx|
   assert staged(b)?.len() == 0
 }
 
+test a_status_address_downloads_only_its_video { |ctx|
+  let listener = net.listen("127.0.0.1", 0)?
+  let b = bench(ctx, f"http://127.0.0.1:{listener.port}")?
+  let injected = (b.home.parent() / "x-archive-core/test/fixtures/profile-feeds/TweetDetail/300.json").read_text()?
+  var body = json.decode(injected)?.require(Map[Any])?
+  let instructions = json.get(body, ["data", "threaded_conversation_with_injections_v2", "instructions"], null).require(List[Any]) ?? []
+  var entries = json.get(instructions[0], ["entries"], null).require(List[Any]) ?? []
+  var rebuilt_entries: List[Any] = []
+  for entry in entries {
+    let content_any = json.get(entry, ["content", "itemContent"], null)
+    if content_any == null { rebuilt_entries += [entry]; continue }
+    var content = content_any.require(Map[Any])?
+    let result_any = json.get(content, ["tweet_results", "result"], null)
+    if result_any == null { rebuilt_entries += [entry]; continue }
+    var result = result_any.require(Map[Any])?
+    if (json.get(result, ["rest_id"], null).require(Str)? ?? "") == "300" {
+      var legacy = json.get(result, ["legacy"], null).require(Map[Any])?
+      legacy["extended_entities"] = {media: [{type: "video", media_url_https: "https://pbs.twimg.com/media/video_thumb.jpg", video_info: {duration_millis: 42000, variants: [{bitrate: 2176000, content_type: "video/mp4", url: f"http://127.0.0.1:{listener.port}/ext/tweet_video/300_hi.mp4?tag=12"}, {bitrate: 832000, content_type: "video/mp4", url: f"http://127.0.0.1:{listener.port}/ext/tweet_video/300_lo.mp4?tag=12"}]}}]}
+      result["legacy"] = legacy
+      content["tweet_results"] = {result: result}
+      var rebuilt_entry = entry.require(Map[Any])?
+      rebuilt_entry["content"] = content
+      rebuilt_entries += [rebuilt_entry]
+    } else {
+      rebuilt_entries += [entry]
+    }
+  }
+  entries = rebuilt_entries
+  var first_instruction = instructions[0].require(Map[Any])?
+  first_instruction["entries"] = entries
+  let rebuilt: List[Any] = [first_instruction] + instructions[1..]
+  var conv = json.get(body, ["data", "threaded_conversation_with_injections_v2"], null).require(Map[Any])?
+  conv["instructions"] = rebuilt
+  var data = json.get(body, ["data"], null).require(Map[Any])?
+  data["threaded_conversation_with_injections_v2"] = conv
+  body["data"] = data
+  let written = json.encode(body)?
+  assert "300_hi.mp4" in written, "video URL missing from rewritten fixture"
+  (b.scenario / "TweetDetail/300.json").write(written)
+  let handle = process.spawn_duplex(process.command_argv(b.xsh, [b.xsh.display(), (b.home / "fixtures/fast.xsh").display(), "https://x.com/eve/status/300", "--out", b.out.display(), "--cdp-url", b.scenario.display()], env: {XSH_MODULE_PATH: b.home.display(), X_ARCHIVE_SHADOWDRIVER: (b.dir / "driver").display()}), 60s)?
+  let asked: List[Str] = collect {
+    while true {
+      if let Ok(found) = handle.read_stdout(1, timeout: 0ms) { break when found == null } else { () }
+      if let Ok(connection) = listener.accept(timeout: 100ms) { yield reply(connection, {"/ext/tweet_video/300_hi.mp4": "video ".repeat(100)?})? }
+    }
+  }
+  let _ = wait handle?
+  let _ = asked
+  let eve = b.out / "eve"
+  assert (eve / "posts.json").exists()?, "no posts.json for the author"
+  let found = json.read(eve / "posts.json")?
+  assert ids(found, "posts") == ["300"]
+  let media = [entry.name for entry in fs.children(eve / "media")?]
+  assert media == ["300_0.mp4"], "expected only the video, got " + media.join(", ")
+  assert json.get(found, ["export_metadata", "collection", "reason"])? == "single_post"
+}
+
 test wrong_usage_exits_with_two { |ctx|
   let b = bench(ctx)?
   for words in [["ada", "--wat"], ["a b"], ["ada", "--history", "2021-13"], ["ada", "--export-only", "--collect-only"], ["ada", "--max-media-size", "big"], ["--single-file"]] {

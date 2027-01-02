@@ -11,6 +11,8 @@ test addresses_choose_their_command {
   assert words("https://youtu.be/dQw4w9WgXcQ", ["--audio"]) == "youtube download https://youtu.be/dQw4w9WgXcQ --audio"
   assert words(ID, ["--transcript", "--format=srt"]) == f"youtube {ID} --format=srt"
   assert words("https://x.com/jack", ["--offline"]) == "x download jack --offline"
+  assert words("https://x.com/jack/status/20", []) == "x post https://x.com/jack/status/20"
+  assert words("https://mobile.twitter.com/jack/status/20?s=20", []) == "x post https://mobile.twitter.com/jack/status/20?s=20"
   assert words("https://mobile.twitter.com/jack?s=20", []) == "x download jack"
   assert words("https://www.instagram.com/alice/reel/ABC123_-xyz/?igsh=1", []) == "ig https://www.instagram.com/reel/ABC123_-xyz/"
   assert words("https://instagram.com/alice.b/", []) == "ig update @alice.b"
@@ -20,7 +22,7 @@ test addresses_choose_their_command {
 }
 
 test other_pages_are_saved_with_onefile {
-  for page in ["https://example.com/a", "https://x.com/jack/status/20", "https://x.com/home", "https://www.instagram.com/explore/", "https://news.ycombinator.com/", "https://youtube.com.example.org/watch?v=dQw4w9WgXcQ"] {
+  for page in ["https://example.com/a", "https://x.com/home", "https://www.instagram.com/explore/", "https://news.ycombinator.com/", "https://youtube.com.example.org/watch?v=dQw4w9WgXcQ"] {
     assert words(page, ["--portable"]) == f"onefile {page} --portable"
   }
 }
