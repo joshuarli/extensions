@@ -13,11 +13,10 @@ Run `./dl x download HANDLE` or see `./dl x download --help` for the available o
 2. Sign in to X in a Chromium browser that has a CDP endpoint at
    `http://127.0.0.1:9222`, or pass `--cdp-url`. The headless
    `agent-helium` browser uses its own profile (`net.imput.helium-agent`),
-   separate from the everyday browser's, and always runs headless, so its
-   sign-in has to happen in that profile (for example a visible run of the
-   same binary against the same profile) before the archive runs. A fresh
-   agent profile has no session and fails with "This browser is not
-   signed in to X" until then.
+   separate from the everyday browser's. Sign in once with
+   `agent-helium open` (headed, same profile and port), quit it, then
+   start the headless `agent-helium`. A fresh agent profile has no
+   session and fails with "This browser is not signed in to X" until then.
 3. Run `./dl x download HANDLE`, or `xsh/run x-profile/main.xsh HANDLE` directly.
 
 The launcher uses the runtime pinned in `xsh/runtime.lock` through
