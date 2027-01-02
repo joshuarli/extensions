@@ -33,10 +33,9 @@ export proc env_for(ctx: TestContext, scenario: Path, extra: Map[Str] = {}) -> R
   out = out.set("RESOLVE_TEST_SCENARIO", scenario.display())
   out = out.set("RESOLVE_SHADOWDRIVER", wrapper.display())
   out = out.set("RESOLVE_CDP_URL", "http://127.0.0.1:1")
-  out = out.set("RESOLVE_TEST_CHALLENGE_WAIT", "200")
-  out = out.set("RESOLVE_TEST_CHALLENGE_POLL", "10")
-  out = out.set("RESOLVE_TEST_SUBMIT_TIMEOUT", "2000")
-  out = out.set("RESOLVE_TEST_NAVIGATION_TIMEOUT", "2000")
+  out = out.set("RESOLVE_TEST_RESULT_WAIT", "200")
+  out = out.set("RESOLVE_TEST_POLL", "10")
+  out = out.set("RESOLVE_TEST_COMMAND_TIMEOUT", "2000")
   out = out.set("RESOLVE_TEST_PACE", "0")
   for {key, value} in extra { out = out.set(key, value) }
   Ok(out)

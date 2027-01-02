@@ -19,6 +19,7 @@ test unknown_options_and_bad_links_exit_two { |ctx|
     let ran = support.run_script(ctx, script, words)?
     assert ran.code == 2, words.join(" ")
     assert "Usage:" in ran.err, words.join(" ")
+    assert "notaurl" not in ran.err and "ftp://" not in ran.err, ran.err
   }
   let bad_backend = support.run_script(ctx, script, ["https://example.com", "--backend", "x"])?
   assert bad_backend.code == 1, bad_backend.out

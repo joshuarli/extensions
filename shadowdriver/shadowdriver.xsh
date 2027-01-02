@@ -76,11 +76,14 @@ proc write_line(handle: ProcessHandle, text: Str) -> Result[Unit, Error] {
   Ok(())
 }
 
-## Start a driver with a hidden tab for the first origin. Requests to the others are only observed.
+## Start a driver with a tab for the first origin, hidden unless visible is set. Requests to the others are only observed.
 ## The tab is open once poll answers; cancel the handle if that fails.
-export proc start(driver: Path, endpoint: Str, origins: List[Str]) -> Result[Pending, Error] {
+export proc start(driver: Path, endpoint: Str, origins: List[Str], visible: Bool = false) -> Result[Pending, Error] {
   fail "Invalid browser endpoint." if rx"[\r\n]".matches(endpoint)
-  let handle = process.spawn_duplex(process.command_argv(driver, [driver.display(), "-", @origins]), 48h)?
+  let first = origins[0]
+  let others = origins[1..]
+  let flags = if visible { ["--visible"] } else { [] }
+  let handle = process.spawn_duplex(process.command_argv(driver, [driver.display(), "-", first, @flags, @others]), 48h)?
   if let Err(e) = write_line(handle, endpoint) {
     handle.cancel()
     return Err(e)

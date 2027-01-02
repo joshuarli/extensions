@@ -49,6 +49,19 @@ test reports_why_a_tab_did_not_open {
   }
 }
 
+test a_visible_tab_is_asked_for_after_the_first_origin {
+  tempdir dir {
+    let driver = script(dir, "driver", r"""printf '%s\n' "$@" > "$0.args"
+IFS= read -r endpoint; echo ready
+IFS= read -r command
+""")?
+    let pending = shadowdriver.start(driver, "fixture", ["https://a.example", "https://b.example"], visible: true)?
+    defer { let _ = shadowdriver.close(pending.handle) }
+    let _ = shadowdriver.answer(pending)?
+    assert (dir / "driver.args").read_text()? == "-\nhttps://a.example\n--visible\nhttps://b.example\n"
+  }
+}
+
 test poll_returns_while_the_command_still_runs {
   tempdir dir {
     let driver = script(dir, "driver", "IFS= read -r endpoint\necho ready\nIFS= read -r command\nIFS= read -r command\n")?

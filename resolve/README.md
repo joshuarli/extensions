@@ -7,30 +7,34 @@ Bypass one ad link (Linkvertise, Work.ink, Lootlinks, …) through
 dl resolve <url> [options]
 ```
 
-No API key, no Python, no extra browser framework. The free website path
-is used: the link is submitted through bypass.vip's own form in a hidden
-Shadowdriver tab attached to Helium over CDP (`http://127.0.0.1:9222` by
-default), and the result is read from the site's result popup.
+Start Helium with CDP enabled first (the `usr` launcher sets
+`--remote-debugging-port=9222`), and install `shadowdriver-tab` from
+Shadowdriver `ba192dc` or later. The command opens one tab, submits the link
+once through the site's own form, reads the result popup and closes the tab.
+It never launches or stops the browser.
 
-## Human hCaptcha handoff
+## hCaptcha checks
 
-The invisible hCaptcha executes inside the page. When it needs a human,
-the page opens in a visible tab in front of you (`show`) and the run
-waits — up to five minutes by default — polling the hidden tab until
-the popup appears. The browser is user-owned: resolve never launches or
-terminates it, and it never attempts the challenge itself. If the wait
-ends first, the run fails and says to complete the check and run again.
+Bypass.vip runs an invisible hCaptcha for every link. Often nothing appears.
+When a check opens, the command brings the tab to the front and you complete
+it there. The command never answers a check itself. It waits up to five
+minutes for a result, but hCaptcha can expire an unanswered check sooner; the
+page then reports an error and the command asks you to run it again.
+
+The tab is visible from the start because an hCaptcha token belongs to the
+page that asked for it: completing a check in another tab does not help.
 
 ## Options
 
-- `--backend NAME` — `helium` (default). Anything else is rejected.
-- `--cdp-url URL` — attach to this CDP endpoint instead (or
-  `RESOLVE_CDP_URL`). The endpoint must answer `/json/version`; if
-  nothing answers, the run fails before opening a tab.
+- `--backend NAME`: `helium`, the default and only backend.
+- `--cdp-url URL`: attach to this CDP endpoint instead (or
+  `RESOLVE_CDP_URL`). It must answer `/json/version`.
+- `RESOLVE_SHADOWDRIVER` names another `shadowdriver-tab` executable.
 
-Start Helium with CDP enabled first (the `usr` launcher sets
-`--remote-debugging-port=9222`). The input URL is never stored or
-printed; the resolved URL is the only stdout output.
+The input URL is never stored or printed. The resolved URL is the only output
+on stdout. Exit status is 0 for a result, 1 for a failure, including
+an unknown backend, and 2 for a usage error. Ctrl-C closes the tab and ends the
+run by that signal (130 in a shell); a second Ctrl-C forces it.
 
 ## Tests
 
@@ -38,5 +42,5 @@ printed; the resolved URL is the only stdout output.
 cd resolve && xsht test .
 ```
 
-Tests drive the replay fixture driver in `fixtures/driver.xsh` against a
-placeholder scenario. No real link is used in fixtures.
+Tests replay the browser through `fixtures/driver.xsh`. Never put a real link
+in a fixture.

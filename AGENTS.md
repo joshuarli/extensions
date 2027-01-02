@@ -14,7 +14,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - Build development or production bundles: `pnpm run build` or `pnpm run dist`; `pnpm run dist` also regenerates the embedded runtime assets in `lib/generated/assets.ts`
 - Install into a running browser: `bootstrap/buildlib-tasks scripts/tasks.xsh run install` builds `dist` and loads/reloads the suite over CDP at `http://127.0.0.1:9222` (`DL_CDP_URL` overrides); with no CDP browser it prints the manual Load unpacked steps
 - Save a link: `./dl <url> [options]` picks the command (`cli/route.xsh`)
-- Run a CLI: `./dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|apple-notes> [args...]`; X discovery is `./dl x discover [args...]`
+- Run a CLI: `./dl <x|onefile|youtube|chatgpt|ig|letterboxd|oedo|hn|resolve|apple-notes> [args...]`; X discovery is `./dl x discover [args...]`
 - Run browser tests: `pnpm run test:browser`, `pnpm run test:browser:chatgpt`, `pnpm run test:browser:right-click`, or `TANSU_BIN=/path/to/tansu pnpm run test:browser:tansu`
 
 ## Invariants
@@ -54,6 +54,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - ChatGPT browser client: [chatgpt/client.xsh](chatgpt/client.xsh)
 - Instagram archiver (XSH, driven through Shadowdriver), account and parking rules, tests: [instagram/README.md](instagram/README.md)
 - Letterboxd film metadata archiver (XSH, driven through Shadowdriver), full-crawl hold, tests: [letterboxd/README.md](letterboxd/README.md)
+- Ad-link resolver through bypass.vip, with a person completing any hCaptcha check: [resolve/README.md](resolve/README.md)
 - Oedo Antique Market photo and vendor researcher (XSH, on the Instagram archiver's browser client): [oedo-researcher/README.md](oedo-researcher/README.md)
 - X home-feed discovery: [x-discovery/main.xsh](x-discovery/main.xsh), [docs/x-discover/README.md](docs/x-discover/README.md)
 - Browser endpoint choice and the shadowdriver-tab protocol, shared by every terminal tool that drives a tab: [shadowdriver/shadowdriver.xsh](shadowdriver/shadowdriver.xsh)
@@ -83,6 +84,7 @@ Open work goes in `work/tickets/` as `EXT-N` typed tickets.
 - YouTube downloads: `cd youtube && xsht test .` covers stream choice, challenge substitution, resume, naming and playlists against mocked responses and a stub FFmpeg. URL routing: `cli/tests/route.xsh`. Live YouTube and the real solver are not in CI.
 - Hacker News archive: public item decoding, ranked graph traversal, safe offline HTML and embedded JSON in `hackernews-archive-core/test/`; native CLI and publication in `hn/tests/`, with the TypeScript reference in `hackernews-archive-cli/test/`.
 - Instagram archive: `cd instagram && xsht test .` runs the command against a replayed browser, and one scan through real Chromium when `SHADOWDRIVER_CHROMIUM_BINARY` is set (not in CI). `cd oedo-researcher && xsht test .` does the same for Oedo without Chromium; `instagram/browser.xsh` serves both, so run both after changing it.
+- Ad-link resolver: `cd resolve && xsht test .` runs the command against a replayed browser. Live bypass.vip and hCaptcha are not tested.
 - ChatGPT archive: `cd chatgpt && xsht test .` covers paging, selection, timeframe, append-only resume, cross-day checkpointing, legacy import, media pointers and the replayed-driver download runner; node hashing in `chatgpt-archive-core/test/nodes.test.ts`.
 - Performance workloads, entrypoint and budgets: [extension-onefile/PERFORMANCE.md](extension-onefile/PERFORMANCE.md); `bootstrap/buildlib-tasks scripts/tasks.xsh run bench-list`, `bootstrap/buildlib-tasks scripts/tasks.xsh run bench --tier=edit`, Change workloads and `--budget=BASE,CAND`; Full is manual only.
 - ChatGPT organizer: `extension-chatgpt/test/{api,queue,storage,messages,model,security,safety}.test.ts`; installed-suite Chromium tests driving the real dashboard at `features/chatgpt/dashboard.html`: `extension-chatgpt/test/browser/extension-runtime.spec.ts` (`pnpm run test:browser:chatgpt`, run in CI). Invariants, regressions and release blockers: [extension-chatgpt/QUALIFICATION.md](extension-chatgpt/QUALIFICATION.md).
